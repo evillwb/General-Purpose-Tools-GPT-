@@ -1,0 +1,298 @@
+"""One-at-a-time job queue with progress, cancellation and cleanup."""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import re
+import shutil
+import signal
+import sys
+import time
+import uuid
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from .paths import safe_filename, unique_path
+from .settings import SettingsStore
+
+log = logging.getLogger("gpt_hub.queue")
+MAX_AGE_SECONDS = 30 * 60
+_JOB_DIR = re.compile(r"[0-9a-f]{32}")
+
+
+class ToolError(Exception):
+    """A problem that can be shown to the user as written."""
+
+
+@dataclass
+class FileRef:
+    path: Path
+    name: str
+
+
+@dataclass
+class Job:
+    id: str
+    tool: str
+    folder: Path
+    status: str = "queued"
+    progress: int = 0
+    message: str = "Waiting in queue"
+    error: str | None = None
+    files: list[FileRef] = field(default_factory=list)
+    data: dict[str, Any] = field(default_factory=dict)
+    created: float = field(default_factory=time.time)
+    finished: float | None = None
+    task: asyncio.Task | None = None
+
+    @property
+    def active(self) -> bool:
+        return self.status in {"queued", "running"}
+
+    def public(self) -> dict:
+        return {
+            "id": self.id,
+            "tool": self.tool,
+            "status": self.status,
+            "progress": self.progress,
+            "message": self.message,
+            "error": self.error,
+            "created": self.created,
+            "finished": self.finished,
+            "data": self.data,
+            "files": [
+                {
+                    "name": item.name,
+                    "size": item.path.stat().st_size if item.path.exists() else 0,
+                    "url": f"/api/jobs/{self.id}/files/{index}",
+                }
+                for index, item in enumerate(self.files)
+            ],
+        }
+
+
+async def _kill_tree(proc: asyncio.subprocess.Process) -> None:
+    if proc.returncode is not None:
+        return
+    try:
+        if sys.platform == "win32":
+            killer = await asyncio.create_subprocess_exec(
+                "taskkill", "/PID", str(proc.pid), "/T", "/F",
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            await killer.wait()
+        else:
+            os.killpg(proc.pid, signal.SIGKILL)
+    except OSError:
+        pass
+    if proc.returncode is None:
+        try:
+            proc.kill()
+        except ProcessLookupError:
+            pass
+    await proc.wait()
+
+
+class JobContext:
+    """Everything a tool handler needs while its job is running."""
+
+    def __init__(
+        self, job: Job, settings: SettingsStore, tools: dict[str, str | None]
+    ) -> None:
+        self.job = job
+        self.settings = settings
+        self.tools = tools
+        self.outputs: list[FileRef] = []
+        self._low, self._high = 0.0, 100.0
+
+    @property
+    def data(self) -> dict[str, Any]:
+        return self.job.data
+
+    def set_range(self, low: float, high: float) -> None:
+        """Map this step's 0-100 progress onto part of the whole job."""
+        self._low, self._high = low, high
+
+    def progress(self, percent: float, message: str | None = None) -> None:
+        share = min(100.0, max(0.0, percent)) / 100
+        value = int(self._low + (self._high - self._low) * share)
+        self.job.progress = min(99, max(self.job.progress, value))
+        if message:
+            self.job.message = message
+
+    def temp(self, suffix: str) -> Path:
+        return unique_path(self.job.folder, suffix)
+
+    def temp_dir(self) -> Path:
+        folder = unique_path(self.job.folder, "")
+        folder.mkdir()
+        return folder
+
+    def output(self, name: str) -> Path:
+        """Reserve an output file and return the path to write to."""
+        clean = safe_filename(name, "output")
+        taken = {item.name.lower() for item in self.outputs}
+        stem, suffix = Path(clean).stem, Path(clean).suffix
+        number = 2
+        while clean.lower() in taken:
+            clean = f"{stem} ({number}){suffix}"
+            number += 1
+        path = self.temp(suffix)
+        self.outputs.append(FileRef(path, clean))
+        return path
+
+    def require(self, tool: str) -> str:
+        path = self.tools.get(tool)
+        if not path:
+            raise ToolError(f"{tool} is not installed on this computer.")
+        return path
+
+    async def thread(self, func: Callable, *args: Any) -> Any:
+        """Run blocking work without giving up the queue slot early."""
+        future = asyncio.ensure_future(asyncio.to_thread(func, *args))
+        try:
+            return await asyncio.shield(future)
+        except asyncio.CancelledError:
+            await asyncio.wait([future])
+            if not future.cancelled():
+                future.exception()
+            raise
+
+    async def run(
+        self,
+        args: Sequence[str | Path],
+        *,
+        timeout: float = 900,
+        ok: tuple[int, ...] = (0,),
+    ) -> str:
+        """Run a program from an argument list. A shell is never involved."""
+        argv = [str(arg) for arg in args]
+        extra = {} if sys.platform == "win32" else {"start_new_session": True}
+        proc = await asyncio.create_subprocess_exec(
+            *argv,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+            cwd=str(self.job.folder),
+            **extra,
+        )
+        name = Path(argv[0]).stem
+        try:
+            out, _ = await asyncio.wait_for(proc.communicate(), timeout)
+        except asyncio.TimeoutError as exc:
+            await _kill_tree(proc)
+            raise ToolError(f"{name} did not finish within {timeout:.0f} s.") from exc
+        except asyncio.CancelledError:
+            await _kill_tree(proc)
+            raise
+        stdout = out.decode("utf-8", "replace")
+        if proc.returncode not in ok:
+            raise ToolError(f"{name} failed (exit {proc.returncode}). Check file type, options and dependencies.")
+        return stdout
+
+
+Runner = Callable[[JobContext], Awaitable[None]]
+
+
+class JobQueue:
+    def __init__(
+        self, scratch: Path, settings: SettingsStore, tools: dict[str, str | None]
+    ) -> None:
+        self.scratch = scratch
+        self.settings = settings
+        self.tools = tools
+        self.jobs: dict[str, Job] = {}
+        self._slot = asyncio.Semaphore(1)
+        scratch.mkdir(parents=True, exist_ok=True)
+
+    def new_folder(self) -> tuple[str, Path]:
+        job_id = uuid.uuid4().hex
+        folder = self.scratch / job_id
+        folder.mkdir()
+        return job_id, folder
+
+    def submit(self, job_id: str, folder: Path, tool: str, runner: Runner) -> Job:
+        job = Job(id=job_id, tool=tool, folder=folder)
+        self.jobs[job_id] = job
+        job.task = asyncio.create_task(self._run(job, runner))
+        return job
+
+    async def _run(self, job: Job, runner: Runner) -> None:
+        try:
+            async with self._slot:
+                job.status, job.message = "running", "Working"
+                context = JobContext(job, self.settings, self.tools)
+                await runner(context)
+                missing = [f.name for f in context.outputs if not f.path.is_file()]
+                if missing:
+                    raise ToolError(f"No output was produced for {', '.join(missing)}.")
+                job.files = list(context.outputs)
+                job.status, job.progress, job.message = "done", 100, "Done"
+        except asyncio.CancelledError:
+            job.status, job.message = "cancelled", "Cancelled"
+        except ToolError as exc:
+            job.status, job.message, job.error = "error", "Failed", str(exc)
+        except Exception as exc:
+            log.error("Job %s (%s) failed: %s", job.id, job.tool, type(exc).__name__)
+            job.status, job.message = "error", "Failed"
+            job.error = f"{type(exc).__name__}: Processing failed. Check the input and installed dependencies."
+        finally:
+            job.finished = time.time()
+
+    def cancel(self, job: Job) -> None:
+        if not job.active or job.task is None:
+            return
+        if job.status == "queued":
+            job.status, job.message = "cancelled", "Cancelled"
+            job.finished = time.time()
+        else:
+            job.message = "Cancelling"
+        job.task.cancel()
+
+    def position(self, job: Job) -> int:
+        if job.status != "queued":
+            return 0
+        ids = [item.id for item in self.jobs.values() if item.active]
+        return ids.index(job.id)
+
+    def stats(self) -> dict[str, int]:
+        states = [job.status for job in list(self.jobs.values())]
+        return {"running": states.count("running"), "queued": states.count("queued")}
+
+    async def sweep(self, max_age: float = MAX_AGE_SECONDS) -> int:
+        """Delete expired job folders. Anything we did not create is left alone."""
+        cutoff = time.time() - max_age
+        removed = 0
+        for folder in list(self.scratch.iterdir()):
+            if not _JOB_DIR.fullmatch(folder.name) or not folder.is_dir():
+                continue
+            job = self.jobs.get(folder.name)
+            if job and job.active:
+                continue
+            stamp = job.finished if job and job.finished else folder.stat().st_mtime
+            if stamp > cutoff:
+                continue
+            await asyncio.to_thread(shutil.rmtree, folder, True)
+            if folder.exists():
+                continue
+            self.jobs.pop(folder.name, None)
+            removed += 1
+        return removed
+
+    async def sweep_forever(self, interval: float = 60) -> None:
+        while True:
+            try:
+                await self.sweep()
+            except OSError:
+                log.exception("Scratch cleanup failed")
+            await asyncio.sleep(interval)
+
+    async def shutdown(self) -> None:
+        tasks = [job.task for job in self.jobs.values() if job.active and job.task]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)

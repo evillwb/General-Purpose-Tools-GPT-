@@ -1,0 +1,15 @@
+[Unit]
+Description=GPT Hub local CPU inference
+
+[Service]
+WorkingDirectory=%h/gpt-hub
+EnvironmentFile=%h/.config/gpt-hub.env
+Environment=GPT_HUB_CPU=1 OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1
+ExecStart=%h/gpt-hub/.venv/bin/python pi_worker.py
+MemoryMax=768M
+CPUWeight=20
+Nice=15
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+UMask=0077

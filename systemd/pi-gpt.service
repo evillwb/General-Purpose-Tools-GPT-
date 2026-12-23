@@ -1,0 +1,21 @@
+[Unit]
+Description=GPT Hub private toolbox
+After=network.target pi-gpt-worker.service
+Wants=pi-gpt-worker.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/gpt-hub
+EnvironmentFile=%h/.config/gpt-hub.env
+Environment=GPT_HUB_HOST=127.0.0.1 GPT_HUB_PORT=8765
+ExecStart=%h/gpt-hub/.venv/bin/python app.py
+Restart=on-failure
+RestartSec=5
+Nice=15
+CPUWeight=30
+MemoryMax=1G
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

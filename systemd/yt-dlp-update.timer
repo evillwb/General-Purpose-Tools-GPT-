@@ -1,0 +1,8 @@
+[Unit]
+Description=Weekly downloader maintenance
+[Timer]
+OnCalendar=Sun *-*-* 04:00:00
+RandomizedDelaySec=30min
+Persistent=true
+[Install]
+WantedBy=timers.target

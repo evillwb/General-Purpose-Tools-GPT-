@@ -1,0 +1,7 @@
+numpy==1.26.4
+onnxruntime
+faster-whisper
+rembg[cpu]==2.0.69
+librosa
+soundfile
+demucs==4.0.1

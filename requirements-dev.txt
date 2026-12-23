@@ -1,0 +1,5 @@
+-r requirements.txt
+pytest>=8.3
+httpx2
+playwright
+ruff

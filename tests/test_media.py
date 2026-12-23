@@ -1,0 +1,66 @@
+import asyncio, io
+from PIL import Image
+from test_pass1 import client as client
+from test_pass1 import run, make_pdf, INSTALLED
+import pytest
+
+
+def test_convert_clean(client):
+    src = Image.new("RGB", (512, 100), "blue")
+    buf = io.BytesIO()
+    tags = Image.Exif()
+    tags[315] = "Private"
+    src.save(buf, "JPEG", exif=tags)
+    _, (photo, doc) = run(
+        client, "scrub", [("a.jpg", buf.getvalue()), ("b.pdf", make_pdf("ok"))]
+    )
+    assert not Image.open(io.BytesIO(photo)).getexif() and doc.startswith(b"%PDF")
+    _, (image,) = run(
+        client, "images", [("x.jpg", photo)], {"width": 128, "format": "webp"}
+    )
+    assert Image.open(io.BytesIO(image)).size == (128, 25)
+
+
+@pytest.mark.skipif(
+    not all(INSTALLED.get(k) for k in ["ffmpeg", "ffprobe"]),
+    reason="requires FFmpeg tools",
+)
+def test_ffmpeg(client, tmp_path):
+    async def generate():
+        f = tmp_path / "src.mp4"
+        p = await asyncio.create_subprocess_exec(
+            INSTALLED["ffmpeg"],
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=160x120:rate=12",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440",
+            "-t",
+            "2",
+            "-pix_fmt",
+            "yuv420p",
+            "-metadata",
+            "title=Private",
+            str(f),
+        )
+        assert await p.wait() == 0
+        return f.read_bytes()
+
+    src = asyncio.run(generate())
+    for key, params in [
+        ("video-compress", {}),
+        ("trim", {"end": 1}),
+        ("animation", {}),
+        ("animation", {"format": "webp"}),
+        ("normalize", {}),
+        ("scrub", {}),
+    ]:
+        _, [data] = run(client, key, [("video.mp4", src)], params)
+        assert 0 < len(data) <= 8000000
+        if key == "scrub":
+            assert b"Private" not in data

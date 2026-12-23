@@ -1,0 +1,5 @@
+gspread>=6.1
+google-auth>=2.34
+yt-dlp
+gallery-dl
+imageio-ffmpeg

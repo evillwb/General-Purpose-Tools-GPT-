@@ -1,0 +1,8 @@
+[Unit]
+Description=Upgrade private yt-dlp installation
+[Service]
+Type=oneshot
+WorkingDirectory=%h/gpt-hub
+ExecStart=%h/gpt-hub/.venv/bin/python -m pip install --upgrade yt-dlp
+Nice=15
+MemoryMax=512M

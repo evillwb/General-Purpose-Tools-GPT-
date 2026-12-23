@@ -1,0 +1,690 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1020">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="GPT">
+<title>GPT // General Purpose Tools</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--text:#e8eefc;--muted:#9fb0d0;--line:rgba(160,190,255,.18);--glass:rgba(30,42,78,.55);--accent:#7dd3fc;--bad:#fda4af;--good:#86efac}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;min-height:100vh;color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:radial-gradient(900px 600px at 10% -10%,#1d3a6b 0,transparent 60%),radial-gradient(800px 600px at 100% 10%,#3b2466 0,transparent 55%),var(--bg);background-attachment:fixed;padding-bottom:110px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:rgba(125,160,255,.1);border-radius:10px;padding:8px 13px;min-height:40px}
+button:hover{background:rgba(125,160,255,.2)}
+button:disabled{opacity:.45;cursor:default}
+button.main{background:var(--accent);border-color:transparent;color:#06202e;font-weight:650}
+button.on{border-color:var(--accent);background:rgba(125,211,252,.22)}
+button.small{min-height:32px;padding:3px 9px;font-size:13px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input,select,textarea{width:100%;background:rgba(8,13,30,.65);border:1px solid var(--line);border-radius:10px;padding:9px 11px;min-height:40px}
+input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:var(--accent);flex:none}
+input[type=color]{padding:4px;width:56px}
+select option{background:#131c38}
+a{color:var(--accent)}
+header,main{max-width:1200px;margin:0 auto;padding:16px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding-top:max(16px,env(safe-area-inset-top))}
+h1{font-size:20px;margin:0;margin-right:auto}
+h1 span{color:var(--muted);font-weight:400;font-size:14px}
+h2{font-size:18px;margin:0}
+h3{font-size:15px;margin:0}
+p{margin:0}
+.muted{color:var(--muted);font-size:13px}
+.bad{color:var(--bad)}
+.good{color:var(--good)}
+.glass{background:var(--glass);border:1px solid var(--line);border-radius:16px;-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:12px 0;scrollbar-width:none}
+.chips button{white-space:nowrap;border-radius:99px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:12px}
+.tile{text-align:left;padding:14px;display:flex;flex-direction:column;gap:6px;min-height:128px}
+.tile b{font-size:15px}
+.badge{align-self:flex-start;border-radius:8px;padding:3px 8px;font-size:12px;font-weight:700;background:rgba(125,211,252,.16);color:var(--accent)}
+dialog{color:inherit;width:min(860px,100%);max-width:100%;max-height:94vh;margin:auto;padding:0;overflow:auto;background:rgba(17,25,52,.96)}
+dialog::backdrop{background:rgba(3,6,16,.65)}
+.head{position:sticky;top:0;z-index:3;display:flex;gap:10px;align-items:center;justify-content:space-between;padding:12px 16px;background:rgba(17,25,52,.97);border-bottom:1px solid var(--line)}
+.body{padding:16px;display:grid;gap:14px}
+.body>*{min-width:0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.row>.grow{flex:1;min-width:0}
+.field{display:grid;gap:5px}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;align-items:start}
+.fields .wide{grid-column:1/-1}
+.check{display:flex;gap:10px;align-items:center;min-height:40px}
+.drop{border:2px dashed var(--line);border-radius:14px;padding:20px;text-align:center;display:grid;gap:10px;justify-items:center}
+.drop.over{border-color:var(--accent);background:rgba(125,211,252,.08)}
+.file{display:flex;gap:6px;align-items:center;padding:5px 0;border-bottom:1px solid var(--line)}
+.file span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stage{position:relative;max-width:640px;margin:0 auto;background:#fff;line-height:0;width:100%}
+.stage img{width:100%;display:block;user-select:none}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+.pad{background:#fff;border-radius:10px;width:100%;max-width:600px;aspect-ratio:3/1;touch-action:none;cursor:crosshair}
+.thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px;max-height:420px;overflow:auto}
+.thumb{padding:6px;display:grid;gap:5px;text-align:center}
+.thumb img,.thumb .blank{width:100%;height:130px;object-fit:contain;background:#fff;border-radius:6px;color:#555;display:grid;place-items:center}
+.thumb .row{justify-content:center;gap:4px}
+.step{padding:12px;display:grid;gap:10px}
+.arrow{text-align:center;color:var(--muted);line-height:1}
+.bar{height:6px;border-radius:9px;background:rgba(160,190,255,.18);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent);transition:width .3s}
+.job{padding:12px;display:grid;gap:8px}
+pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto;font:13px/1.5 ui-monospace,Consolas,monospace;background:rgba(8,13,30,.6);padding:10px;border-radius:10px}
+#queue{position:fixed;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));max-width:760px;margin:0 auto;padding:10px 14px;z-index:2;background:rgba(20,30,60,.92)}
+#queue summary{cursor:pointer;display:grid;gap:7px;list-style:none}
+#queue .list{max-height:50vh;overflow:auto;display:grid;gap:8px;margin-top:10px}
+@media(max-width:480px){.grid{grid-template-columns:1fr 1fr;gap:9px}.tile{padding:11px}dialog{max-height:100vh;height:100%;border-radius:0}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.mix{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px}.mix .row{padding:6px;border-bottom:1px solid var(--line);text-transform:capitalize}.tab-scroll{max-height:36vh;overflow:auto;position:relative}.measure{display:block;width:100%;text-align:left;margin-bottom:8px}.measure pre{white-space:pre;overflow:auto;font-size:clamp(10px,2.9vw,15px)}.current{border-color:var(--accent);color:var(--accent)}button:disabled{opacity:.6;cursor:default}.tile,.row>*{min-width:0;overflow-wrap:anywhere}@media(max-width:480px){button.small{min-height:40px}dialog{height:100dvh;max-height:100dvh}.body{padding-bottom:calc(20px + env(safe-area-inset-bottom))}}
+</style>
+</head>
+<body>
+<header>
+  <h1>GPT <span>// General Purpose Tools</span></h1>
+  <button id="install" hidden>Install</button>
+  <button id="open-settings">Settings</button>
+</header>
+<main>
+  <input id="search" type="search" placeholder="Search tools" aria-label="Search tools" autocomplete="off">
+  <div id="chips" class="chips" role="group" aria-label="Categories"></div>
+  <p id="notice" class="bad" role="alert"></p>
+  <div id="grid" class="grid"></div>
+</main>
+<details id="queue" class="glass">
+  <summary><span id="queue-text" role="status">Queue is empty</span><div class="bar"><i id="queue-bar" style="width:0"></i></div></summary>
+  <div id="queue-list" class="list"></div>
+</details>
+<dialog id="dialog" class="glass" aria-labelledby="dialog-title">
+  <div class="head"><h2 id="dialog-title"></h2><button id="dialog-close">Close</button></div>
+  <div id="dialog-body" class="body"></div>
+</dialog>
+<script src="/device.js"></script><script src="/shuttle.js"></script><script src="/player.js"></script>
+<script>
+'use strict';
+const $ = selector => document.querySelector(selector);
+const WORKFLOW = {id: 'workflow', name: 'Create a Workflow', category: 'Workflow', description: 'Chain several tools into one run.', missing: []};
+const BADGES = {'guitar': 'GUIT', 'extract': 'EXTR', 'pack': 'PACK', 'receipt': 'RECE', 'receipt-export': 'RECE', 'trim': 'TRIM', 'video-compress': 'VIDE', 'animation': 'ANIM', 'normalize': 'NORM', 'subtitles': 'SUBT', 'images': 'IMAG', 'cutout': 'CUTO', 'scrub': 'SCRU', download: 'GET', merge: 'A+B', split: 'A|B', compress: 'MIN', organize: '3 1 2', rotate: '90°', repair: 'FIX', compare: 'A≠B', crop: 'CROP', 'page-numbers': '1 2 3', watermark: 'WM', sign: 'SIGN', edit: 'EDIT', forms: 'FORM', redact: '███', unlock: 'OPEN', protect: 'LOCK', 'pdf-to-pdfa': 'PDF/A', 'pdf-to-word': '→ DOC', 'pdf-to-powerpoint': '→ PPT', 'pdf-to-excel': '→ XLS', 'pdf-to-jpg': '→ JPG', 'pdf-to-markdown': '→ MD', 'word-to-pdf': 'DOC →', 'powerpoint-to-pdf': 'PPT →', 'excel-to-pdf': 'XLS →', 'jpg-to-pdf': 'JPG →', 'html-to-pdf': 'HTML →', 'scan-to-pdf': 'SCAN', ocr: 'OCR', 'ai-summarize': 'AI Σ', 'ai-translate': 'AI 文', workflow: '1→2→3'};
+let tools = [], category = 'All';
+
+function h(tag, props = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (value == null || value === false) continue;
+    if (key.startsWith('on')) el.addEventListener(key.slice(2), value);
+    else if (key === 'class') el.className = value;
+    else if (key in el && key !== 'list' && key !== 'capture') el[key] = value;
+    else el.setAttribute(key, value === true ? '' : value);
+  }
+  el.append(...kids.flat().filter(kid => kid != null && kid !== false));
+  return el;
+}
+
+async function api(path, options) {
+  let response;
+  try { response = await fetch(path, options); }
+  catch { if(connected){connected=false;refreshGrid();} throw new Error('Cannot reach the server.'); }
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(typeof body.detail === 'string' ? body.detail : `Request failed (${response.status}).`);
+    error.status = response.status;
+    throw error;
+  }
+  return body;
+}
+
+function bytes(size) {
+  if (size < 1024) return size + ' B';
+  if (size < 1048576) return (size / 1024).toFixed(0) + ' KB';
+  return (size / 1048576).toFixed(1) + ' MB';
+}
+
+async function copyText(text, button) {
+  try { await navigator.clipboard.writeText(text); }
+  catch {
+    const area = h('textarea', {value: text});
+    button.after(area); area.select(); document.execCommand('copy'); area.remove();
+  }
+  const label = button.textContent;
+  button.textContent = 'Copied';
+  setTimeout(() => { button.textContent = label; }, 1400);
+}
+
+/* Tool grid */
+function renderGrid() {
+  const query = $('#search').value.trim().toLowerCase();
+  const all = [...localTools,...tools,...extras,WORKFLOW];
+  const names = ['All', ...new Set(all.map(tool => tool.category))];
+  $('#chips').replaceChildren(...names.map(name => h('button', {class: name === category ? 'on' : '', 'aria-pressed': String(name === category), onclick: () => { category = name; renderGrid(); }}, name)));
+  const shown = all.filter(tool => (category === 'All' || tool.category === category) && `${tool.name} ${tool.description} ${tool.category}`.toLowerCase().includes(query));
+  $('#grid').replaceChildren(...shown.map(tool => h('button', {class: 'glass tile', disabled: !tool.mode && !connected, onclick: () => tool.mode ? device(tool) : tool.open ? tool.open() : tool === WORKFLOW ? openWorkflow() : openTool(tool)},
+    h('span', {class: 'badge'}, tool.mode ? 'On device' : !connected ? 'Server required' : tool.missing.length ? 'Unavailable' : BADGES[tool.id] || 'Server'), h('b', {}, tool.name), h('span', {class: 'muted'}, tool.description),
+    tool.missing.length ? h('span', {class: 'bad muted'}, 'Needs ' + tool.missing.join(', ')) : tool.mode || !connected ? null : h('small',{class:'muted'},'Server required'))));
+  if (!shown.length) $('#grid').append(h('p', {class: 'muted'}, 'No tools match this search.'));
+}
+
+function openDialog(title, ...content) {
+  $('#dialog-title').textContent = title;
+  $('#dialog-body').replaceChildren(...content);
+  if (!$('#dialog').open) $('#dialog').showModal();
+  $('#dialog').scrollTop = 0;
+}
+
+/* Files */
+function filePicker({accept = [], multiple = true, onchange = () => {}}) {
+  let files = [];
+  const images = accept.some(type => ['.jpg', '.png'].includes(type));
+  const input = h('input', {type: 'file', hidden: true, multiple, accept: accept.join(','), onchange: () => { add(input.files); input.value = ''; }});
+  const camera = h('input', {type: 'file', hidden: true, accept: 'image/*', capture: 'environment', onchange: () => { add(camera.files); camera.value = ''; }});
+  const list = h('div');
+  const drop = h('div', {class: 'drop',
+    ondragover: event => { event.preventDefault(); drop.classList.add('over'); },
+    ondragleave: () => drop.classList.remove('over'),
+    ondrop: event => { event.preventDefault(); drop.classList.remove('over'); add(event.dataTransfer.files); }},
+    h('div', {class: 'row'}, h('button', {class: 'main', onclick: () => input.click()}, multiple ? 'Choose files' : 'Choose a file'), images ? h('button', {onclick: () => camera.click()}, 'Use camera') : null),
+    h('span', {class: 'muted'}, 'or drop ' + (multiple ? 'files' : 'a file') + ' here' + (accept.length ? ': ' + accept.join(' ') : '')), input, camera);
+  function add(chosen) {
+    files = multiple ? [...files, ...chosen] : [...chosen].slice(0, 1);
+    changed();
+  }
+  function move(index, step) {
+    const [file] = files.splice(index, 1);
+    files.splice(index + step, 0, file);
+    changed();
+  }
+  function changed() {
+    list.replaceChildren(...files.map((file, index) => h('div', {class: 'file'}, h('span', {title: file.name}, file.name), h('small', {class: 'muted'}, bytes(file.size)),
+      multiple ? h('button', {class: 'small', 'aria-label': 'Move up', disabled: index === 0, onclick: () => move(index, -1)}, '↑') : null,
+      multiple ? h('button', {class: 'small', 'aria-label': 'Move down', disabled: index === files.length - 1, onclick: () => move(index, 1)}, '↓') : null,
+      h('button', {class: 'small', 'aria-label': 'Remove ' + file.name, onclick: () => { files.splice(index, 1); changed(); }}, '×'))));
+    onchange(files);
+  }
+  return {redraw:changed,el: h('div', {}, drop, list), get files() { return files; }};
+}
+
+async function readImage(file, limit = 1600) {
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const scale = Math.min(1, limit / Math.max(image.width, image.height));
+    const canvas = h('canvas', {width: Math.max(1, Math.round(image.width * scale)), height: Math.max(1, Math.round(image.height * scale))});
+    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/png');
+  } catch { throw new Error('This image could not be read.'); }
+  finally { URL.revokeObjectURL(url); }
+}
+
+async function loadStamp(source) {
+  const image = new Image();
+  image.src = source;
+  await image.decode();
+  return {source, image};
+}
+
+/* Fields. Each one returns {el, get, setPreview?}. */
+function makeField(field, saved, live) {
+  const start = saved !== undefined ? saved : field.default;
+  if (field.type === 'canvas') return live ? pageEditor(field) : null;
+  if (field.type === 'form') return live ? formEditor() : null;
+  if (field.type === 'pages' && live) return orderEditor(field);
+  if (field.type === 'image') return imageField(field, saved);
+  if (field.type === 'checkbox') {
+    const box = h('input', {type: 'checkbox', checked: Boolean(start)});
+    return {el: h('label', {class: 'check'}, box, field.label), get: () => box.checked};
+  }
+  let input;
+  if (field.type === 'select') {
+    input = h('select', {}, field.options.map(([value, label]) => h('option', {value}, label)));
+    input.value = start;
+  } else if (field.type === 'textarea') input = h('textarea', {rows: 3, value: start});
+  else {
+    const type = ['number', 'color', 'password'].includes(field.type) ? field.type : 'text';
+    input = h('input', {type, value: String(start ?? ''), min: field.min, max: field.max, step: type === 'number' ? 'any' : null, autocomplete: type === 'password' ? 'new-password' : 'off'});
+  }
+  return {el: h('label', {class: 'field'}, h('span', {}, field.label), input, field.help ? h('small', {class: 'muted'}, field.help) : null), get: () => input.value};
+}
+
+function imageField(field, saved) {
+  let value = saved || '';
+  const note = h('small', {class: 'muted'}, value ? 'Image saved' : '');
+  const input = h('input', {type: 'file', accept: 'image/*', onchange: async () => {
+    try { value = input.files[0] ? await readImage(input.files[0]) : ''; note.textContent = ''; }
+    catch (error) { value = ''; note.textContent = error.message; }
+  }});
+  return {el: h('label', {class: 'field'}, h('span', {}, field.label), input, note), get: () => value};
+}
+
+function formEditor() {
+  let getters = {};
+  const box = h('div', {class: 'fields'}, h('p', {class: 'muted wide'}, 'Choose a PDF to see its form fields.'));
+  function setPreview(preview) {
+    getters = {};
+    if (!preview || !preview.fields.length) {
+      box.replaceChildren(h('p', {class: 'muted wide'}, preview ? 'This PDF has no fillable fields.' : 'Choose a PDF to see its form fields.'));
+      return;
+    }
+    box.replaceChildren(...preview.fields.map(item => {
+      const kind = item.type === 'CheckBox' ? 'checkbox' : item.options.length ? 'select' : 'text';
+      const options = [['', '(empty)'], ...item.options.map(option => [option, option])];
+      const made = makeField({type: kind, label: `${item.label} (page ${item.page})`, options, default: item.value}, undefined, false);
+      const before = made.get();
+      getters[item.name] = () => made.get() === before ? undefined : made.get();
+      return made.el;
+    }));
+  }
+  return {wide: true, el: box, setPreview, get: () => Object.fromEntries(Object.entries(getters).map(([name, get]) => [name, get()]).filter(([, value]) => value !== undefined))};
+}
+
+function orderEditor(field) {
+  let preview = null, order = [], dragged = null;
+  const thumbs = h('div', {class: 'thumbs'});
+  const el = h('div', {class: 'field'}, h('div', {class: 'row'}, h('span', {class: 'grow'}, field.label), h('button', {class: 'small', onclick: () => { order.push('blank'); draw(); }}, 'Add blank page'), h('button', {class: 'small', onclick: () => { if (preview) setPreview(preview); }}, 'Reset')), thumbs);
+  function move(from, to) {
+    if (to < 0 || to >= order.length) return;
+    const [page] = order.splice(from, 1);
+    order.splice(to, 0, page);
+    draw();
+  }
+  function draw() {
+    thumbs.replaceChildren(...order.map((page, index) => h('div', {class: 'glass thumb', draggable: true,
+      ondragstart: () => { dragged = index; }, ondragover: event => event.preventDefault(),
+      ondrop: event => { event.preventDefault(); if (dragged !== null) move(dragged, index); dragged = null; }},
+      page === 'blank' ? h('div', {class: 'blank'}, 'Blank') : h('img', {src: `/api/preview/${preview.id}/${page}.png?width=240`, loading: 'lazy', alt: 'Page ' + page, draggable: false}),
+      h('small', {}, page === 'blank' ? 'Blank' : 'Page ' + page),
+      h('div', {class: 'row'}, h('button', {class: 'small', 'aria-label': 'Move earlier', onclick: () => move(index, index - 1)}, '←'), h('button', {class: 'small', 'aria-label': 'Delete page', onclick: () => { order.splice(index, 1); draw(); }}, '×'), h('button', {class: 'small', 'aria-label': 'Move later', onclick: () => move(index, index + 1)}, '→')))));
+    if (!preview) thumbs.replaceChildren(h('p', {class: 'muted'}, 'Choose a PDF to see its pages.'));
+  }
+  function setPreview(next) {
+    preview = next;
+    order = next ? next.pages.map((_, index) => index + 1) : [];
+    draw();
+  }
+  draw();
+  return {wide: true, el, setPreview, get: () => order.join(', ') || 'none'};
+}
+
+function signaturePad(use) {
+  const pad = h('canvas', {class: 'pad', width: 900, height: 300, 'aria-label': 'Signature drawing area'});
+  const pen = pad.getContext('2d');
+  let last = null, area = null;
+  const at = event => { const box = pad.getBoundingClientRect(); return [(event.clientX - box.left) * pad.width / box.width, (event.clientY - box.top) * pad.height / box.height]; };
+  function stroke(from, to) {
+    pen.lineWidth = 7; pen.lineCap = pen.lineJoin = 'round'; pen.strokeStyle = '#10204a';
+    pen.beginPath(); pen.moveTo(...from); pen.lineTo(...to); pen.stroke();
+    area = area || [to[0], to[1], to[0], to[1]];
+    area = [Math.min(area[0], to[0]), Math.min(area[1], to[1]), Math.max(area[2], to[0]), Math.max(area[3], to[1])];
+  }
+  pad.addEventListener('pointerdown', event => { pad.setPointerCapture(event.pointerId); last = at(event); stroke(last, last); });
+  pad.addEventListener('pointermove', event => { if (last) { const next = at(event); stroke(last, next); last = next; } });
+  for (const name of ['pointerup', 'pointercancel']) pad.addEventListener(name, () => { last = null; });
+  function clear() { pen.clearRect(0, 0, pad.width, pad.height); area = null; }
+  function finish() {
+    if (!area) return;
+    const x = Math.max(0, area[0] - 8), y = Math.max(0, area[1] - 8);
+    const w = Math.min(pad.width, area[2] + 8) - x, height = Math.min(pad.height, area[3] + 8) - y;
+    const cut = h('canvas', {width: Math.ceil(w), height: Math.ceil(height)});
+    cut.getContext('2d').drawImage(pad, -x, -y);
+    use(cut.toDataURL('image/png'));
+  }
+  return h('div', {class: 'field'}, h('span', {}, '1. Draw your signature'), pad, h('div', {class: 'row'}, h('button', {onclick: finish}, 'Use this signature'), h('button', {onclick: clear}, 'Clear')));
+}
+
+function pageEditor(field) {
+  const mode = field.mode, boxes = mode === 'crop' || mode === 'redact';
+  let preview = null, page = 1, items = [], selected = null, drag = null, stamp = null;
+  let tool = boxes ? 'box' : mode === 'sign' ? 'image' : 'text';
+  const image = h('img', {alt: 'Page preview', draggable: false, onload: draw});
+  const canvas = h('canvas');
+  const stage = h('div', {class: 'stage', hidden: true}, image, canvas);
+  const label = h('span', {class: 'muted'});
+  const note = h('p', {class: 'muted'}, 'Choose a PDF to see its pages.');
+  const text = h('input', {type: 'text', value: 'Text', 'aria-label': 'Text to add', style: 'width:170px'});
+  const size = h('input', {type: 'number', value: '16', min: 4, max: 200, 'aria-label': 'Text size', style: 'width:80px'});
+  const paint = h('input', {type: 'color', value: '#1d4ed8', 'aria-label': 'Colour'});
+  const picture = h('input', {type: 'file', accept: 'image/*', hidden: true, onchange: async () => {
+    try { if (picture.files[0]) await setStamp(await readImage(picture.files[0])); } catch (error) { note.textContent = error.message; }
+    picture.value = '';
+  }});
+  const names = boxes ? [] : mode === 'sign' ? [['image', 'Place'], ['move', 'Move']] : [['text', 'Text'], ['ink', 'Draw'], ['highlight', 'Highlight'], ['cover', 'White box'], ['image', 'Image'], ['move', 'Move']];
+  const buttons = names.map(([id, title]) => h('button', {class: 'small', onclick: () => { pick(id); if (id === 'image' && mode === 'edit') picture.click(); }}, title));
+  const bar = h('div', {class: 'row'},
+    h('button', {class: 'small', 'aria-label': 'Previous page', onclick: () => show(page - 1)}, '←'), label, h('button', {class: 'small', 'aria-label': 'Next page', onclick: () => show(page + 1)}, '→'),
+    buttons, mode === 'edit' ? [text, size, paint] : null, picture,
+    boxes ? null : [h('button', {class: 'small', 'aria-label': 'Make selected item smaller', onclick: () => resize(.9)}, '−'), h('button', {class: 'small', 'aria-label': 'Make selected item larger', onclick: () => resize(1.1)}, '+'), h('button', {class: 'small', onclick: () => { items = items.filter(item => item !== selected); selected = null; draw(); }}, 'Delete')],
+    h('button', {class: 'small', onclick: () => { items.pop(); selected = null; draw(); }}, 'Undo'));
+
+  function pick(id) { tool = id; buttons.forEach((button, index) => button.classList.toggle('on', names[index][0] === id)); }
+  async function setStamp(source) {
+    stamp = await loadStamp(source);
+    pick('image');
+    note.textContent = mode === 'sign' ? '2. Tap the page where the signature should go.' : 'Tap the page to place the image.';
+  }
+  function show(next) {
+    if (!preview || next < 1 || next > preview.pages.length) return;
+    page = next; selected = null;
+    label.textContent = `Page ${page} of ${preview.pages.length}`;
+    image.src = `/api/preview/${preview.id}/${page}.png?width=1200`;
+    draw();
+  }
+  function setPreview(next) {
+    preview = next; items = []; selected = null;
+    stage.hidden = !next;
+    note.textContent = !next ? 'Choose a PDF to see its pages.' : mode === 'crop' ? 'Drag over the area to keep. It applies to the pages listed below.' : mode === 'redact' ? 'Drag over anything that must be removed.' : mode === 'sign' ? 'Draw a signature first, then tap the page.' : 'Pick a tool, then tap or drag on the page.';
+    if (next) show(1);
+  }
+  const at = event => { const box = canvas.getBoundingClientRect(); return [Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)), Math.min(1, Math.max(0, (event.clientY - box.top) / box.height))]; };
+  function bounds(item) {
+    const [wide, high] = preview.pages[page - 1];
+    if (item.type === 'ink') {
+      const xs = item.points.map(p => p[0]), ys = item.points.map(p => p[1]);
+      const x = Math.min(...xs), y = Math.min(...ys);
+      return [x, y, Math.max(...xs) - x, Math.max(...ys) - y];
+    }
+    if (item.type === 'text') {
+      const pen = canvas.getContext('2d');
+      pen.font = `${item.size}px Helvetica, Arial, sans-serif`;
+      return [item.x, item.y, pen.measureText(item.text).width / wide, item.size * 1.25 / high];
+    }
+    return [item.x, item.y, item.w, item.h];
+  }
+  function hit([x, y]) {
+    return items.filter(item => item.page === page).reverse().find(item => { const [left, top, w, high] = bounds(item); return x >= left - .015 && x <= left + w + .015 && y >= top - .015 && y <= top + high + .015; }) || null;
+  }
+  function resize(factor) {
+    if (!selected) { note.textContent = 'Choose Move and tap an item first.'; return; }
+    if (selected.type === 'text') selected.size = Math.min(200, Math.max(4, selected.size * factor));
+    else if (selected.type === 'ink') { const [x, y] = bounds(selected); selected.points = selected.points.map(p => [x + (p[0] - x) * factor, y + (p[1] - y) * factor]); }
+    else { selected.w = Math.min(1, selected.w * factor); selected.h = Math.min(1, selected.h * factor); }
+    draw();
+  }
+  canvas.addEventListener('pointerdown', event => {
+    if (!preview) return;
+    canvas.setPointerCapture(event.pointerId);
+    const point = at(event), [x, y] = point;
+    if (tool === 'move') { selected = hit(point); drag = selected && {kind: 'move', last: point}; }
+    else if (tool === 'text') {
+      if (!text.value.trim()) { note.textContent = 'Type the text first.'; return; }
+      selected = {type: 'text', page, x, y, text: text.value, size: Math.min(200, Math.max(4, Number(size.value) || 16)), color: paint.value};
+      items.push(selected); pick('move');
+    } else if (tool === 'image') {
+      if (!stamp) { note.textContent = mode === 'sign' ? 'Draw a signature and choose Use this signature first.' : 'Choose an image first.'; return; }
+      const [wide, high] = preview.pages[page - 1];
+      const w = .3, tall = Math.min(1, w * wide / high * stamp.image.height / stamp.image.width);
+      selected = {type: 'image', page, x: Math.max(0, x - w / 2), y: Math.max(0, y - tall / 2), w, h: tall, image: stamp.source, _image: stamp.image};
+      items.push(selected); pick('move');
+    } else if (tool === 'ink') {
+      const item = {type: 'ink', page, points: [point], width: 2, color: paint.value};
+      items.push(item); drag = {kind: 'ink', item};
+    } else {
+      if (mode === 'crop') items = [];
+      const look = tool === 'highlight' ? {color: '#ffe600', opacity: .35} : tool === 'cover' ? {color: '#ffffff', opacity: 1} : {};
+      const item = {type: 'rect', page, x, y, w: 0, h: 0, ...look};
+      items.push(item); drag = {kind: 'rect', item, start: point};
+    }
+    draw();
+  });
+  canvas.addEventListener('pointermove', event => {
+    if (!drag) return;
+    const point = at(event);
+    if (drag.kind === 'ink') drag.item.points.push(point);
+    else if (drag.kind === 'rect') Object.assign(drag.item, {x: Math.min(point[0], drag.start[0]), y: Math.min(point[1], drag.start[1]), w: Math.abs(point[0] - drag.start[0]), h: Math.abs(point[1] - drag.start[1])});
+    else {
+      const dx = point[0] - drag.last[0], dy = point[1] - drag.last[1];
+      if (selected.type === 'ink') selected.points = selected.points.map(p => [p[0] + dx, p[1] + dy]);
+      else { selected.x = Math.min(.98, Math.max(0, selected.x + dx)); selected.y = Math.min(.98, Math.max(0, selected.y + dy)); }
+      drag.last = point;
+    }
+    draw();
+  });
+  for (const name of ['pointerup', 'pointercancel']) canvas.addEventListener(name, () => {
+    if (drag && drag.kind === 'rect' && (drag.item.w < .004 || drag.item.h < .004)) items = items.filter(item => item !== drag.item);
+    if (drag && drag.kind === 'ink' && drag.item.points.length < 2) items = items.filter(item => item !== drag.item);
+    drag = null; draw();
+  });
+  function draw() {
+    if (!preview || !canvas.clientWidth) return;
+    const ratio = window.devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight;
+    canvas.width = W * ratio; canvas.height = H * ratio;
+    const pen = canvas.getContext('2d'), point = W / preview.pages[page - 1][0];
+    pen.scale(ratio, ratio);
+    for (const item of items.filter(entry => entry.page === page)) {
+      pen.globalAlpha = 1;
+      if (item.type === 'text') { pen.fillStyle = item.color; pen.font = `${item.size * point}px Helvetica, Arial, sans-serif`; pen.fillText(item.text, item.x * W, item.y * H + item.size * point); }
+      else if (item.type === 'ink') { pen.strokeStyle = item.color; pen.lineWidth = item.width * point; pen.lineCap = pen.lineJoin = 'round'; pen.beginPath(); item.points.forEach((p, i) => i ? pen.lineTo(p[0] * W, p[1] * H) : pen.moveTo(p[0] * W, p[1] * H)); pen.stroke(); }
+      else if (item.type === 'image') pen.drawImage(item._image, item.x * W, item.y * H, item.w * W, item.h * H);
+      else {
+        pen.globalAlpha = boxes ? (mode === 'redact' ? .75 : .15) : item.opacity;
+        pen.fillStyle = mode === 'redact' ? '#000' : mode === 'crop' ? '#0284c7' : item.color;
+        pen.fillRect(item.x * W, item.y * H, item.w * W, item.h * H);
+        pen.globalAlpha = 1; pen.strokeStyle = '#0284c7'; pen.lineWidth = 1.5; pen.strokeRect(item.x * W, item.y * H, item.w * W, item.h * H);
+      }
+      if (item === selected) { const [x, y, w, high] = bounds(item); pen.globalAlpha = 1; pen.setLineDash([5, 4]); pen.lineWidth = 1.5; pen.strokeStyle = '#0284c7'; pen.strokeRect(x * W - 4, y * H - 4, w * W + 8, high * H + 8); pen.setLineDash([]); }
+    }
+  }
+  new ResizeObserver(draw).observe(stage);
+  pick(tool);
+  return {wide: true, setPreview, get: () => items.map(({_image, ...item}) => item),
+    el: h('div', {class: 'field'}, h('b', {}, field.label), mode === 'sign' ? signaturePad(setStamp) : null, note, bar, stage)};
+}
+
+function makeFields(tool, saved = {}, live = true) {
+  const made = [], box = h('div', {class: 'fields'});
+  for (const field of tool.fields) {
+    const item = makeField(field, saved[field.name], live);
+    if (!item) continue;
+    if (item.wide || field.type === 'textarea') item.el.classList.add('wide');
+    made.push({...item, name: field.name});
+    box.append(item.el);
+  }
+  return {el: box, get: () => Object.fromEntries(made.map(item => [item.name, item.get()])), setPreview: preview => made.forEach(item => item.setPreview && item.setPreview(preview)), needsPreview: made.some(item => item.setPreview)};
+}
+
+/* Tools */
+function jsonPart(value) { return new Blob([JSON.stringify(value)], {type: 'application/json'}); }
+
+async function start(path, key, value, files, button, result) {
+  button.disabled = true;
+  result.replaceChildren(h('p', {class: 'muted'}, 'Uploading'));
+  try {
+    const form = new FormData();
+    form.append(key, jsonPart(value), key + '.json');
+    files.forEach(file => form.append('files', file, file.name));
+    const job = await api(path, {method: 'POST', body: form});
+    watchers.set(job.id, latest => { result.replaceChildren(jobView(latest)); if (!active(latest)) button.disabled = false; });
+    track(job);
+  } catch (error) {
+    result.replaceChildren(h('p', {class: 'bad'}, error.message));
+    button.disabled = false;
+  }
+}
+
+function openTool(tool) {
+  const fields = makeFields(tool), result = h('div', {role: 'status'}), status = h('p', {class: 'muted', role: 'status'});
+  let previewed = null;
+  const picker = filePicker({accept: tool.accept, multiple: tool.multiple, onchange: async files => {
+    if (!fields.needsPreview || files[0] === previewed) return;
+    const file = previewed = files[0];
+    fields.setPreview(null);
+    status.textContent = '';
+    if (!file) return;
+    status.textContent = 'Loading the preview';
+    try {
+      const form = new FormData();
+      form.append('file', file, file.name);
+      const preview = await api('/api/preview', {method: 'POST', body: form});
+      if (file === previewed) { fields.setPreview(preview); status.textContent = ''; }
+    } catch (error) { if (file === previewed) status.textContent = error.message; }
+  }});
+  const run = h('button', {class: 'main', onclick: () => {
+    if (picker.files.length < tool.min_files) { result.replaceChildren(h('p', {class: 'bad'}, `Add at least ${tool.min_files} file(s).`)); return; }
+    start('/api/tools/' + tool.id, 'params', fields.get(), picker.files, run, result);
+  }}, tool.name);
+  openDialog(tool.name, h('p', {class: 'muted'}, tool.description),
+    tool.missing.length ? h('p', {class: 'bad'}, `Install ${tool.missing.join(', ')} on the server to use this tool.`) : '',
+    tool.accept.length || tool.min_files ? picker.el : null, status, fields.el, run, result);
+}
+
+/* Workflow builder */
+function savedFlows() { try { return JSON.parse(localStorage.getItem('gpt-workflows')) || {}; } catch { return {}; } }
+
+function openWorkflow() {
+  const usable = tools.filter(tool => !['receipt-export','guitar'].includes(tool.id) && tool.min_files && !tool.fields.some(field => field.type === 'canvas' && field.required));
+  let steps = [];
+  const list = h('div', {class: 'field'}), result = h('div', {role: 'status'}), note = h('p', {class: 'muted', role: 'status'});
+  const picker = filePicker({multiple: true});
+  const choose = h('select', {'aria-label': 'Tool to add'}, usable.map(tool => h('option', {value: tool.id}, tool.name)));
+  const name = h('input', {type: 'text', placeholder: 'Workflow name', maxLength: 60});
+  const saved = h('select', {'aria-label': 'Saved workflows'});
+  function add(id, params) { const tool = usable.find(item => item.id === id); if (tool && steps.length < 12) steps.push({tool, fields: makeFields(tool, params, false)}); }
+  function move(index, step) { const [item] = steps.splice(index, 1); steps.splice(index + step, 0, item); draw(); }
+  function draw() {
+    list.replaceChildren(...steps.flatMap((step, index) => [
+      index ? h('div', {class: 'arrow'}, '↓') : '',
+      h('div', {class: 'glass step'}, h('div', {class: 'row'}, h('span', {class: 'badge'}, String(index + 1)), h('h3', {class: 'grow'}, step.tool.name),
+        h('button', {class: 'small', 'aria-label': 'Move step up', disabled: index === 0, onclick: () => move(index, -1)}, '↑'),
+        h('button', {class: 'small', 'aria-label': 'Move step down', disabled: index === steps.length - 1, onclick: () => move(index, 1)}, '↓'),
+        h('button', {class: 'small', 'aria-label': 'Remove step', onclick: () => { steps.splice(index, 1); draw(); }}, '×')), step.fields.el)]));
+    if (!steps.length) list.replaceChildren(h('p', {class: 'muted'}, 'Add the first step. Each step receives the files made by the one before it.'));
+  }
+  function refresh() { saved.replaceChildren(h('option', {value: ''}, 'Saved workflows'), ...Object.keys(savedFlows()).map(key => h('option', {value: key}, key))); }
+  function store(flows) { try { localStorage.setItem('gpt-workflows', JSON.stringify(flows)); return true; } catch { note.textContent = 'This browser could not save the workflow.'; return false; } }
+  function save() {
+    const title = name.value.trim();
+    if (!title || !steps.length) { note.textContent = 'Add a name and at least one step.'; return; }
+    const flows = savedFlows();
+    flows[title] = steps.map(({tool, fields}) => {
+      const params = fields.get();
+      tool.fields.filter(field => field.type === 'password').forEach(field => delete params[field.name]);
+      return {tool: tool.id, params};
+    });
+    if (store(flows)) { note.textContent = 'Saved in this browser. Passwords are not stored.'; refresh(); saved.value = title; }
+  }
+  saved.addEventListener('change', () => {
+    const flow = savedFlows()[saved.value];
+    if (!flow) return;
+    steps = []; flow.forEach(step => add(step.tool, step.params)); name.value = saved.value; draw();
+  });
+  const run = h('button', {class: 'main', onclick: () => {
+    if (!steps.length || !picker.files.length) { result.replaceChildren(h('p', {class: 'bad'}, 'Add at least one file and one step.')); return; }
+    start('/api/workflows', 'steps', steps.map(step => ({tool: step.tool.id, params: step.fields.get()})), picker.files, run, result);
+  }}, 'Run workflow');
+  refresh(); draw();
+  openDialog('Create a Workflow', saved, picker.el, list,
+    h('div', {class: 'row'}, h('div', {class: 'grow'}, choose), h('button', {onclick: () => { add(choose.value); draw(); }}, 'Add step')),
+    h('div', {class: 'row'}, h('div', {class: 'grow'}, name), h('button', {onclick: save}, 'Save'), h('button', {onclick: () => { const flows = savedFlows(); delete flows[saved.value]; if (store(flows)) refresh(); }}, 'Delete saved')),
+    note, run, result);
+}
+
+/* Queue */
+const jobs = new Map(), watchers = new Map();
+let timer = null;
+const active = job => job.status === 'queued' || job.status === 'running';
+const title = job => job.tool === 'workflow' ? 'Workflow' : (tools.find(tool => tool.id === job.tool) || {name: job.tool}).name;
+
+function jobView(job) {
+  const data = job.data || {};
+  const state = job.status === 'queued' && job.position ? `Waiting, ${job.position} ahead` : job.message;
+  return h('div', {class: 'glass job'},
+    h('div', {class: 'row'}, h('b', {class: 'grow'}, title(job)), h('span', {class: job.status === 'error' ? 'bad' : job.status === 'done' ? 'good' : 'muted'}, state),
+      active(job) ? h('button', {class: 'small', onclick: async () => { try { track(await api('/api/jobs/' + job.id, {method: 'DELETE'})); } catch (error) { $('#notice').textContent = error.message; } }}, 'Cancel') : null),
+    active(job) ? h('div', {class: 'bar'}, h('i', {style: `width:${job.progress}%`})) : null,
+    job.error ? h('p', {class: 'bad'}, job.error) : null,
+    job.status === 'done' && data.text ? h('pre', {}, data.text) : null,
+    job.status === 'done' ? h('div', {class: 'row'},
+      data.studio ? h('button',{class:'main',onclick:()=>practice(job)},'Open practice studio') : null,
+      job.files.slice(0, 12).map(file => h('a', {href: file.url, download: file.name}, `${file.name} (${bytes(file.size)})`)),
+      job.files.length > 12 ? h('span', {class: 'muted'}, `and ${job.files.length - 12} more in the ZIP`) : null,
+      job.files.length > 1 ? h('a', {href: `/api/jobs/${job.id}/zip`}, 'Download all (ZIP)') : null,
+      data.tsv ? h('button', {class: 'small', onclick: event => copyText(data.tsv, event.currentTarget)}, 'Copy TSV') : null,
+      data.sheet_url && data.sheet_url.startsWith('https://') ? h('a', {href: data.sheet_url, target: '_blank', rel: 'noopener'}, 'Open Google Sheet') : null) : null);
+}
+
+function renderQueue() {
+  const all = [...jobs.values()].sort((a, b) => b.created - a.created), busy = all.filter(active);
+  const running = busy.find(job => job.status === 'running') || busy[busy.length - 1];
+  $('#queue-text').textContent = running ? `${title(running)}: ${running.message} (${running.progress}%)` + (busy.length > 1 ? `, ${busy.length - 1} more waiting` : '') : all.length ? 'Queue is idle. Open to see recent jobs.' : 'Queue is empty';
+  $('#queue-bar').style.width = (running ? running.progress : 0) + '%';
+  $('#queue-list').replaceChildren(...all.map(jobView));
+}
+
+function track(job) {
+  jobs.set(job.id, job);
+  const watcher = watchers.get(job.id);
+  if (watcher) watcher(job);
+  if (!active(job)) watchers.delete(job.id);
+  renderQueue();
+  if (!timer && [...jobs.values()].some(active)) timer = setTimeout(poll, 700);
+}
+
+async function poll() {
+  timer = null;
+  for (const job of [...jobs.values()].filter(active)) {
+    try { track(await api('/api/jobs/' + job.id)); }
+    catch (error) { if (error.status === 404) track({...job, status: 'error', message: 'Failed', error: 'The server restarted or this job expired.'}); }
+  }
+  if (!timer && [...jobs.values()].some(active)) timer = setTimeout(poll, 1500);
+}
+
+/* Settings */
+async function openSettings() {
+  openDialog('Settings', h('p', {class: 'muted'}, 'Loading'));
+  let current, health;
+  try { [current, health] = await Promise.all([api('/api/settings'), api('/api/health')]); }
+  catch (error) { openDialog('Settings', h('p', {class: 'bad'}, error.message)); return; }
+  const labels = {ollama: 'Ollama (local)', gemini: 'Gemini', nim: 'NVIDIA NIM', openrouter: 'OpenRouter', custom: 'Custom'};
+  const provider = h('select', {}, Object.keys(current.providers).map(key => h('option', {value: key}, labels[key] || key)));
+  provider.value = current.ai_provider;
+  const url = h('input', {type: 'url', value: current.ai_base_url});
+  const names = h('datalist', {id: 'model-names'});
+  const model = h('input', {type: 'text', value: current.ai_model, list: 'model-names', placeholder: 'Empty = first available model', autocomplete: 'off'});
+  const key = h('input', {type: 'password', autocomplete: 'new-password', placeholder: current.ai_api_key_set ? `Saved ${current.ai_api_key_hint}` : 'Not needed for Ollama'});
+  const google = h('textarea', {rows: 3, placeholder: current.google_service_account_set ? 'Saved: ' + current.google_service_account_email : 'Paste the service account JSON'});
+  const note = h('p', {role: 'status'});
+  provider.addEventListener('change', () => { url.value = current.providers[provider.value]; model.value = ''; });
+  const put = body => api('/api/settings', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  async function save(extra = {}) {
+    const body = {ai_provider: provider.value, ai_base_url: url.value, ai_model: model.value, ...extra};
+    if (key.value) body.ai_api_key = key.value;
+    // A saved key belongs to one service, so never send it to a different one.
+    else if (url.value.replace(/\/+$/, '') !== current.ai_base_url) body.ai_api_key = '';
+    if (google.value.trim()) body.google_service_account_json = google.value;
+    current = await put(body);
+    key.value = google.value = '';
+    url.value = current.ai_base_url;
+    key.placeholder = current.ai_api_key_set ? `Saved ${current.ai_api_key_hint}` : 'No key saved';
+    google.placeholder = current.google_service_account_set ? 'Saved: ' + current.google_service_account_email : 'Paste the service account JSON';
+  }
+  const attempt = action => async e => { try { note.className = 'good'; note.textContent = await action(e); } catch (error) { note.className = 'bad'; note.textContent = error.message; } };
+  const field = (label, input, help) => h('label', {class: 'field'}, h('span', {}, label), input, help ? h('small', {class: 'muted'}, help) : null);
+  openDialog('Settings',
+    h('h3', {}, 'AI'), field('Service', provider), field('Endpoint', url), field('Model', model), names,
+    field('API key', key, 'Leave empty to keep the saved key. Changing the endpoint removes it.'),
+    h('h3', {}, 'Google Sheets'), field('Service account JSON', google, 'Stored only in the local database on the server.'),
+    h('div', {class: 'row'},
+      h('button', {class: 'main', onclick: attempt(async () => { await save(); return 'Saved.'; })}, 'Save'),
+      h('button', {onclick: attempt(async () => { await save(); const found = (await api('/api/ai/models')).models; names.replaceChildren(...found.map(value => h('option', {value}))); return `Saved. Connected, ${found.length} model(s) found.`; })}, 'Save and test AI'),
+      h('button', {onclick: attempt(async () => { await save({ai_api_key: ''}); return 'API key removed.'; })}, 'Remove API key'),
+      h('button', {onclick: attempt(async () => { google.value = ''; await save({google_service_account_json: ''}); return 'Google account removed.'; })}, 'Remove Google account')),
+    h('h3',{},'Downloader cookies'),h('input',{type:'file',accept:'.txt',onchange:attempt(async e=>{const form=new FormData();form.append('file',e.target.files[0]);await api('/api/settings/cookies',{method:'PUT',body:form});return 'Cookies saved.'})}),h('button',{onclick:attempt(async()=>{await api('/api/settings/cookies',{method:'DELETE'});return 'Cookies removed.'})},'Remove cookies'),note, h('h3', {}, 'Installed on the server'),
+    h('div', {class: 'row'}, Object.entries(health.tools).map(([tool, info]) => h('span', {class: 'badge ' + (info.available ? 'good' : 'bad')}, `${tool}: ${info.available ? 'found' : 'missing'}`))),
+    ...Object.entries(health.module_errors).map(([module, error]) => h('p', {class: 'bad'}, `${module}: ${error}`)));
+}
+
+/* Start */
+let installPrompt = null;
+addEventListener('beforeinstallprompt', event => { event.preventDefault(); installPrompt = event; $('#install').hidden = false; });
+$('#install').addEventListener('click', async () => { if (installPrompt) { await installPrompt.prompt(); installPrompt = null; $('#install').hidden = true; } });
+$('#search').addEventListener('input', renderGrid);
+$('#open-settings').addEventListener('click', openSettings);
+$('#dialog-close').addEventListener('click', () => $('#dialog').close());
+addEventListener('dragover', event => event.preventDefault());
+addEventListener('drop', event => event.preventDefault());
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+refreshGrid();
+reconnect();
+</script></body></html>
