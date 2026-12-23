@@ -447,6 +447,11 @@ async def html_to_pdf(ctx: JobContext, files: list[FileRef], params: dict[str, A
         raise ToolError("Add an HTML file or enter a web address.")
     out = ctx.output(name)
     ctx.progress(10, "Rendering the page")
+    import os
+    if not files and os.getenv("GPT_HUB_DESKTOP") == "1":
+        from ._webprint import print_public
+        await print_public(ctx,link,out)
+        return
     if not ctx.tools.get("browser"):
         if not files:
             raise ToolError("Web addresses need Chrome, Edge or Chromium installed.")

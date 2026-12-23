@@ -1,0 +1,79 @@
+// Loaded only by the packaged Windows window.
+(() => {
+  const send = message => window.chrome.webview.postMessage(message);
+  document.addEventListener('click', event => {
+    const link = event.target.closest('a[download]');
+    if (!link || link.origin !== location.origin || !link.pathname.startsWith('/api/')) return;
+    event.preventDefault();
+    send({action:'save',path:link.pathname,name:link.download || 'results.zip'});
+  });
+  const sharing = h('button',{id:'desktop-share',onclick:()=>phone()},'Phone sharing');
+  $('#open-settings').before(sharing);
+  async function phone(path='', method='GET') {
+    try {
+      const state = await api('/api/desktop/phone'+path,{method});
+      sharing.textContent = state.url ? 'Sharing on' : 'Phone sharing';
+      sharing.classList.toggle('on',!!state.url);
+      if (state.url) {
+        openDialog('Phone sharing',
+          h('strong',{},'On the same trusted Wi-Fi, open this address on your phone.'),
+          h('pre',{},state.url),h('p',{},'Pairing code'),h('pre',{},state.pin),
+          h('button',{onclick:()=>phone('', 'DELETE')},'Stop sharing'));
+        return;
+      }
+      const picker=h('select',{'aria-label':'Network address'},state.addresses.map(ip=>h('option',{value:ip},ip)));
+      openDialog('Phone sharing',
+        h('p',{class:'good'},'Sharing is off. Desktop tools run locally.'),
+        h('p',{},'Use only on trusted Wi-Fi. The connection is unencrypted. Paired devices can access jobs, files and history.'),
+        state.addresses.length?picker:h('p',{class:'muted'},'Connect to a private network to enable sharing.'),
+        h('button',{class:'main',disabled:!state.addresses.length,onclick:()=>phone('?ip='+encodeURIComponent(picker.value),'POST')},'Enable phone sharing'));
+    } catch(e){openDialog('Phone sharing',h('p',{class:'bad'},e.message));}
+  }
+  const original=openSettings;
+  openSettings=async function(){
+    await original();
+    if($('#dialog-title').textContent==='Settings'){
+      $('#dialog-body').prepend(h('h3',{},'Desktop'),
+        h('div',{class:'row'}, h('button',{onclick:()=>send({action:'gpu'})},'Connect GPU tools'),
+        h('small',{class:'muted'},'Use a trusted local ML environment after restart.')));
+    }
+  };
+})();
+
+
+// WebView2 omits file-backed parts from intercepted multipart requests.
+// Stream the encoded body in bounded chunks and submit only its private handle.
+window.desktopFetch = async function(path, options) {
+  const source = new Response(options.body);
+  const reader = source.body.getReader();
+  const key = crypto.randomUUID().replaceAll('-','');
+  const upload = '/api/desktop/upload/'+key;
+  const block = new Uint8Array(2*1024*1024);
+  let used=0;
+  async function flush() {
+    const res=await fetch(upload,{method:'POST',body:block.subarray(0,used)});
+    used=0;
+    if(!res.ok) throw new Error('File transfer failed. Check the 500 MB limit.');
+  }
+  try {
+    for(;;){
+      const {done,value}=await reader.read();
+      if(done)break;
+      for(let offset=0;offset<value.length;){
+        const n=Math.min(value.length-offset,block.length-used);
+        block.set(value.subarray(offset,offset+n),used);
+        offset+=n;
+        used+=n;
+        if(used===block.length)await flush();
+      }
+    }
+    if(used)await flush();
+    const headers=new Headers(options.headers);
+    headers.set('Content-Type',source.headers.get('Content-Type'));
+    headers.set('X-Hub-Upload',key);
+    return await fetch(path,{...options,headers,body:new Uint8Array(0)});
+  } finally {
+    reader.releaseLock();
+    await fetch(upload,{method:'DELETE'}).catch(()=>{});
+  }
+};

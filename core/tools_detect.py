@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 CANDIDATES = {
-    **{k: (k,) for k in ("yt-dlp", "gallery-dl", "ffprobe", "unrar")},
+    **{k: (k,) for k in ("yt-dlp", "gallery-dl", "ffprobe", "deno", "unrar")},
     "7z": ("7z", "7zz"),
     "libreoffice": ("soffice", "libreoffice"),
     "ghostscript": ("gswin64c", "gs"),
@@ -68,8 +68,11 @@ def detect_tools() -> dict[str, str | None]:
             ),
             None,
         )
-        found[tool] = path or _windows_fallback(tool)
+        # Windows can return .\ffmpeg.EXE when the launcher starts in its
+        # install folder. Job subprocesses run from a different directory.
+        found[tool] = str(Path(path).resolve()) if path else _windows_fallback(tool)
     import importlib.util
+
     from .compute import interpreter
 
     ml = Path(interpreter())

@@ -9,6 +9,31 @@ with tempfile.TemporaryDirectory() as root:
     os.environ.update(GPT_HUB_DATA=root, GPT_HUB_TMP=root)
     from app import app
 
+    from routers import anime
+
+    async def anime_search(context, options):
+        if options["name"] == "Missing":
+            return []
+        episode = options["episode"]
+        return [anime.candidate(
+            {"id": f"samplevid{episode:02d}", "channel_id": next(iter(anime.CHANNELS)),
+             "duration": 1425, "title": f"Example Story - Episode {episode} [English Sub]"},
+            options,
+        )]
+
+    async def episode_download(context, files, params, *, publisher):
+        for i, _ in enumerate(params["url"].splitlines()):
+            context.output("example.mp4" if not i else f"example{i}.mp4").write_bytes(b"local fixture")
+
+    anime.search = anime_search
+    original_download = anime.dl.download
+
+    async def transfer(context, files, params, **kwargs):
+        if context.job.tool == "anime":
+            return await episode_download(context, files, params, **kwargs)
+        return await original_download(context, files, params, **kwargs)
+
+    anime.dl.download = transfer
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
     server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
@@ -35,9 +60,83 @@ with tempfile.TemporaryDirectory() as root:
                 assert page.locator(".tile").count() >= 37
                 page.evaluate("navigator.serviceWorker.ready.then(()=>true)")
                 assert page.evaluate("document.body.scrollWidth<=innerWidth")
-                assert page.locator(".tile").count() == 52
+                assert page.locator(".tile").count() == 56
+                assert page.locator(".tile svg").count() == 56
+                assert page.evaluate("new Set([...document.querySelectorAll('.tile path')].map(x=>x.getAttribute('d'))).size") == 56
+                page.locator('[data-tool="download"] .star').click()
+                page.locator("#chips button").filter(has_text="Favorites").click()
+                assert page.locator(".tile").count() == 1
+                page.locator('[data-tool="download"] .star').click()
+                page.locator("#chips button").first.click()
+                page.locator("#queue summary").click()
+                assert page.locator("#queue-list").is_visible()
+                page.locator("#queue summary").click()
+                page.locator('[data-tool="anime"] .tile').click()
+                page.get_by_label("Anime title").fill("Example Story")
+                page.get_by_text("Search only",exact=True).click()
+                page.locator("dialog .episode").wait_for()
+                assert "Muse Asia" in page.locator("dialog .episode").inner_text()
+                assert page.evaluate("document.querySelector('dialog').scrollWidth<=innerWidth")
+                page.locator("dialog .episode button").click()
+                page.locator("dialog a[download]").wait_for()
+                assert page.locator("dialog a[download]").get_attribute("download")=="example.mp4"
+                page.locator("#dialog-close").click()
+                page.locator('[data-tool="anime"] .tile').click()
+                page.get_by_label("Anime title").fill("Example Story")
+                page.locator("dialog button.main").click()
+                page.locator("dialog a[download]").wait_for()
+                page.locator("#dialog-close").click()
+                page.locator('[data-tool="anime"] .tile').click()
+                page.get_by_label("Anime title").fill("Example Story")
+                page.get_by_label("Last episode",exact=False).fill("2")
+                page.get_by_text("Search only",exact=True).click()
+                page.get_by_label("Release for episode 2").wait_for()
+                page.get_by_text("Download selected episodes",exact=True).click()
+                page.locator("dialog a[download='results.zip']").wait_for()
+                page.locator("#dialog-close").click()
+                page.locator('[data-tool="anime"] .tile').click()
+                page.get_by_label("Anime title").fill("Missing")
+                page.locator("dialog button.main").click()
+                page.locator("dialog").get_by_text("Retry job").click()
+                page.locator("dialog").get_by_text("Retry job").wait_for()
+                page.locator("#dialog-close").click()
+                page.keyboard.press("h")
+                page.get_by_label("File availability").select_option("ready")
+                page.get_by_label("Sort downloads").select_option("largest")
+                page.locator("#search").fill("example mp4")
+                page.locator(".history a[download]").first.wait_for()
+                page.keyboard.press("Escape")
+                page.keyboard.press("a")
+                page.locator('[data-tool="screen-record"] .tile').wait_for()
+                # Only synthetic pixels reach the recorder. No real desktop is captured.
+                page.evaluate("""() => {
+                    const canvas = document.createElement('canvas');
+                    canvas.width=320;canvas.height=180;
+                    const ctx=canvas.getContext('2d');
+                    Object.defineProperty(navigator.mediaDevices,'getDisplayMedia',{configurable:true,value:async opts=>{
+                        if(opts.audio!==false)throw Error('Unexpected audio capture');
+                        const stream=canvas.captureStream(12);
+                        window.testTrack=stream.getVideoTracks()[0];
+                        const timer=setInterval(()=>{
+                            if(window.testTrack.readyState==='ended')clearInterval(timer);
+                            ctx.fillStyle='#224466';ctx.fillRect(0,0,320,180);
+                        },60);
+                        return stream;
+                    }});
+                }""")
+                page.locator('[data-tool="screen-record"] .tile').click()
+                page.get_by_text("Choose screen",exact=True).click()
+                page.wait_for_function("""() => document.querySelector('dialog [role=status]').textContent.match(/Recording .* [1-9][0-9]* (KB|MB)/)""", timeout=15000)
+                page.get_by_text("Stop recording",exact=True).click()
+                with page.expect_download() as saved:
+                    page.locator('dialog a[download$=".webm"]').click()
+                assert saved.value.path().read_bytes().startswith(bytes.fromhex('1a45dfa3'))
+                assert page.evaluate("testTrack.readyState==='ended'")
+                page.locator("#dialog-close").click()
                 page.get_by_text("Universal Downloader", exact=True).click()
-                assert page.locator("dialog select option").count() == 8
+                assert page.locator("dialog select option").count() == 10
+                assert page.locator("dialog textarea").is_visible()
+                assert "H.264 + AAC" in page.locator("dialog select").inner_text()
                 page.locator("#dialog-close").click()
                 ctx.set_offline(True)
                 page.reload()

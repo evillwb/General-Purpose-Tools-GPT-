@@ -18,14 +18,24 @@ async def run(self,args,**kwargs):
     return await old_run(self,args,**kwargs)
 JobContext.run=run
 from app import app
-if '--check' in sys.argv:
-    import httpx,io,pymupdf
+if '--bridge' in sys.argv:
+    os.environ['GPT_HUB_DESKTOP']='1'
+    import bridge
+    asyncio.run(bridge.serve(app))
+elif '--desktop' in sys.argv or '--check-desktop' in sys.argv:
+    os.environ['GPT_HUB_DESKTOP']='1'
+    os.environ['TCL_LIBRARY']=str(Path(sys.executable).parent/'tcl'/'tcl8.6')
+    os.environ['TK_LIBRARY']=str(Path(sys.executable).parent/'tcl'/'tk8.6')
+    from desktop import main
+    sys.exit(main(app,'--check-desktop' in sys.argv))
+elif '--check' in sys.argv:
+    import httpx,io,pymupdf,yt_dlp_ejs
     from PIL import Image
     async def check():
         async with app.router.lifespan_context(app):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url='http://127.0.0.1') as client:
                 health=(await client.get('/api/health')).json()
-                assert health['tool_count']==45 and not health['module_errors'],health
+                assert health['tool_count']==48 and not health['module_errors'],health
                 assert 'General Purpose Tools' in (await client.get('/')).text
                 data=io.BytesIO();Image.new('RGB',(96,96),'red').save(data,format='JPEG')
                 job=(await client.post('/api/tools/jpg-to-pdf',files={'files':('image.jpg',data.getvalue())})).json()
@@ -37,11 +47,13 @@ if '--check' in sys.argv:
                 for args in [['yt_dlp','--version'],['gallery_dl','--version']]:
                     proc=await asyncio.create_subprocess_exec(sys.executable,'-m',*args)
                     assert await proc.wait()==0
-                for name in ('ffmpeg','ffprobe'):
-                    proc=await asyncio.create_subprocess_exec(health['tools'][name]['path'],'-version')
+                for name in ('ffmpeg','ffprobe','deno'):
+                    assert Path(health['tools'][name]['path']).parent.resolve()==Path(sys.executable).parent
+                    assert Path(health['tools'][name]['path']).is_absolute()
+                    proc=await asyncio.create_subprocess_exec(health['tools'][name]['path'],'--version' if name=='deno' else '-version')
                     assert await proc.wait()==0
     asyncio.run(check())
-    print('CHECK OK - dashboard, 45 tools, JPEG to PDF, downloader and FFmpeg',flush=True)
+    print('CHECK OK - dashboard, 48 tools, JPEG to PDF, downloader, Deno, EJS and FFmpeg',flush=True)
 else:
     server=uvicorn.Server(uvicorn.Config(app,host='127.0.0.1',port=int(sys.argv[1]),access_log=False))
     def stop():

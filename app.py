@@ -29,13 +29,13 @@ from core.settings import BASE_DIR, SettingsStore
 from core.tools_detect import detect_tools
 from core.workflow import parse_steps, run_workflow
 
-VERSION = "3.0.0"
+VERSION = "4.9.0"
 STATIC_DIR = BASE_DIR / "static"
 MAX_UPLOAD = int(os.environ.get("GPT_HUB_MAX_UPLOAD_MB", "500")) * 1024 * 1024
 MAX_FILES = 200
 CSP = (
     "default-src 'self'; script-src 'self' 'unsafe-inline'; "
-    "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+    "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; "
     "object-src 'none'; base-uri 'none'; frame-ancestors 'self'"
 )
 
@@ -102,6 +102,8 @@ def create_app(data_dir: Path | None = None, scratch_dir: Path | None = None) ->
     app.state.queue = queue
     app.state.registry = registry
     app.include_router(settings_module.router)
+    from core.history import routes
+    app.include_router(routes(queue))
     registry.load(app)
 
     @app.exception_handler(RequestValidationError)
@@ -234,17 +236,18 @@ def create_app(data_dir: Path | None = None, scratch_dir: Path | None = None) ->
         if not 0 <= index < len(job.files):
             raise HTTPException(404, "File not found.")
         item = job.files[index]
-        if not is_inside(job.folder, item.path) or not item.path.is_file():
+        if item.deleted or not is_inside(job.folder, item.path) or not item.path.is_file():
             raise HTTPException(404, "File not found.")
         return FileResponse(item.path, filename=item.name)
 
     @app.get("/api/jobs/{job_id}/zip")
     async def download_zip(job_id: str) -> FileResponse:
         job = find_job(job_id)
-        if not job.files or not all(is_inside(job.folder, item.path) and item.path.is_file() for item in job.files):
+        files = [f for f in job.files if not f.deleted]
+        if not files or not all(is_inside(job.folder, item.path) and item.path.is_file() for item in files):
             raise HTTPException(404, "This job has no files to download.")
         target = unique_path(job.folder, ".zip")
-        await asyncio.to_thread(build_zip, job.files, target)
+        await asyncio.to_thread(build_zip, files, target)
         return FileResponse(target, filename=f"{job.tool}.zip", background=BackgroundTask(target.unlink, missing_ok=True))
 
     @app.get("/icon-{size}.png", include_in_schema=False)

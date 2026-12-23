@@ -72,6 +72,13 @@ dialog::backdrop{background:rgba(3,6,16,.65)}
 .arrow{text-align:center;color:var(--muted);line-height:1}
 .bar{height:6px;border-radius:9px;background:rgba(160,190,255,.18);overflow:hidden}
 .bar i{display:block;height:100%;background:var(--accent);transition:width .3s}
+.anime-form,.episodes{display:grid;gap:12px;min-width:0}
+.anime-form .fields>:first-child{grid-column:1/-1}
+.anime-form button.main{flex:1}
+.episode{display:flex;gap:12px;align-items:center;padding:12px;border:1px solid #ffffff22;border-radius:14px;background:#637bff0d}
+.episode .grow{display:grid;flex:1;gap:5px;min-width:0;overflow-wrap:anywhere}
+.episode small{color:#9ed9ff}
+@media(max-width:540px){.episode{flex-direction:column;align-items:stretch}.anime-form .fields{grid-template-columns:1fr 1fr}.anime-form .fields>:nth-child(n+4){grid-column:1/-1}}
 .job{padding:12px;display:grid;gap:8px}
 pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto;font:13px/1.5 ui-monospace,Consolas,monospace;background:rgba(8,13,30,.6);padding:10px;border-radius:10px}
 #queue{position:fixed;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));max-width:760px;margin:0 auto;padding:10px 14px;z-index:2;background:rgba(20,30,60,.92)}
@@ -80,34 +87,194 @@ pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overfl
 @media(max-width:480px){.grid{grid-template-columns:1fr 1fr;gap:9px}.tile{padding:11px}dialog{max-height:100vh;height:100%;border-radius:0}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .mix{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px}.mix .row{padding:6px;border-bottom:1px solid var(--line);text-transform:capitalize}.tab-scroll{max-height:36vh;overflow:auto;position:relative}.measure{display:block;width:100%;text-align:left;margin-bottom:8px}.measure pre{white-space:pre;overflow:auto;font-size:clamp(10px,2.9vw,15px)}.current{border-color:var(--accent);color:var(--accent)}button:disabled{opacity:.6;cursor:default}.tile,.row>*{min-width:0;overflow-wrap:anywhere}@media(max-width:480px){button.small{min-height:40px}dialog{height:100dvh;max-height:100dvh}.body{padding-bottom:calc(20px + env(safe-area-inset-bottom))}}
+:root{--bg:#0e1016;--glass:#191c25;--line:#2b2e39;--text:#f5f6fc;--muted:#a1a7ba;--accent:#ada2ff;--rail:232px}
+body{background:radial-gradient(ellipse 70% 460px at 40% 0,#1e1c32aa,transparent),var(--bg);background-attachment:fixed;padding-left:var(--rail)}
+header,main{max-width:1510px;padding:0 clamp(24px,3vw,54px)}
+header{height:88px;flex-wrap:nowrap;gap:18px}
+h1{position:fixed;top:0;left:0;width:var(--rail);height:88px;display:flex;align-items:center;gap:10px;background:#14161e;border-right:1px solid var(--line);padding:0 22px;font-size:20px;letter-spacing:.04em;line-height:1.2}
+h1 img{border-radius:11px}h1 span{display:block;font-size:11px;letter-spacing:0;white-space:nowrap;margin-top:3px}
+.symbol{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.finder{position:relative;display:flex;align-items:center;color:var(--muted);margin-right:auto;width:min(54%,540px)}
+.finder svg{position:absolute;left:15px}
+#search{background:#1a1c27;padding:11px 72px 11px 44px;font-size:14px;border-radius:12px}
+#search::placeholder{color:#999fb0}
+kbd{position:absolute;right:13px;font:12px system-ui;border:1px solid #424553;padding:2px 6px;border-radius:5px;pointer-events:none}
+#status{font-size:13px;color:var(--muted);white-space:nowrap}
+#status:before{content:'';display:inline-block;height:7px;width:7px;border-radius:50%;margin:0 8px 1px 0;background:#ffac72}
+#status.live:before{background:#58e2ac;box-shadow:0 0 8px #58e2ac52}
+header button{font-size:14px;background:#1b1e28}
+.chips{position:fixed;top:88px;bottom:0;left:0;width:var(--rail);flex-direction:column;padding:6px 14px 30px;background:#14161e;border-right:1px solid var(--line);gap:4px;overflow:auto;scrollbar-width:thin}
+.chips button{display:flex;align-items:center;gap:12px;border-radius:9px;color:#bec2d2;background:transparent;border:0;font-size:14px;min-height:42px}
+.chips button:nth-child(3),.chips button:nth-child(9){margin-top:20px;position:relative}
+.chips button:nth-child(3):before,.chips button:nth-child(9):before{content:'';position:absolute;top:-12px;height:1px;background:var(--line);left:10px;right:10px}
+.chips button:hover{background:#242634}
+.chips .on{color:#d5ceff;background:#332e52;font-weight:600}
+.chips svg{color:var(--tone)}
+.chips small{margin-left:auto;color:#959baf;font-size:12px;font-variant-numeric:tabular-nums}
+.chips .on small{color:inherit}
+.library{display:flex;align-items:center;gap:12px;margin:14px 0 23px}
+#heading{font-size:29px;letter-spacing:-.035em}
+#count{background:#282936;color:#c7cada;border-radius:8px;font-size:13px;font-weight:600;padding:3px 9px}
+#grid{grid-template-columns:repeat(auto-fill,minmax(217px,1fr));gap:15px}
+.card{position:relative;min-width:0}
+.tile{width:100%;height:100%;min-height:190px;border-radius:16px;background:linear-gradient(140deg,color-mix(in srgb,var(--tone) 5%,#181b24),#181a23 75%);padding:19px;gap:6px;transition:border-color .16s,background .16s}
+.tile:hover{border-color:color-mix(in srgb,var(--tone) 56%,#252837);background:color-mix(in srgb,var(--tone) 9%,#181b24)}
+.glyph{display:grid;place-items:center;width:43px;height:43px;border-radius:13px;color:var(--tone);background:color-mix(in srgb,var(--tone) 13%,transparent);margin-bottom:6px}
+.glyph svg{width:25px;height:25px}
+.tile b{font-size:16px;letter-spacing:-.015em;line-height:1.3}
+.tile .muted{line-height:1.45}
+.tile small{margin-top:auto;padding-top:8px;font-size:11px;font-weight:600}
+.source{color:var(--tone)}
+.star{position:absolute;right:7px;top:7px;display:grid;place-items:center;padding:0;width:40px;height:40px;background:transparent;border:none;color:#767e94}
+.star svg{width:17px;height:17px}
+.star:hover,.star[aria-pressed=true]{color:#ffcd67}
+.star[aria-pressed=true] svg{fill:currentColor}
+.empty{grid-column:1/-1;color:var(--muted);padding:28px 0}
+#notice:not(:empty){margin-bottom:14px}
+#queue{left:auto;right:26px;bottom:18px;width:min(374px,90%);padding:0;border-radius:14px;background:#222531f5;border-color:#414556;box-shadow:0 8px 32px #05061175}
+#queue[open]{width:min(660px,90%)}
+#queue summary{display:flex;align-items:center;position:relative;padding:15px 18px;gap:12px;font-size:13px;color:#d6d9e8}
+#queue summary svg{color:var(--accent)}
+#queue summary:after{content:'';width:7px;height:7px;border:solid #a9afbf;border-width:2px 2px 0 0;transform:rotate(-45deg);margin-left:auto;flex:none}
+#queue[open] summary:after{transform:rotate(135deg)}
+#queue summary .bar{position:absolute;bottom:0;left:12px;right:12px;height:3px;background:none}
+#queue-list{padding:0 12px 12px}
+#queue-list:empty:before{content:'Your recent jobs will appear here.';font-size:13px;color:var(--muted);padding:10px}
+.head,dialog.glass{background:#191c26}
+input,select,textarea,select option,pre{background:#11131c}
+button.main{color:#131127}
+@media(max-width:900px){
+body{padding-left:0}
+header,main{padding:0 16px}
+header{height:auto;flex-wrap:wrap;padding-top:max(16px,env(safe-area-inset-top));gap:12px}
+h1{position:static;background:none;width:auto;height:auto;padding:0;border:none}
+.finder{order:5;width:100%;flex-basis:100%}
+kbd{display:none}#search{padding-right:12px;font-size:16px}
+.chips{position:static;width:auto;flex-direction:row;overflow-x:auto;gap:6px;border:0;background:none;padding:14px 0;scrollbar-width:none}
+.chips button{border:1px solid var(--line);gap:7px;min-height:44px}
+.chips button:nth-child(n){margin-top:0}
+.chips button:before,.chips small{display:none}
+.library{margin:3px 0 14px}#heading{font-size:23px}
+#queue,#queue[open]{right:12px;left:12px;width:auto;bottom:max(10px,env(safe-area-inset-bottom))}
+}
+@media(max-width:560px){
+#grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.tile{padding:13px;min-height:170px}.tile b{font-size:14px}.tile .muted{font-size:12px}
+.star{width:44px;height:44px;top:1px;right:1px}
+.glyph{height:38px;width:38px}
+header{gap:8px}header button{padding:7px 10px;min-height:44px}
+#status{font-size:0}h1{font-size:17px}h1 span{font-size:10px}
+}
+@media(max-width:365px){h1 span{display:none}h1 img{width:32px;height:32px}}
+
+.history{grid-column:1/-1;display:grid;gap:14px;min-width:0}.history input{width:auto}.history h3{margin-top:12px}.entry{border-bottom:1px solid var(--line);padding:8px 0 14px;overflow-wrap:anywhere}.entry .grow{min-width:140px}.file-actions{display:flex;gap:10px;align-items:center;overflow-wrap:anywhere}button.bad{color:var(--bad)}
 </style>
 </head>
 <body>
 <header>
-  <h1>GPT <span>// General Purpose Tools</span></h1>
+  <h1><img alt="" src="/icon-192.png" width="40" height="40"><div>GPT<span>General Purpose Tools</span></div></h1>
+  <label class="finder"><input id="search" type="search" placeholder="Search tools" aria-label="Search tools" autocomplete="off"><kbd title="Press ? for keyboard shortcuts">Ctrl K · ?</kbd></label>
+  <span id="status"></span>
   <button id="install" hidden>Install</button>
   <button id="open-settings">Settings</button>
 </header>
 <main>
-  <input id="search" type="search" placeholder="Search tools" aria-label="Search tools" autocomplete="off">
   <div id="chips" class="chips" role="group" aria-label="Categories"></div>
+  <div class="library"><h2 id="heading">All tools</h2><span id="count"></span></div>
   <p id="notice" class="bad" role="alert"></p>
   <div id="grid" class="grid"></div>
 </main>
 <details id="queue" class="glass">
-  <summary><span id="queue-text" role="status">Queue is empty</span><div class="bar"><i id="queue-bar" style="width:0"></i></div></summary>
+  <summary><span id="queue-text" role="status">Jobs · Empty</span><div class="bar"><i id="queue-bar" style="width:0"></i></div></summary>
   <div id="queue-list" class="list"></div>
 </details>
 <dialog id="dialog" class="glass" aria-labelledby="dialog-title">
   <div class="head"><h2 id="dialog-title"></h2><button id="dialog-close">Close</button></div>
   <div id="dialog-body" class="body"></div>
 </dialog>
-<script src="/device.js"></script><script src="/shuttle.js"></script><script src="/player.js"></script>
+<script src="/device.js"></script><script src="/shuttle.js"></script><script src="/player.js"></script><script src="/recorder.js"></script>
 <script>
 'use strict';
 const $ = selector => document.querySelector(selector);
 const WORKFLOW = {id: 'workflow', name: 'Create a Workflow', category: 'Workflow', description: 'Chain several tools into one run.', missing: []};
-const BADGES = {'guitar': 'GUIT', 'extract': 'EXTR', 'pack': 'PACK', 'receipt': 'RECE', 'receipt-export': 'RECE', 'trim': 'TRIM', 'video-compress': 'VIDE', 'animation': 'ANIM', 'normalize': 'NORM', 'subtitles': 'SUBT', 'images': 'IMAG', 'cutout': 'CUTO', 'scrub': 'SCRU', download: 'GET', merge: 'A+B', split: 'A|B', compress: 'MIN', organize: '3 1 2', rotate: '90°', repair: 'FIX', compare: 'A≠B', crop: 'CROP', 'page-numbers': '1 2 3', watermark: 'WM', sign: 'SIGN', edit: 'EDIT', forms: 'FORM', redact: '███', unlock: 'OPEN', protect: 'LOCK', 'pdf-to-pdfa': 'PDF/A', 'pdf-to-word': '→ DOC', 'pdf-to-powerpoint': '→ PPT', 'pdf-to-excel': '→ XLS', 'pdf-to-jpg': '→ JPG', 'pdf-to-markdown': '→ MD', 'word-to-pdf': 'DOC →', 'powerpoint-to-pdf': 'PPT →', 'excel-to-pdf': 'XLS →', 'jpg-to-pdf': 'JPG →', 'html-to-pdf': 'HTML →', 'scan-to-pdf': 'SCAN', ocr: 'OCR', 'ai-summarize': 'AI Σ', 'ai-translate': 'AI 文', workflow: '1→2→3'};
+const BADGES = {
+  'word-to-pdf': 'M3 6l2 12 3-8 3 8 2-12M22 12h-6m3-3-3 3 3 3',
+  'pdf-to-word': 'M3 6l2 12 3-8 3 8 2-12M16 12h6m-3-3 3 3-3 3',
+  'excel-to-pdf': 'M3 6l9 12m0-12-9 12M22 12h-6m3-3-3 3 3 3',
+  'pdf-to-excel': 'M3 6l9 12m0-12-9 12M16 12h6m-3-3 3 3-3 3',
+  'powerpoint-to-pdf': 'M4 18V6h5a3 3 0 0 1 0 6H4M22 12h-6m3-3-3 3 3 3',
+  'pdf-to-powerpoint': 'M4 18V6h5a3 3 0 0 1 0 6H4M16 12h6m-3-3 3 3-3 3',
+  'jpg-to-pdf': 'M2 6h11v12H2zM3 16l4-5 5 5M10 9h.1M22 12h-6m3-3-3 3 3 3',
+  'pdf-to-jpg': 'M2 6h11v12H2zM3 16l4-5 5 5M10 9h.1M16 12h6m-3-3 3 3-3 3',
+  'pdf-to-markdown': 'M2 17V7l5 6 5-6v10M16 12h6m-3-3 3 3-3 3',
+  'html-to-pdf': 'M5 8l-4 4 4 4m4-8 4 4-4 4M22 12h-6m3-3-3 3 3 3',
+  'scan-to-pdf': 'M2 9V6h3m5 0h3v3M2 15v3h3m5 0h3v-3M2 12h11M22 12h-6m3-3-3 3 3 3',
+
+  'file-converter': 'M5 3h9l4 4v3M5 3v18h6M14 3v5h4M10 13h11l-3-3M21 18H10l3 3',
+  'photo-size': 'M4 9V4h5M15 4h5v5M4 15v5h5M15 20h5v-5M8 15l3-4 2 3 2-2 2 3M14 9h.1',
+  anime: 'M3 7h18v13H3zM7 3l5 4 5-4M10 11l5 2.5-5 2.5zM6 10v1M18 10v1',
+  download: 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
+  guitar: 'M14 8l5-6 3 3-6 5q1 5-3 5-1 7-7 6-6-2-3-8 1-2 4-2 0-5 7-3z M10 12a1.5 1.5 0 1 0 .1 0M6 16l2 2',
+  trim: 'M8 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0M8 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0M8 8l13 11M8 16 21 5',
+  'video-compress': 'M3 3h18v18H3zM12 5v4m-3-3 3 3 3-3M12 19v-4m-3 3 3-3 3 3',
+  animation: 'M6 3h15v14H6zM2 7v14h15M12 7l5 3-5 3z',
+  normalize: 'M3 10v4m4-8v12m5-15v18m5-14v10m4-8v6',
+  subtitles: 'M2 5h20v14H2zM6 12h5m4 0h3M6 15h2m4 0h6',
+  images: 'M6 3h15v14H6zM2 7v14h15M7 14l4-4 3 3 3-4 4 5M10 7h.2',
+  cutout: 'M4 8V4h4m8 0h4v4M4 16v4h4m8 0h4v-4M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0M7 17q5-7 10 0',
+  scrub: 'M3 14 14 3l7 7-11 11H9zM7 10l7 7m-4 4h11',
+  merge: 'M5 21v-5q0-3 7-5 7 2 7 5v5M12 11V3M7 8l5-5 5 5',
+  split: 'M12 21v-7Q5 12 5 9V3m-3 3 3-3 3 3m4 8q7-2 7-5V3m-3 3 3-3 3 3',
+  compress: 'M3 3l7 7H4m6 0V4m11 17-7-7v6m0-6h6M4 20l5-5M20 4l-5 5',
+  organize: 'M3 3h7v8H3zM14 3h7v5h-7zM3 15h7v6H3zM14 12h7v9h-7z',
+  rotate: 'M3 10a9 9 0 1 1 2 8M3 4v6h6M10 10h6v6h-6z',
+  repair: 'M21 6a6 6 0 0 1-8 8l-7 7-3-3 7-7a6 6 0 0 1 8-8l-4 4 3 3z',
+  compare: 'M12 2v20M8 5H3v14h5m8 0h5V5h-5M6 9h2m8 6h2',
+  crop: 'M6 2v16h16M2 6h16v16',
+  'page-numbers': 'M9 3 6 21M18 3l-3 18M3 9h18M2 15h18',
+  watermark: 'M12 2Q4 12 5 15a7 7 0 0 0 14 0q1-3-7-13zM9 15q0 2 3 3',
+  sign: 'M2 17Q14-6 12 6T5 20q11-12 9-4t7-2',
+  edit: 'M4 15 16 3l5 5L9 20l-6 1zM13 6l5 5M14 21h7',
+  forms: 'M3 4h6v6H3zM3 14h6v6H3zM13 7h8m-8 10h8',
+  redact: 'M4 4h16M2 9h20v6H2zM6 12h12M4 20h12',
+  unlock: 'M4 10h16v11H4zM8 10V6a4 4 0 0 1 8 0M12 14v3',
+  protect: 'M4 10h16v11H4zM8 10V6a4 4 0 0 1 8 0v4M12 14v3',
+  'pdf-to-pdfa': 'M3 3h18v5H3zM5 8v13h14V8m-9 5h4',
+  ocr: 'M3 8V3h5m8 0h5v5M3 16v5h5m8 0h5v-5M8 8h8m-4 0v8m-2 0h4',
+  'ai-summarize': 'M9 3q0 7 7 8-7 1-7 9-1-8-7-9 6-1 7-8zM18 2v5m-2-2h5m-5 13h5m-2-3v6',
+  'ai-translate': 'M2 6h12M8 3v3m3 0q-1 8-9 11M5 9q2 4 6 6m1 6 5-12 5 12m-8-4h6',
+  extract: 'M3 11v10h18V11M12 16V2M7 7l5-5 5 5M3 11h4m10 0h4',
+  pack: 'M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5m-9 5v10M8 5l9 5',
+  receipt: 'M5 3l3 2 4-2 4 2 3-2v18l-3-2-4 2-4-2-3 2zM9 9h6m-6 5h4',
+  'receipt-export': 'M11 4H3v16h8M7 12h15m-5-5 5 5-5 5',
+  workflow: 'M3 3h7v6H3zM14 15h7v6h-7zM10 6h7v5m-3-3 3 3 3-3M3 15h7v6H3zM6 9v6',
+};
+const glyphs = {
+  'screen-record':'M3 4h18v13H3zM8 21h8M12 17v4M15 10.5a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  ...BADGES,
+  history:'M4 10a9 9 0 1 1 1 7M4 4v6h6m2-3v5l4 3',
+  'local-resize':'M3 3h18v18H3zM7 17 17 7m-5 0h5v5m-5 5H7v-5',
+  'local-convert':'M3 8h18l-5-5M21 16H3l5 5',
+  'local-clean':'M5 3h14v9M5 3v18h7M9 8h6m-6 4h3m2 3 6 6m0-6-6 6',
+  'local-scan':'M2 7h5l2-3h6l2 3h5v13H2zM16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+  'local-qr':'M3 3h6v6H3zM15 3h6v6h-6zM3 15h6v6H3zM15 15h2v3h4v3m-6 0h.1M21 15h.1',
+  shuttle:'M4 5h16v12H4zM9 21h6M8 11h8l-3-3m-2 6-3-3',
+  All:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  Favorites:'M12 2l3 7 7 .6-5.4 5 1.6 7-6.2-3.7-6.2 3.7 1.6-7-5.4-5L9 9z',
+  search:'M18 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M16 16l6 6',
+  queue:'M3 6h18M3 12h14M3 18h10',
+};
+function icon(id) {
+  const ns='http://www.w3.org/2000/svg', svg=document.createElementNS(ns,'svg');
+  const line=document.createElementNS(ns,'path');
+  svg.setAttribute('viewBox','0 0 24 24');
+  svg.setAttribute('aria-hidden','true');
+  svg.classList.add('symbol');
+  line.setAttribute('d',glyphs[id] || glyphs.All);
+  svg.append(line);
+  return svg;
+}
+
 let tools = [], category = 'All';
 
 function h(tag, props = {}, ...kids) {
@@ -125,7 +292,7 @@ function h(tag, props = {}, ...kids) {
 
 async function api(path, options) {
   let response;
-  try { response = await fetch(path, options); }
+  try { response = isDesktop && options?.body instanceof FormData ? await window.desktopFetch(path,options) : await fetch(path, options); }
   catch { if(connected){connected=false;refreshGrid();} throw new Error('Cannot reach the server.'); }
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -154,17 +321,131 @@ async function copyText(text, button) {
 }
 
 /* Tool grid */
+let historyDate='', historyVersion=0, historyFilter='all', historySort='newest';
+function historyRow(file) {
+  return h('div',{class:'row entry'},
+    file.available ? h('a',{class:'grow',href:'/api/download-history/'+file.id+'/file',download:file.name},file.name):h('span',{class:'grow'},file.name),
+    h('small',{class:'muted'},new Date(file.completed*1000).toLocaleTimeString()+' · '+bytes(file.size)+(file.available?'':' · Expired')),
+    removeButton(file.id));
+}
+function removeButton(id){
+  return h('button',{class:'small bad',onclick:()=>eraseHistory('entry='+id,'this download')},'Delete');
+}
+async function eraseHistory(params,label) {
+  if (!confirm('Delete '+label+' from Hub history and remove the temporary copies? Files already saved outside the Hub are kept.')) return;
+  try {
+    const result=await api('/api/download-history?'+params,{method:'DELETE'});
+    const removed=new Set(result.removed);
+    for(const [key,job] of jobs) {
+      if(!['download','anime'].includes(job.tool)||job.status!=='done') continue;
+      job.files=job.files.filter(f=>!removed.has(f.history_id));
+      const box=document.querySelector('#dialog .job[data-id="'+key+'"]');
+      if(!job.files.length) { jobs.delete(key); box?.replaceWith(h('p',{class:'muted'},'Download deleted.')); }
+      else if(box) box.replaceWith(jobView(job));
+    }
+    renderQueue();
+    if(category==='History') renderGrid();
+    if(result.failed) alert('Some downloads are still in use. Close them and try again.');
+  } catch(e){alert(e.message);}
+}
+async function showHistory(query) {
+  const grid=$('#grid'), version=++historyVersion;
+  grid.replaceChildren(h('p',{class:'empty'},'Loading downloads…'));
+  try {
+    const rows=await api('/api/download-history');
+    if(category!=='History'||version!==historyVersion)return;
+    const date=h('input',{type:'date',value:historyDate,'aria-label':'Download date',onchange:()=>{historyDate=date.value;renderGrid();}});
+    const selected=rows.filter(r=>!historyDate||r.day===historyDate);
+    const filter=h('select',{'aria-label':'File availability'},h('option',{value:'all'},'All files'),h('option',{value:'ready'},'Available'),h('option',{value:'expired'},'Expired'));
+    filter.value=historyFilter;
+    filter.onchange=()=>{historyFilter=filter.value;renderGrid();};
+    const order=h('select',{'aria-label':'Sort downloads'},h('option',{value:'newest'},'Newest first'),h('option',{value:'oldest'},'Oldest first'),h('option',{value:'largest'},'Largest first'));
+    order.value=historySort;
+    order.onchange=()=>{historySort=order.value;renderGrid();};
+    const shown=selected.filter(r=>(historyFilter==='all'||(historyFilter==='ready')===r.available)&&
+      query.split(/\s+/).every(word=>(r.name+' '+r.day).toLowerCase().includes(word)));
+    if(historySort==='oldest')shown.reverse();
+    if(historySort==='largest')shown.sort((a,b)=>b.size-a.size);
+    const limit='&before='+(rows[0]?.id||0);
+    const controls=h('div',{class:'row'},filter,order,date,
+      h('button',{disabled:!historyDate,onclick:()=>{historyDate='';renderGrid();}},'All dates'),
+      h('button',{class:'bad',disabled:!historyDate||!selected.length,onclick:()=>eraseHistory('day='+historyDate+limit,'all '+selected.length+' downloads from '+historyDate)},'Delete date'),
+      h('button',{class:'bad',disabled:!rows.length,onclick:()=>eraseHistory('all_dates=true'+limit,'all '+rows.length+' downloads across every date')},'Clear all history'));
+    $('#count').textContent=shown.length;
+    const panel=h('section',{class:'history'},controls,h('p',{class:'muted'},bytes(shown.reduce((n,row)=>n+row.size,0))+' in matching downloads. Dates use the server’s calendar. Temporary files expire after 30 minutes. Clearing a date includes search results and hidden entries.'));
+    let last='';
+    for(const row of shown) {
+      if(last!==row.day)panel.append(h('h3',{},last=row.day));
+      panel.append(historyRow(row));
+    }
+    if(!shown.length) panel.append(h('p',{class:'empty'},rows.length?'No matching downloads.':'No completed downloads yet.'));
+    grid.replaceChildren(panel);
+  } catch(e){if(category==='History'&&version===historyVersion)grid.replaceChildren(h('p',{class:'empty'},'Connect to the Hub to see your download history.'));}
+}
+
+let favorites = new Set();
+try { favorites = new Set(JSON.parse(localStorage.getItem('hub-stars') || '[]')); } catch {}
+const sections = {
+  All:'All',Favorites:'Favorites','On device':'local-scan',Download:'download',Music:'guitar','Media Lab':'normalize',
+  Shuttle:'shuttle',Workflow:'workflow',Organize:'organize',Edit:'edit',Security:'protect',
+  'Convert from PDF':'extract','Convert to PDF':'download','OCR & AI':'ai-summarize'
+};
+const tones = ['#a49aff','#ffcb69','#68deb4','#70baff','#f58dbd','#bd99ff','#67dbe3','#ffac72','#7eaaff','#ffbb76','#ff8395','#69cbff','#ff9090','#d396ff'];
 function renderGrid() {
   const query = $('#search').value.trim().toLowerCase();
   const all = [...localTools,...tools,...extras,WORKFLOW];
-  const names = ['All', ...new Set(all.map(tool => tool.category))];
-  $('#chips').replaceChildren(...names.map(name => h('button', {class: name === category ? 'on' : '', 'aria-pressed': String(name === category), onclick: () => { category = name; renderGrid(); }}, name)));
-  const shown = all.filter(tool => (category === 'All' || tool.category === category) && `${tool.name} ${tool.description} ${tool.category}`.toLowerCase().includes(query));
-  $('#grid').replaceChildren(...shown.map(tool => h('button', {class: 'glass tile', disabled: !tool.mode && !connected, onclick: () => tool.mode ? device(tool) : tool.open ? tool.open() : tool === WORKFLOW ? openWorkflow() : openTool(tool)},
-    h('span', {class: 'badge'}, tool.mode ? 'On device' : !connected ? 'Server required' : tool.missing.length ? 'Unavailable' : BADGES[tool.id] || 'Server'), h('b', {}, tool.name), h('span', {class: 'muted'}, tool.description),
-    tool.missing.length ? h('span', {class: 'bad muted'}, 'Needs ' + tool.missing.join(', ')) : tool.mode || !connected ? null : h('small',{class:'muted'},'Server required'))));
-  if (!shown.length) $('#grid').append(h('p', {class: 'muted'}, 'No tools match this search.'));
+  const matches = (tool,name) => name==='All' || (name==='Favorites' ? favorites.has(tool.id) : tool.category===name);
+  const names=Object.keys(sections).filter(name=>name==='Favorites'||all.some(tool=>matches(tool,name)));
+  names.splice(3,0,'History');
+  if(!names.includes(category)) category='All';
+  const tone = name => tones[Object.keys(sections).indexOf(name)]||'#9cbaff';
+  const chips=$('#chips');
+  const offset=chips.scrollLeft;
+  chips.replaceChildren(...names.map(name => h('button', {class:name===category?'on':'',style:'--tone:'+tone(name),'aria-pressed':String(name===category),onclick:()=>{
+    category=name; $('#search').value=''; renderGrid(); window.scrollTo(0,0);
+    const active=chips.querySelector('.on'); active.focus({preventScroll:true});
+    active.scrollIntoView({block:'nearest',inline:'nearest'});
+  }},icon(name==='History'?'history':sections[name]),name==='All'?'All tools':name,name==='History'?null:h('small',{},all.filter(t=>matches(t,name)).length))));
+  chips.scrollLeft=offset;
+  const shown=all.filter(t=>matches(t,category)&&[t.name,t.description,t.category].join(' ').toLowerCase().includes(query));
+  $('#heading').textContent=category==='All'?'All tools':category;
+  $('#count').textContent=shown.length;
+  $('#status').textContent=connected?(isDesktop?'Desktop':'Connected'):'Offline';
+  $('#status').className=connected?'live':'';
+  $('#search').placeholder=category==='History'?'Search downloads':'Search tools';
+  if(category==='History')return showHistory(query);
+  $('#grid').replaceChildren(...shown.map(tool=>{
+    const pinned=favorites.has(tool.id);
+    const star=h('button',{class:'star','aria-label':'Favorite '+tool.name,'aria-pressed':String(pinned),title:pinned?'Remove from favorites':'Add to favorites',onclick:()=>{
+      if(pinned) favorites.delete(tool.id); else favorites.add(tool.id);
+      try{localStorage.setItem('hub-stars',JSON.stringify([...favorites]));}catch{}
+      renderGrid();
+      ($('#grid .card[data-tool="'+tool.id+'"] .star')||$('#chips .on')).focus({preventScroll:true});
+    }},icon('Favorites'));
+    const unavailable=tool.missing.length>0;
+    const action=h('button',{class:'tile',disabled:!tool.mode&&!tool.local&&!connected,onclick:()=>tool.mode?device(tool):tool.open?tool.open():tool===WORKFLOW?openWorkflow():openTool(tool)},
+      h('span',{class:'glyph'},icon(tool.id)),h('b',{},tool.name),h('span',{class:'muted'},tool.description),
+      h('small',{class:unavailable?'bad':'source',title:unavailable?'Needs '+tool.missing.join(', '):''},unavailable?'Unavailable':(tool.mode||tool.local)?'On device':!connected?'Server required':tool.category));
+    return h('article',{class:'card','data-tool':tool.id,style:'--tone:'+tone(tool.category)},action,star);
+  }));
+  if(!shown.length) $('#grid').append(h('p',{class:'empty'},category==='Favorites'&&!query?'Star a tool to keep it here.':'No tools match this search.'));
 }
+$('#queue summary').prepend(icon('queue'));
+$('.finder').prepend(icon('search'));
+document.addEventListener('keydown',event=>{
+  if($('#dialog').open)return;
+  const typing=event.target.matches('input,textarea,select,[contenteditable]');
+  if(!typing&&!event.ctrlKey&&!event.metaKey&&!event.altKey){
+    if(event.key==='/'){event.preventDefault();$('#search').focus();return;}
+    if(event.key==='?'){event.preventDefault();openDialog('Keyboard shortcuts',h('pre',{},'Ctrl K or /   Search\nH   Download history\nJ   Toggle jobs\nA   All tools\nEsc   Close dialog or clear search'));return;}
+    if(event.key==='j'){$('#queue').open=!$('#queue').open;return;}
+    if(event.key==='h'||event.key==='a'){category=event.key==='h'?'History':'All';$('#search').value='';renderGrid();return;}
+  }
+  if(event.key==='Escape' && event.target===$('#search')){$('#search').value='';renderGrid();$('#search').blur();return;}
+  if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){
+    event.preventDefault(); $('#search').select(); $('#search').focus();
+  }
+});
 
 function openDialog(title, ...content) {
   $('#dialog-title').textContent = title;
@@ -489,13 +770,23 @@ function jsonPart(value) { return new Blob([JSON.stringify(value)], {type: 'appl
 
 async function start(path, key, value, files, button, result) {
   button.disabled = true;
-  result.replaceChildren(h('p', {class: 'muted'}, 'Uploading'));
+  result.replaceChildren(h('p', {class: 'muted'}, files.length ? 'Uploading' : 'Submitting job'));
   try {
     const form = new FormData();
     form.append(key, jsonPart(value), key + '.json');
     files.forEach(file => form.append('files', file, file.name));
     const job = await api(path, {method: 'POST', body: form});
-    watchers.set(job.id, latest => { result.replaceChildren(jobView(latest)); if (!active(latest)) button.disabled = false; });
+    if(['/api/tools/download','/api/tools/anime'].includes(path)){
+      retries.set(job.id,{path,value});
+      if(retries.size>30)retries.delete(retries.keys().next().value);
+    }
+    watchers.set(job.id, latest => { result.replaceChildren(jobView(latest));
+      if(latest.status==='done' && latest.data?.anime) {
+        result.querySelector('.main')?.remove();
+        result.append(episodeChoices(latest));
+        result.scrollIntoView({block:'nearest'});
+      }
+      if (!active(latest)) button.disabled = false; });
     track(job);
   } catch (error) {
     result.replaceChildren(h('p', {class: 'bad'}, error.message));
@@ -503,7 +794,63 @@ async function start(path, key, value, files, button, result) {
   }
 }
 
+function openAnime(tool) {
+  const fields=makeFields(tool), result=h('div',{role:'status'});
+  const name=fields.el.querySelector('input[type=text]');
+  name.required=true;
+  name.maxLength=100;
+  name.placeholder='Enter a series title';
+  fields.el.querySelectorAll('input[type=number]').forEach(input=>{input.step=1;input.required=true;});
+  const run=h('button',{class:'main',type:'submit'},icon('download'),' Find & download');
+  const review=h('button',{type:'submit'},'Search only');
+  const form=h('form',{class:'anime-form',onsubmit:event=>{
+    event.preventDefault();
+    if(run.disabled||review.disabled)return;
+    const auto=event.submitter!==review;
+    const group={set disabled(value){for(const control of form.elements)control.disabled=value;}};
+    start('/api/tools/anime','params',{...fields.get(),auto},[],group,result);
+  }},fields.el,h('div',{class:'row'},run,review));
+  openDialog(tool.name,
+    h('p',{class:'muted'},'Choose one episode or up to 10 in a row. Exact matches start automatically with Find & download. You choose between versions.'),
+    tool.missing.length?h('p',{class:'bad'},'Missing tools · '+tool.missing.join(', ')):'',
+    form,h('small',{class:'muted'},'Public YouTube uploads from listed publishers only. Download only when permitted. Language labels come from titles. Subtitles (SRT) downloads separate captions only when provided. Availability varies by region.'),result);
+  name.focus();
+}
+
+function episodeChoices(job) {
+  const {choices,options}=job.data.anime;
+  const panel=h('div',{class:'episodes'});
+  if(options.last>options.episode && !job.data.anime.missing?.length){
+    const selects=new Map();
+    for(let ep=options.episode;ep<=options.last;ep++){
+      const select=h('select',{'aria-label':'Release for episode '+ep});
+      for(const item of choices.filter(c=>c.episode===ep))select.append(h('option',{value:item.id},item.source+' · '+item.title));
+      selects.set(ep,select);
+      panel.append(h('label',{class:'field'},'Episode '+ep,select));
+    }
+    const batch=h('button',{class:'main',onclick:()=>{
+      const out=h('div',{role:'status'});
+      openDialog('Anime Downloader',h('b',{},options.name+' · '+options.episode+'–'+options.last),out);
+      start('/api/tools/anime','params',{...options,picked:Object.fromEntries([...selects].map(([n,s])=>[n,s.value]))},[],batch,out);
+    }},'Download selected episodes');
+    panel.append(batch);
+    return panel;
+  }
+  for(const item of choices){
+    const save=h('button',{class:'small',onclick:()=>{
+      const result=h('div',{role:'status'});
+      const again=h('button',{onclick:()=>openDialog('Choose an episode',episodeChoices(job))},'Back to results');
+      openDialog('Anime Downloader',h('b',{},item.title),h('span',{class:'muted'},item.source),result,again);
+      start('/api/tools/anime','params',{...options,episode:item.episode,last:0,selected:item.id},[],save,result);
+    }},'Download');
+    panel.append(h('div',{class:'episode'},h('div',{class:'grow'},h('b',{},item.title),
+      h('small',{},item.source+' · '+Math.floor(item.seconds/60)+':'+String(item.seconds%60).padStart(2,'0'))),save));
+  }
+  return panel;
+}
+
 function openTool(tool) {
+  if(tool.id==='anime') return openAnime(tool);
   const fields = makeFields(tool), result = h('div', {role: 'status'}), status = h('p', {class: 'muted', role: 'status'});
   let previewed = null;
   const picker = filePicker({accept: tool.accept, multiple: tool.multiple, onchange: async files => {
@@ -581,7 +928,27 @@ function openWorkflow() {
 }
 
 /* Queue */
-const jobs = new Map(), watchers = new Map();
+const jobs = new Map(), watchers = new Map(), retries = new Map();
+function retryButtons(job) {
+  const previous=retries.get(job.id);
+  if(!previous||active(job))return null;
+  function retry(value,label){
+    return h('button',{class:'small',onclick:()=>{
+      const output=h('div',{role:'status'});
+      openDialog(title(job),output);
+      start(previous.path,'params',value,[],{disabled:false},output);
+    }},label);
+  }
+  if(['error','cancelled'].includes(job.status))return retry(previous.value,'Retry job');
+  if(job.data?.retry_episodes)return h('div',{class:'row'},job.data.retry_episodes.map(v=>retry(v,'Retry episode '+v.episode)));
+  if(job.data?.failed_links){
+    const value=previous.value;
+    const urls=[...new Set(value.url.split(/\r?\n/).map(x=>x.trim()).filter(Boolean))];
+    return retry({...value,url:job.data.failed_links.map(i=>urls[i]).join('\n')},'Retry failed links');
+  }
+  retries.delete(job.id);
+  return null;
+}
 let timer = null;
 const active = job => job.status === 'queued' || job.status === 'running';
 const title = job => job.tool === 'workflow' ? 'Workflow' : (tools.find(tool => tool.id === job.tool) || {name: job.tool}).name;
@@ -589,17 +956,19 @@ const title = job => job.tool === 'workflow' ? 'Workflow' : (tools.find(tool => 
 function jobView(job) {
   const data = job.data || {};
   const state = job.status === 'queued' && job.position ? `Waiting, ${job.position} ahead` : job.message;
-  return h('div', {class: 'glass job'},
+  return h('div', {class: 'glass job','data-id':job.id},
     h('div', {class: 'row'}, h('b', {class: 'grow'}, title(job)), h('span', {class: job.status === 'error' ? 'bad' : job.status === 'done' ? 'good' : 'muted'}, state),
       active(job) ? h('button', {class: 'small', onclick: async () => { try { track(await api('/api/jobs/' + job.id, {method: 'DELETE'})); } catch (error) { $('#notice').textContent = error.message; } }}, 'Cancel') : null),
     active(job) ? h('div', {class: 'bar'}, h('i', {style: `width:${job.progress}%`})) : null,
     job.error ? h('p', {class: 'bad'}, job.error) : null,
+    retryButtons(job),
+    job.status === 'done' && data.anime ? h('button',{class:'main',onclick:()=>openDialog('Choose an episode',episodeChoices(job))},'View matches ('+data.anime.choices.length+')') : null,
     job.status === 'done' && data.text ? h('pre', {}, data.text) : null,
     job.status === 'done' ? h('div', {class: 'row'},
       data.studio ? h('button',{class:'main',onclick:()=>practice(job)},'Open practice studio') : null,
-      job.files.slice(0, 12).map(file => h('a', {href: file.url, download: file.name}, `${file.name} (${bytes(file.size)})`)),
+      job.files.slice(0, 12).map(file => h('span',{class:'file-actions'},h('a', {href: file.url, download: file.name}, `${file.name} (${bytes(file.size)})`),file.history_id?removeButton(file.history_id):null)),
       job.files.length > 12 ? h('span', {class: 'muted'}, `and ${job.files.length - 12} more in the ZIP`) : null,
-      job.files.length > 1 ? h('a', {href: `/api/jobs/${job.id}/zip`}, 'Download all (ZIP)') : null,
+      job.files.length > 1 ? h('a', {href: `/api/jobs/${job.id}/zip`,download:"results.zip"}, 'Download all (ZIP)') : null,
       data.tsv ? h('button', {class: 'small', onclick: event => copyText(data.tsv, event.currentTarget)}, 'Copy TSV') : null,
       data.sheet_url && data.sheet_url.startsWith('https://') ? h('a', {href: data.sheet_url, target: '_blank', rel: 'noopener'}, 'Open Google Sheet') : null) : null);
 }
@@ -607,12 +976,13 @@ function jobView(job) {
 function renderQueue() {
   const all = [...jobs.values()].sort((a, b) => b.created - a.created), busy = all.filter(active);
   const running = busy.find(job => job.status === 'running') || busy[busy.length - 1];
-  $('#queue-text').textContent = running ? `${title(running)}: ${running.message} (${running.progress}%)` + (busy.length > 1 ? `, ${busy.length - 1} more waiting` : '') : all.length ? 'Queue is idle. Open to see recent jobs.' : 'Queue is empty';
+  $('#queue-text').textContent = running ? `${title(running)}: ${running.message} (${running.progress}%)` + (busy.length > 1 ? `, ${busy.length - 1} more waiting` : '') : all.length ? 'Jobs · ' + all.length + ' recent' : 'Jobs · Empty';
   $('#queue-bar').style.width = (running ? running.progress : 0) + '%';
   $('#queue-list').replaceChildren(...all.map(jobView));
 }
 
 function track(job) {
+  if(category==='History'&&['download','anime'].includes(job.tool)&&job.status==='done'&&jobs.get(job.id)?.status!=='done')renderGrid();
   jobs.set(job.id, job);
   const watcher = watchers.get(job.id);
   if (watcher) watcher(job);
@@ -676,6 +1046,7 @@ async function openSettings() {
 }
 
 /* Start */
+/* DESKTOP_HOOK */
 let installPrompt = null;
 addEventListener('beforeinstallprompt', event => { event.preventDefault(); installPrompt = event; $('#install').hidden = false; });
 $('#install').addEventListener('click', async () => { if (installPrompt) { await installPrompt.prompt(); installPrompt = null; $('#install').hidden = true; } });
@@ -684,7 +1055,7 @@ $('#open-settings').addEventListener('click', openSettings);
 $('#dialog-close').addEventListener('click', () => $('#dialog').close());
 addEventListener('dragover', event => event.preventDefault());
 addEventListener('drop', event => event.preventDefault());
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+if (!isDesktop && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 refreshGrid();
 reconnect();
 </script></body></html>

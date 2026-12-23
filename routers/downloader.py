@@ -1,11 +1,26 @@
-from contextlib import asynccontextmanager
-import asyncio, ipaddress, socket, os, re
+import asyncio
+import ipaddress
+import json
+import os
+import re
+import shutil
+import socket
+import sys
+from contextlib import asynccontextmanager, nullcontext
+from dataclasses import dataclass
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
-from fastapi import APIRouter, Request, UploadFile, HTTPException
+from uuid import uuid4
+
+from fastapi import APIRouter, HTTPException, Request, UploadFile
+
 from core.queue import ToolError
 from core.registry import Tool
+
+from ._common import choice, flag, integer, number
+from ._download_media import LIMITS, MissingAudio, compatible_mp4
 from .pdf_suite import field, select
-from ._common import number, choice
 
 router = APIRouter(prefix="/api/settings/cookies")
 
@@ -65,7 +80,10 @@ async def public(url):
             ip = ipaddress.ip_address(addr[0])
             if not ip.is_global or ip.is_multicast or ip.is_reserved:
                 raise ValueError()
-        return addresses[0][-1][:2]
+        return next(
+            (a[-1][:2] for a in addresses if a[0] == socket.AF_INET),
+            addresses[0][-1][:2],
+        )
     except (ValueError, OSError, IndexError) as e:
         raise ToolError("Enter a public HTTP or HTTPS address.") from e
 
@@ -128,7 +146,13 @@ async def proxy(client, out):
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
-    except Exception:
+    except (
+        ToolError,
+        OSError,
+        ValueError,
+        asyncio.IncompleteReadError,
+        asyncio.LimitOverrunError,
+    ):
         out.write(b"HTTP/1.1 403 Forbidden\r\n\r\n")
     finally:
         out.close()
@@ -136,128 +160,599 @@ async def proxy(client, out):
             upstream.close()
 
 
-presets = dict(
-    best="Best MP4",
-    full="1080p MP4",
-    hd="720p MP4",
-    mp3="MP3 320k",
-    opus="Opus",
-    wav="Mono WAV 16 kHz",
-    subs="Subtitles (SRT)",
-    gallery="Image album",
-)
+presets = {
+    "best": "Best MP4 · H.264 + AAC",
+    "full": "1080p MP4 · H.264 + AAC",
+    "hd": "720p MP4 · H.264 + AAC",
+    "uhd": "4K MP4 · H.264 + AAC",
+    "original": "Original quality · source codecs",
+    "mp3": "MP3 320k",
+    "opus": "Opus",
+    "wav": "Mono WAV 16 kHz",
+    "subs": "Subtitles (SRT)",
+    "gallery": "Image album",
+}
+
+MIB = 1024**2
+DEFAULT_MB, MAX_MB = (8192, 32768) if sys.platform == "win32" else (500, 500)
 
 
-async def fetch(ctx, p):
-    url = str(p.get("url", "")).strip()
-    await public(url)
-    mode = choice(p, "preset", "best", tuple(presets))
-    folder = ctx.temp_dir()
+class DownloadLimit(ToolError):
+    pass
+
+
+@dataclass(frozen=True)
+class Budget:
+    # Keep the smaller limit for callers outside Universal Downloader.
+    mb: int = 500
+    used: int = 0
+
+    @property
+    def remaining(self):
+        return self.mb * MIB - self.used
+
+    def exceeded(self):
+        advice = "Choose a lower resolution or split the batch."
+        if self.mb < MAX_MB:
+            advice += " You can also increase the download limit."
+        return DownloadLimit(
+            f"Download would exceed the {self.mb} MB batch limit. {advice}"
+        )
+
+    def check(self, size):
+        if size > self.remaining:
+            raise self.exceeded()
+
+
+def check_space(folder, needed=0):
+    if shutil.disk_usage(folder).free < needed + 256 * MIB:
+        raise DownloadLimit(
+            "Low disk space. Free space on the GPT Hub drive or choose a smaller video."
+        )
+
+
+MEDIA = {
+    ".mp4",
+    ".mkv",
+    ".mov",
+    ".webm",
+    ".avi",
+    ".flv",
+    ".ts",
+    ".m4v",
+    ".mpeg",
+    ".3gp",
+}
+AUDIO = {".aac", ".wav", ".mp3", ".opus", ".m4a", ".ogg", ".flac", ".weba"}
+IMAGES = {".jpg", ".jpeg", ".webp", ".gif", ".png", ".avif"}
+ERRORS = [
+    (
+        ("os.pathlike object", "winerror 2", "winerror 193", "no module named"),
+        "A downloader helper failed to start. Check the app installation.",
+    ),
+    (
+        ("redirection detected",),
+        "The site redirected this video. Check the direct video link and whether it needs a login.",
+    ),
+    (
+        ("phantomjs", "requires browser verification", "verify you are human"),
+        "This site requires an interactive browser check. The downloader cannot complete it.",
+    ),
+    (
+        ("use the native media transport",),
+        "This stream requires a network transfer that desktop mode does not support.",
+    ),
+    (
+        ("public web destinations only",),
+        "The site sent a request to a blocked address or port.",
+    ),
+    (
+        ("http error 412", "precondition failed"),
+        "The media server refused the stream request. Check the source page and try a fresh link.",
+    ),
+    (
+        ("unsupported codec", "postprocessing failed"),
+        "The downloaded tracks could not be combined. Try Original quality.",
+    ),
+    (("drm protected", "drm-protected", "has drm"), "This media is DRM-protected."),
+    (
+        (
+            "geo-restricted",
+            "not available in your country",
+            "unavailable in your country",
+            "blocked in your region",
+            "not available from your location",
+        ),
+        "The publisher restricts this video in your region.",
+    ),
+    (
+        (
+            "login required",
+            "log in",
+            "sign in",
+            "use --cookies",
+            "private video",
+            "age-restricted",
+            "age verification",
+            "require login",
+            "login is required",
+            "not a bot",
+            "members only",
+            "age restricted",
+        ),
+        "This site requires account access or verification. Check the page in your browser and use authorized cookies if supported.",
+    ),
+    (
+        ("unsupported url", "no suitable extractor"),
+        "Unsupported address. Paste a direct public post or video link instead of a homepage.",
+    ),
+    (
+        ("requested format is not available", "no video formats", "no formats found"),
+        "This quality is unavailable. Try Best MP4 or another source.",
+    ),
+    (
+        ("http error 429", "429 too many requests", "too many requests"),
+        "The site is rate limiting requests. Try again later.",
+    ),
+    (
+        (
+            "http error 403",
+            "403 forbidden",
+            "http error 401",
+            "access denied",
+            "captcha",
+        ),
+        "The site refused this request. Check access in your browser or refresh authorized cookies.",
+    ),
+    (
+        (
+            "404 not found",
+            "http error 404",
+            "video unavailable",
+            "video is unavailable",
+            "has been removed",
+        ),
+        "The post is unavailable or removed. Check the link.",
+    ),
+    (
+        ("certificate verify failed", "sslerror"),
+        "Could not verify the site's security certificate.",
+    ),
+    (
+        (
+            "timed out",
+            "network is unreachable",
+            "unable to download webpage",
+            "connection reset",
+            "name resolution",
+        ),
+        "The site could not be reached. Check your connection or try again.",
+    ),
+    (
+        ("javascript runtime", "challenge solving", "nsig extraction"),
+        "This site needs an updated JavaScript extractor. Check Deno and yt-dlp EJS.",
+    ),
+    (
+        ("ffmpeg", "ffprobe", "postprocessing:"),
+        "Media processing failed. Check FFmpeg and FFprobe or try another preset.",
+    ),
+    (
+        ("unable to extract", "extractor error"),
+        "The site returned an unexpected page. Check the link and downloader version.",
+    ),
+]
+
+
+class DownloadReport:
+    """Consume CLI output in memory. Only allowlisted messages reach the client."""
+
+    def __init__(self, ctx, budget):
+        self.budget = budget
+        self.ctx = ctx
+        self.last_error = False
+        self.error = None
+        self.final_path = None
+
+    def line(self, line):
+        if line.startswith("HUB_FILE "):
+            try:
+                value = json.loads(line[9:])
+                if isinstance(value, str):
+                    self.final_path = Path(value)
+            except ValueError:
+                pass
+        elif line.startswith("HUB_PROGRESS "):
+            values = line.split()
+            if len(values) == 5 and all(
+                re.fullmatch(r"[0-9.eE+-]+|NA", v) for v in values[1:]
+            ):
+                try:
+                    done, total, speed, estimate = (
+                        float(v) if v != "NA" else 0 for v in values[1:]
+                    )
+                    self.budget.check(max(total, done))
+                    check_space(self.ctx.job.folder, max(total - done, 0))
+                    # HLS estimates can overshoot substantially early in a stream.
+                    total = total or estimate
+                    fraction = min(1, done / total) if total else 0
+                    detail = f"{fraction:.0%}" if total else f"{done / 1048576:.1f} MB"
+                    if speed > 0:
+                        detail += f" · {speed / 1048576:.1f} MB/s"
+                        if total > done:
+                            detail += f" · {round((total - done) / speed)}s left"
+                    self.ctx.progress(8 + 60 * fraction, "Downloading " + detail)
+                except (ValueError, OverflowError):
+                    pass
+        else:
+            lower = line.lower()
+            if "larger than max-filesize" in lower:
+                raise self.budget.exceeded()
+            if (
+                "no space left on device" in lower
+                or "not enough space on the disk" in lower
+            ):
+                raise DownloadLimit("Free space on the GPT Hub drive and try again.")
+            fatal = lower.startswith(("error:", "typeerror:"))
+            if self.last_error and not fatal:
+                return
+            if not fatal and not lower.startswith(("warning:", "[download]")):
+                return
+            self.last_error = fatal
+            for keys, message in ERRORS:
+                if any(key in lower for key in keys):
+                    self.error = message
+                    break
+
+
+def normalize_link(raw):
+    url = str(raw or "").strip()
+    if re.match(r"^(?:[\w-]+\.)+[a-zA-Z]{2,}(?:/|$)", url):
+        url = "https://" + url
+    try:
+        host = (urlsplit(url).hostname or "").lower()
+    except ValueError as exc:
+        raise ToolError("Enter a valid public URL.") from exc
+    if re.search(r"(?:^|\.)pornhub\.(com|org|net)$", host):
+        page = urlsplit(url)
+        if page.path in ("", "/"):
+            raise ToolError(
+                "Paste a specific video page. The site homepage has no single video."
+            )
+        if page.path in ("/view_video.php", "/video/show"):
+            # The extractor expects viewkey before tracking or sharing parameters.
+            parts = page.query.replace("&amp;", "&").split("&")
+            key = next(
+                (part for part in parts if re.fullmatch("viewkey=[a-z0-9]+", part)),
+                None,
+            )
+            if not key:
+                raise ToolError(
+                    "The video link is missing a valid viewkey. Copy the complete video page URL."
+                )
+            parts.remove(key)
+            url = page._replace(query="&".join([key, *parts])).geturl()
+    return url
+
+
+def check_results(files, budget):
+    if not files:
+        raise ToolError(
+            "No downloadable media found. Check the link and selected preset."
+        )
+    if len(files) > 200:
+        raise ToolError("Choose at most 200 files per batch.")
+    budget.check(sum(f.stat().st_size for f in files))
+    return files
+
+
+async def retrieve(
+    ctx, url, mode, p, budget, scratch, *, audio_retry=False, publisher=None
+):
+    if scratch is None:
+        folder = ctx.temp_dir()
+    else:
+        folder = scratch / uuid4().hex
+        folder.mkdir()
     gallery = mode == "gallery"
-    cmd = (
-        [ctx.require("gallery-dl"), "--config-ignore", "--no-part", "-D", folder]
-        if gallery
-        else [
+    report = DownloadReport(ctx, budget)
+    if gallery:
+        cmd = [ctx.require("gallery-dl"), "--config-ignore", "--no-part", "-D", folder]
+    else:
+        cmd = [
             ctx.require("yt-dlp"),
             "--ignore-config",
             "--no-playlist",
-            "--no-progress",
+            "--playlist-items",
+            "1",
+            "--no-simulate",
+            "--no-cache-dir",
+            "--no-colors",
+            "--encoding",
+            "utf-8",
             "--max-filesize",
-            "500M",
+            str(budget.remaining),
+            "--socket-timeout",
+            "25",
+            "--retries",
+            "3",
+            "--fragment-retries",
+            "3",
+            "--abort-on-unavailable-fragments",
             "--ffmpeg-location",
             os.path.dirname(ctx.require("ffmpeg")),
+            "--progress",
+            "--newline",
+            "--progress-delta",
+            "0.5",
+            "--progress-template",
+            "download:HUB_PROGRESS %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.speed)s %(progress.total_bytes_estimate)s",
+            "--print",
+            "after_move:HUB_FILE %(filepath)j",
+            "--windows-filenames",
             "-o",
-            str(folder / "%(autonumber)s.%(ext)s"),
+            str(folder / "%(title).80B [%(id).24B].%(ext)s"),
         ]
-    )
-    if mode in ("mp3", "opus", "wav"):
-        cmd += ["-x", "--audio-format", mode]
-        if mode == "mp3":
-            cmd += ["--audio-quality", "320K"]
-        if mode == "wav":
-            cmd += ["--postprocessor-args", "ExtractAudio+ffmpeg_o:-ar 16000 -ac 1"]
-    elif mode == "subs":
-        cmd += [
-            "--skip-download",
-            "--write-subs",
-            "--write-auto-subs",
-            "--convert-subs",
-            "srt",
-        ]
-    elif not gallery:
-        limit = {"full": "[height<=1080]", "hd": "[height<=720]"}.get(mode, "")
-        cmd += [
-            "-f",
-            "bv*" + limit + "+ba/b" + limit,
-            "--merge-output-format",
-            "mp4",
-            "--recode-video",
-            "mp4",
-        ]
+        if publisher:
+            # Recheck the publisher against the full metadata before any transfer.
+            cmd += [
+                "--match-filters",
+                f"channel_id='{publisher}' & availability=public & duration>=300 & duration<=5400 & !is_live",
+            ]
+        if ctx.tools.get("deno"):
+            cmd += ["--js-runtimes", "deno:" + ctx.tools["deno"]]
+        if audio_retry:
+            cmd += ["-f", "ba/b"]
+        elif mode in ("mp3", "opus", "wav"):
+            cmd += ["-f", "ba/b", "-x", "--audio-format", mode]
+            if mode == "mp3":
+                cmd += ["--audio-quality", "320K"]
+            if mode == "wav":
+                cmd += ["--postprocessor-args", "ExtractAudio+ffmpeg_o:-ar 16000 -ac 1"]
+        elif mode == "subs":
+            cmd += [
+                "--skip-download",
+                "--write-subs",
+                "--write-auto-subs",
+                "--convert-subs",
+                "srt",
+            ]
+        else:
+            height = LIMITS.get(mode)
+            limit = f"[height<=?{height}]" if height else ""
+            selector = f"bv*{limit}+ba/b{limit}/bv{limit}"
+            if height:
+                selector += "/bv*+ba/b"
+            cmd += ["-f", selector, "--merge-output-format", "mkv"]
+            if mode in LIMITS:
+                cmd += ["-S", "res,vcodec:h264,acodec:aac"]
     start, end = [number(p, k, 0, 0, 86400) for k in ("start", "end")]
+    desktop = os.getenv("GPT_HUB_DESKTOP") == "1"
     if start or end:
         if end <= start or gallery or mode == "subs":
             raise ToolError("Choose a valid clip ending after its start.")
-        cmd += ["--download-sections", f"*{start}-{end}"]
+        if not desktop:
+            cmd += ["--download-sections", f"*{start}-{end}"]
     cookie = ctx.settings.path.with_name("cookies.txt")
-    if p.get("cookies") and cookie.exists():
-        temp = ctx.temp(".txt")
-        temp.write_bytes(cookie.read_bytes())
-        cmd += ["--cookies", temp]
-    ctx.progress(10, "Downloading")
-    async with job_proxy() as srv:
-        try:
-            await ctx.run(
-                [
-                    *cmd,
+    temp = None
+    try:
+        if flag(p, "cookies"):
+            if not cookie.is_file():
+                raise ToolError(
+                    "Add an authorized cookies.txt in Settings or turn off saved cookies."
+                )
+            temp = ctx.temp(".txt")
+            temp.write_bytes(cookie.read_bytes())
+            cmd += ["--cookies", temp]
+        async with nullcontext() if desktop else job_proxy() as srv:
+            if desktop:
+                helper = Path(__file__).resolve().parents[1] / "direct_media.py"
+                cmd = [
+                    sys.executable,
+                    "-B",
+                    helper,
+                    "gallery_dl" if gallery else "yt_dlp",
+                    *cmd[1:],
+                ]
+                if not gallery:
+                    cmd += [
+                        "--proxy",
+                        "",
+                        "--downloader",
+                        "native",
+                        "--no-remote-components",
+                    ]
+            else:
+                cmd += [
                     "--proxy",
                     f"http://127.0.0.1:{srv.sockets[0].getsockname()[1]}",
-                    "--",
-                    url,
-                ],
-                timeout=1800,
-            )
-        except ToolError:
-            raise ToolError(
-                "Download failed. Check URL, format, installed tools and site availability."
-            ) from None
-        finally:
-            if "--cookies" in cmd:
-                temp.unlink(missing_ok=True)
-    results = [
+                ]
+            try:
+                await ctx.run(
+                    [
+                        *cmd,
+                        "--",
+                        url,
+                    ],
+                    timeout=21600 if budget.mb > 500 else 1800,
+                    on_line=report.line,
+                )
+            except ToolError as exc:
+                if isinstance(exc, DownloadLimit) or "did not finish" in str(exc):
+                    raise
+                host = urlsplit(url).hostname or ""
+                label = (
+                    "YouTube"
+                    if re.search(r"(?:^|\.)(?:youtube\.com|youtu\.be)$", host)
+                    else "Pornhub"
+                    if re.search(r"(?:^|\.)pornhub\.(?:com|org|net)$", host)
+                    else "Downloader"
+                )
+                reason = (
+                    report.error
+                    or "Media extraction failed. Try a direct video link or select a different format."
+                )
+                raise ToolError(f"{label} · {reason}") from None
+    finally:
+        if temp:
+            temp.unlink(missing_ok=True)
+
+    extensions = (
+        IMAGES
+        if gallery
+        else {".srt"}
+        if mode == "subs"
+        else MEDIA | AUDIO
+        if audio_retry
+        else MEDIA
+        if mode in LIMITS or mode == "original"
+        else {"." + mode}
+    )
+    paths = sorted(
         f
         for f in folder.rglob("*")
         if f.is_file()
-        and f.resolve().is_relative_to(folder.resolve())
+        and f.stat().st_size
+        and f.suffix.lower() in extensions
         and not f.is_symlink()
-        and f.suffix.lower()
-        in (
-            ".jpg",
-            ".jpeg",
-            ".webp",
-            ".gif",
-            ".png",
-            ".mp4",
-            ".wav",
-            ".mp3",
-            ".opus",
-            ".srt",
+        and f.resolve().is_relative_to(folder.resolve())
+    )
+    if not paths and report.error:
+        raise ToolError(report.error)
+    if publisher and mode != "subs" and not paths:
+        raise ToolError(
+            "The public episode or publisher could not be verified. Try a different release."
         )
-    ]
-    if (
-        not results
-        or len(results) > 200
-        or sum(f.stat().st_size for f in results) > 524288000
-    ):
-        raise ToolError("No supported outputs or download limit exceeded.")
-    return sorted(results)
+    if mode == "subs" and not paths:
+        raise ToolError(
+            "No separate subtitles found. Captions may be part of the picture. Try a video preset."
+        )
+    if not gallery and mode != "subs":
+        if report.final_path:
+            paths = [f for f in paths if f == report.final_path]
+        elif len(paths) > 1:
+            raise ToolError(
+                "The downloader returned separate files without completing the merge."
+            )
+    check_results(paths, budget)
+    if desktop and end:
+        source = paths[0]
+        clipped = ctx.temp(source.suffix)
+        await ctx.run(
+            [
+                ctx.require("ffmpeg"),
+                "-nostdin",
+                "-y",
+                "-protocol_whitelist",
+                "file,pipe",
+                "-ss",
+                str(start),
+                "-i",
+                source,
+                "-t",
+                str(end - start),
+                "-c",
+                "copy",
+                clipped,
+            ]
+        )
+        clipped.replace(source)
+    return check_results(paths, budget)
 
 
-async def download(ctx, files, p):
+async def fetch(ctx, p, *, budget=Budget(), scratch=None, publisher=None):
+    url = normalize_link(p.get("url"))
+    await public(url)
+    mode = choice(p, "preset", "best", tuple(presets))
+    if mode in LIMITS:
+        ctx.require("ffprobe")
+    ctx.progress(5, "Finding formats")
+    files = await retrieve(ctx, url, mode, p, budget, scratch, publisher=publisher)
+    if mode not in LIMITS:
+        return files
+    source = files[0]
+    check_space(source.parent, source.stat().st_size)
+    gpu = flag(p, "gpu")
+    try:
+        target = await compatible_mp4(ctx, source, mode, gpu)
+    except MissingAudio:
+        ctx.progress(93, "Retrying with a separate audio stream")
+        try:
+            audio = (
+                await retrieve(
+                    ctx,
+                    url,
+                    mode,
+                    p,
+                    budget,
+                    scratch,
+                    audio_retry=True,
+                    publisher=publisher,
+                )
+            )[0]
+            target = await compatible_mp4(ctx, source, mode, gpu, audio)
+        except DownloadLimit:
+            raise
+        except ToolError as exc:
+            raise ToolError(
+                "No usable audio after retry. For a silent source choose Original quality. "
+                + str(exc)
+            ) from None
+    result = source.with_suffix(".mp4")
+    target.replace(result)
+    return check_results([result], budget)
+
+
+async def download(ctx, files, p, *, publisher=None):
     if files:
         raise ToolError("Enter a URL only.")
-    for f in await fetch(ctx, p):
-        f.replace(ctx.output(f.name))
+    urls = list(
+        dict.fromkeys(
+            line.strip() for line in str(p.get("url", "")).splitlines() if line.strip()
+        )
+    )
+    if not 1 <= len(urls) <= 10:
+        raise ToolError("Enter one to ten media URLs, one per line.")
+    results = []
+    errors = []
+    total = 0
+    limit_mb = integer(p, "max_mb", DEFAULT_MB, 1, MAX_MB)
+    for i, url in enumerate(urls):
+        ctx.set_range(100 * i / len(urls), 100 * (i + 1) / len(urls))
+        try:
+            budget = Budget(limit_mb, total)
+            budget.check(1)
+            check_space(ctx.job.folder)
+            # Discard partial streams and intermediate copies after each link.
+            with TemporaryDirectory(
+                dir=ctx.job.folder, ignore_cleanup_errors=True
+            ) as scratch:
+                items = await fetch(
+                    ctx,
+                    {**p, "url": url},
+                    budget=budget,
+                    scratch=Path(scratch),
+                    publisher=publisher[url]
+                    if isinstance(publisher, dict)
+                    else publisher,
+                )
+                size = sum(f.stat().st_size for f in items)
+                budget.check(size)
+                if len(ctx.outputs) + len(items) > 200:
+                    raise ToolError("Choose at most 200 files per batch.")
+                total += size
+                for f in items:
+                    f.replace(ctx.output(f.name))
+            if len(urls) > 1:
+                results.append(f"Link {i + 1} · {len(items)} saved")
+        except ToolError as exc:
+            if len(urls) == 1:
+                raise
+            ctx.data.setdefault("failed_links", []).append(i)
+            errors.append(f"Link {i + 1} · {exc}")
+    if errors and not results:
+        raise ToolError("\n".join(errors))
+    if len(urls) > 1:
+        ctx.data["text"] = "\n".join(results + errors)
 
 
 TOOLS = [
@@ -270,10 +765,24 @@ TOOLS = [
         accept=(),
         min_files=0,
         fields=[
-            field("url", "Public URL"),
+            field("url", "Public media links (one per line, up to 10)", "textarea"),
             select("preset", "Format", "best", **presets),
+            field(
+                "max_mb",
+                f"Download limit per batch (MB, up to {MAX_MB})",
+                "number",
+                DEFAULT_MB,
+                min=1,
+                max=MAX_MB,
+            ),
             field("start", "Start seconds", "number", 0),
             field("end", "End seconds (0 for entire file)", "number", 0),
+            field(
+                "gpu",
+                "Use NVIDIA graphics for video conversion when available",
+                "checkbox",
+                False,
+            ),
             field("cookies", "Use saved cookies", "checkbox", False),
         ],
     )

@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .history import DownloadHistory
 from .paths import safe_filename, unique_path
 from .settings import SettingsStore
 
@@ -31,6 +32,8 @@ class ToolError(Exception):
 class FileRef:
     path: Path
     name: str
+    history_id: int | None = None
+    deleted: bool = False
 
 
 @dataclass
@@ -66,10 +69,11 @@ class Job:
             "files": [
                 {
                     "name": item.name,
+                    **({"history_id": item.history_id} if item.history_id else {}),
                     "size": item.path.stat().st_size if item.path.exists() else 0,
                     "url": f"/api/jobs/{self.id}/files/{index}",
                 }
-                for index, item in enumerate(self.files)
+                for index, item in enumerate(self.files) if not item.deleted
             ],
         }
 
@@ -93,6 +97,10 @@ async def _kill_tree(proc: asyncio.subprocess.Process) -> None:
         try:
             proc.kill()
         except ProcessLookupError:
+            pass
+    # Drain any remaining output so the pipe cannot block shutdown.
+    if proc.stdout:
+        while await proc.stdout.read(65536):
             pass
     await proc.wait()
 
@@ -168,6 +176,7 @@ class JobContext:
         *,
         timeout: float = 900,
         ok: tuple[int, ...] = (0,),
+        on_line: Callable[[str], None] | None = None,
     ) -> str:
         """Run a program from an argument list. A shell is never involved."""
         argv = [str(arg) for arg in args]
@@ -176,17 +185,35 @@ class JobContext:
             *argv,
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.STDOUT if on_line else asyncio.subprocess.DEVNULL,
             cwd=str(self.job.folder),
             **extra,
         )
         name = Path(argv[0]).stem
+
+        async def collect() -> bytes:
+            if on_line is None:
+                return (await proc.communicate())[0]
+            # Bound memory even when an external program writes a very long line.
+            pending = b""
+            assert proc.stdout is not None
+            while chunk := await proc.stdout.read(16384):
+                *lines, tail = chunk.split(b"\n")
+                for line in lines:
+                    on_line((pending + line)[:16384].decode("utf-8", "replace").rstrip("\r"))
+                    pending = b""
+                pending = (pending + tail)[:16384]
+            if pending:
+                on_line(pending.decode("utf-8", "replace"))
+            await proc.wait()
+            return b""
+
         try:
-            out, _ = await asyncio.wait_for(proc.communicate(), timeout)
-        except asyncio.TimeoutError as exc:
+            out = await asyncio.wait_for(collect(), timeout)
+        except TimeoutError as exc:
             await _kill_tree(proc)
             raise ToolError(f"{name} did not finish within {timeout:.0f} s.") from exc
-        except asyncio.CancelledError:
+        except (asyncio.CancelledError, Exception):
             await _kill_tree(proc)
             raise
         stdout = out.decode("utf-8", "replace")
@@ -202,6 +229,7 @@ class JobQueue:
     def __init__(
         self, scratch: Path, settings: SettingsStore, tools: dict[str, str | None]
     ) -> None:
+        self.history = DownloadHistory(settings,scratch)
         self.scratch = scratch
         self.settings = settings
         self.tools = tools
@@ -231,6 +259,8 @@ class JobQueue:
                 if missing:
                     raise ToolError(f"No output was produced for {', '.join(missing)}.")
                 job.files = list(context.outputs)
+                if job.tool in ("download", "anime") and job.files:
+                    self.history.record(job)
                 job.status, job.progress, job.message = "done", 100, "Done"
         except asyncio.CancelledError:
             job.status, job.message = "cancelled", "Cancelled"

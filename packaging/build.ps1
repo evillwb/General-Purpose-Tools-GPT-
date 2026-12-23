@@ -3,6 +3,8 @@ Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 $python = Join-Path $PWD '.venv\Scripts\python.exe'
 if (!(Test-Path -LiteralPath $python)) { throw 'Run Setup-Hub.ps1 -Media first.' }
 
+& $python packaging/workspace_build.py
+if ($LASTEXITCODE -ne 0) { throw 'Windows workspace build failed.' }
 & $python packaging/pack.py "$PWD"
 if ($LASTEXITCODE -ne 0) { throw 'Packaging failed.' }
 & $python packaging/finish.py

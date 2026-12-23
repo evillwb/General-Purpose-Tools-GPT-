@@ -1,4 +1,4 @@
-const CACHE = 'gpt-shell-v9';
+const CACHE = 'gpt-shell-v17';
 const SHELL = [
   '/',
   '/manifest.json',
@@ -8,6 +8,7 @@ const SHELL = [
   '/device.js',
   '/shuttle.js',
   '/player.js',
+  '/recorder.js',
   '/device-worker.js',
   '/pdf.js',
   '/qr.js',

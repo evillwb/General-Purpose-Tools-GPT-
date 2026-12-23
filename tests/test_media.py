@@ -53,6 +53,9 @@ def test_ffmpeg(client, tmp_path):
 
     src = asyncio.run(generate())
     for key, params in [
+        ("file-converter", {"format": "webm"}),
+        ("file-converter", {"format": "mp3"}),
+        ("file-converter", {"format": "mp4"}),
         ("video-compress", {}),
         ("trim", {"end": 1}),
         ("animation", {}),

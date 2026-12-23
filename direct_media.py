@@ -1,0 +1,53 @@
+"""Run packaged extractors without a local proxy or inbound socket."""
+
+import ipaddress
+import os
+import runpy
+import sys
+from pathlib import PureWindowsPath
+
+
+def program_name(executable, command):
+    # CreateProcess often receives a null application name and a single
+    # command line. Inspect its first field without reinterpreting arguments.
+    if executable is None:
+        if isinstance(command, (list, tuple)):
+            executable = command[0]
+        else:
+            line = os.fsdecode(command).lstrip()
+            executable = (
+                line[1:].partition('"')[0]
+                if line.startswith('"')
+                else line.split(None, 1)[0]
+            )
+    return PureWindowsPath(os.fsdecode(executable)).stem.casefold()
+
+
+def guard(event, args):
+    if event == "socket.bind":
+        raise PermissionError("Listening sockets are disabled.")
+    if event == "socket.connect":
+        host, port, *_ = args[1]
+        address = ipaddress.ip_address(host)
+        if (
+            port not in (80, 443)
+            or not address.is_global
+            or address.is_multicast
+            or address.is_reserved
+        ):
+            raise PermissionError("Public web destinations only.")
+    if event == "subprocess.Popen" and program_name(*args[:2]) in ("ffmpeg", "ffprobe"):
+        # Allow local media processing. Keep remote transfers in the checked transport.
+        argv = str(args[1]).lower()
+        if "://" in argv.replace("file://", ""):
+            raise PermissionError("Use the native media transport.")
+
+
+if __name__ == "__main__":
+    module = sys.argv.pop(1)
+    assert module in ("yt_dlp", "gallery_dl")
+    for k in list(os.environ):
+        if k.lower().endswith("_proxy"):
+            del os.environ[k]
+    sys.addaudithook(guard)
+    runpy.run_module(module, run_name="__main__", alter_sys=True)

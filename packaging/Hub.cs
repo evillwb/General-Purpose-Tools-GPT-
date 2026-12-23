@@ -13,7 +13,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Linq;
 [assembly: AssemblyTitle("GPT // General Purpose Tools")]
-[assembly: AssemblyVersion("3.0.0.0")]
+[assembly: AssemblyVersion("4.9.0.0")]
 class Hub:Form {
  static string home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"GPT Hub");
  static string root;
@@ -35,7 +35,7 @@ class Hub:Form {
   b.SetBounds(x,y,w,41);b.Text=s;b.BackColor=Color.FromArgb(32,47,76);b.ForeColor=ForeColor;b.FlatStyle=FlatStyle.Flat;b.FlatAppearance.BorderSize=0;b.Enabled=false;Controls.Add(b);
  }
  Hub(){
-  Text="GPT // General Purpose Tools";
+  Text="GPT // General Purpose Tools  4.9.0";
   Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
   StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
   Font=new Font("Segoe UI",10);BackColor=Color.FromArgb(11,16,32);ForeColor=Color.FromArgb(228,238,253);
@@ -82,6 +82,10 @@ class Hub:Form {
  }
  static Process Launch(string arg,string ip,string pin){
   var psi=new ProcessStartInfo(runtime,"-B launch.py "+arg){WorkingDirectory=root,UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardError=true,RedirectStandardOutput=true};
+  if(arg=="--workspace" || arg=="--check-workspace"){
+   psi.FileName=Path.Combine(root,"Workspace.exe");
+   psi.Arguments=arg=="--check-workspace"?"--check":"";
+  }
   var env=psi.EnvironmentVariables;
   env["GPT_HUB_DATA"]=Path.Combine(home,"data");env["GPT_HUB_TMP"]=Path.Combine(home,"tmp");
   env["HUB_LAN"]=ip;env["HUB_PIN"]=pin;
@@ -131,13 +135,40 @@ class Hub:Form {
    home=Path.GetFullPath(args[1]);Install();
    using(var p=Launch("--check","","")){
     var err=p.StandardError.ReadToEndAsync();var output=p.StandardOutput.ReadToEnd();p.WaitForExit();
-    File.WriteAllText(Path.Combine(home,"check.txt"),output+err.Result);return p.ExitCode;
+    using(var desktop=Launch("--check-workspace","","")){
+     var log=desktop.StandardError.ReadToEndAsync(); var test=desktop.StandardOutput.ReadToEnd();desktop.WaitForExit();
+     File.WriteAllText(Path.Combine(home,"check.txt"),output+err.Result+test+log.Result);
+     return p.ExitCode!=0?p.ExitCode:desktop.ExitCode;
+    }
    }
   }
   bool fresh;
   using(var mutex=new Mutex(true,"Local\\GPTGeneralPurposeTools3",out fresh)){
    if(!fresh){MessageBox.Show("GPT Hub is already running. Open its window from the taskbar.");return 0;}
-   Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);Application.Run(new Hub());return 0;
+   Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
+   try {
+    using(var splash=new Form()){
+     splash.Text="GPT  //  General Purpose Tools";splash.StartPosition=FormStartPosition.CenterScreen;
+     splash.FormBorderStyle=FormBorderStyle.FixedToolWindow;splash.ControlBox=false;
+     splash.ClientSize=new Size(400,90);splash.BackColor=Color.FromArgb(25,28,40);
+     splash.Controls.Add(new Label{Text="Preparing GPT Hub 4.9.0…",Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleCenter,ForeColor=Color.White,Font=new Font("Segoe UI",13)});
+     splash.Show();splash.Refresh();
+     var install=Task.Run((Action)Install);
+     while(!install.IsCompleted){Application.DoEvents();Thread.Sleep(50);}
+     install.GetAwaiter().GetResult();
+    }
+    using(var window=Launch("--workspace","","")){
+     window.BeginErrorReadLine();window.BeginOutputReadLine();window.WaitForExit();
+     if(window.ExitCode==0)return 0;
+     if(MessageBox.Show("The full workspace could not start. Open the basic 4.0.4 desktop interface?","GPT Hub",MessageBoxButtons.YesNo)!=DialogResult.Yes)return 1;
+    }
+    using(var desktop=Launch("--desktop","","")){
+     desktop.BeginErrorReadLine();desktop.BeginOutputReadLine();desktop.WaitForExit();
+     if(desktop.ExitCode==0)return 0;
+     if(desktop.ExitCode!=20 && MessageBox.Show("Desktop startup failed. Open the local web dashboard instead?","GPT Hub",MessageBoxButtons.YesNo)!=DialogResult.Yes)return 1;
+    }
+   }catch(Exception e){MessageBox.Show(e.Message);return 1;}
+   Application.Run(new Hub());return 0;
   }
  }
 }

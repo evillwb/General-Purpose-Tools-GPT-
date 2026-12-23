@@ -1,5 +1,6 @@
 gspread>=6.1
 google-auth>=2.34
-yt-dlp
+yt-dlp[default,deno] ; sys_platform == "win32"
+yt-dlp[default] ; sys_platform != "win32"
 gallery-dl
 imageio-ffmpeg

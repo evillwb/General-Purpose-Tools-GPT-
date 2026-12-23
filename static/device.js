@@ -1,3 +1,4 @@
+const isDesktop = location.hostname === 'gpt-hub.invalid' && !!window.chrome?.webview;
 const localTools = Object.entries({
   resize: 'Resize photos',
   convert: 'Convert photos',
@@ -219,12 +220,13 @@ function device({ mode, name }) {
 }
 addEventListener('online', reconnect);
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && navigator.onLine) reconnect();
+  if (!document.hidden && (isDesktop || navigator.onLine)) reconnect();
 });
 addEventListener('offline', () => {
+  if (isDesktop) return;
   connected = false;
   refreshGrid();
 });
 setInterval(() => {
-  if (!document.hidden && !connected && navigator.onLine) reconnect();
+  if (!document.hidden && !connected && (isDesktop || navigator.onLine)) reconnect();
 }, 10000);
