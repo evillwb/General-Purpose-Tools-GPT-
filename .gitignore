@@ -7,3 +7,4 @@ tmp/
 *.pyc
 .env
 cookies.txt
+packaging/.build/
