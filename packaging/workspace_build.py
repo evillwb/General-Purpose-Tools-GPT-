@@ -59,6 +59,8 @@ Image.open(BytesIO(icon_png(512))).save(
     sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
 )
 shutil.copyfile(root / "packaging/check-workspace.js", dest / "check-workspace.js")
+if "--assets-only" in sys.argv:
+    sys.exit(0)
 compiler = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
 subprocess.run(
     [

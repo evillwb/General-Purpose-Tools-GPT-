@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#10121a" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' blob: data:; media-src blob:; img-src blob: data: 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <link rel="icon" href="/icon-192.png" />
+    <title>GPT Hub Media</title>
+    <link rel="stylesheet" href="media.css" />
+  </head>
+  <body>
+    <header>
+      <b><img src="/icon-192.png" width="40" height="40" alt="" />GPT Hub <span>Media</span></b>
+      <nav>
+        <button id="library">Library</button><button id="lists">Playlists</button
+        ><button id="transfers">Transfers</button>
+      </nav>
+    </header>
+    <main>
+      <div class="row">
+        <div class="grow">
+          <h1 id="title">Library</h1>
+          <small id="stats"></small>
+        </div>
+        <button class="primary" id="add">+ Add files</button>
+      </div>
+      <input
+        id="files"
+        type="file"
+        multiple
+        accept="audio/*,video/*,.mp3,.flac,.m4a,.mp4,.webm,.ogg,.opus,.wav,.mkv,.mov"
+        hidden
+      />
+      <div id="notice" role="status"></div>
+      <div id="tools" class="row"></div>
+      <div id="content"></div>
+    </main>
+    <aside id="player" hidden>
+      <video id="media" playsinline controls preload="metadata"></video>
+      <div class="row">
+        <div class="grow"><strong id="playing"></strong><small id="by"></small></div>
+        <button id="prev" title="Previous track">Prev</button
+        ><button id="next" title="Next track">Next</button
+        ><button id="loop" aria-pressed="false">Repeat</button
+        ><button id="close" aria-label="Close player">✕</button>
+      </div>
+    </aside>
+    <dialog>
+      <div id="editor"></div>
+      <button id="cancel">Close</button>
+    </dialog>
+    <script defer src="media.js"></script>
+  </body>
+</html>

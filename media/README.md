@@ -1,0 +1,25 @@
+# GPT Hub 5.1.5 media and Android build
+
+See the [recovery guide](../RECOVERY.md) for installation and usage. The Android app remains in the 5.1.4 package namespace to preserve library data. Its paired tools view uses local dashboard assets, an isolated renderer without the media JavaScript interface and an in-memory pairing session. The host API is accessed over unencrypted private Wi-Fi.
+
+The original native photo, PDF and QR module is in `android/legacy/classes.dex`. It is the exact compiled module from the supplied 5.1.1 APK, SHA-256 `a9742df90f3daa50038872bbf4f9c77c46bff3681a4b220f2d1e6a7307915950` for the original APK. It includes ZXing and is packaged as classes2.dex with the supplied Apache license. Original Java sources for this module were unavailable. It is registered as an internal activity. Android 9 and later load both DEX files natively.
+
+## Build and verify
+
+Run commands inside the media folder on Linux. Use Python 3.11+, Pillow, Node 22+, npm and a JDK with java and keytool. Set `MEDIA_TOOLS` to a local directory containing the following components for the requested builds.
+
+- Android SDK Platform 35 in `android-35/` and Android Build Tools 35.0.0 in `android-15/` (the folder name in the Linux archive).
+- A Mono installation under `mono/usr` with `mono/etc` configuration. The build expects mono, mcs and the 4.5 runtime assemblies. Extract the NuGet Microsoft.NETFramework.ReferenceAssemblies.net462 package under `refs/` and save the Microsoft.Web.WebView2 1.0.3405.78 NuGet package as `web.zip`. The build checks its SHA-256 digest.
+
+```sh
+npm ci --ignore-scripts
+python3 build.py hub
+python3 build.py android
+python3 build.py windows  # optional standalone Media executable
+```
+
+Builds are written to `.build/release/`. The Android build creates a personal keystore and password in `.build/` on first use. Keep these files private and secure. Future in-place APK updates need the same signing key. The source archive omits signing material. A local rebuild with a different key cannot update the supplied APK in place.
+
+Run `python3 tests/browser.py` after a web build with Playwright, FFmpeg, ffprobe and Chromium installed. Set `CHROME` if Chromium is outside /usr/bin. This generates silent audio, artwork and a test pattern. The forced 503 tests interruption recovery. The Android bridge is simulated. Run `python3 tests/host.py` inside the original checkout with FastAPI, python-multipart and the Starlette test client dependencies to check the actual pairing and history routes. Neither test replaces live Windows and Android validation.
+
+Run `python3 build.py hub` after editing web sources to refresh the checked-in static dashboard assets. The integrated Windows launcher is built through the main packaging scripts. The optional Media-only executable is for separate testing. Run `python3 tests/integrated.py` from an environment containing the root dependencies after building the Android package to test the Hub and the paired dashboard together.

@@ -1,10 +1,13 @@
-const CACHE = 'gpt-shell-v17';
+const CACHE = 'gpt-shell-v18';
 const SHELL = [
   '/',
   '/manifest.json',
   '/icon-180.png',
   '/icon-192.png',
   '/icon-512.png',
+  '/media.html',
+  '/media.js',
+  '/media.css',
   '/device.js',
   '/shuttle.js',
   '/player.js',

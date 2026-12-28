@@ -168,6 +168,13 @@ header{gap:8px}header button{padding:7px 10px;min-height:44px}
 @media(max-width:365px){h1 span{display:none}h1 img{width:32px;height:32px}}
 
 .history{grid-column:1/-1;display:grid;gap:14px;min-width:0}.history input{width:auto}.history h3{margin-top:12px}.entry{border-bottom:1px solid var(--line);padding:8px 0 14px;overflow-wrap:anywhere}.entry .grow{min-width:140px}.file-actions{display:flex;gap:10px;align-items:center;overflow-wrap:anywhere}button.bad{color:var(--bad)}
+#media-panel{inset:0;margin:0;max-width:none;max-height:none;width:100%;height:100%;padding:0;border:0;border-radius:0;background:#10121a}
+#media-panel[open]{display:flex;flex-direction:column}
+#media-panel .head{padding:max(9px,env(safe-area-inset-top)) 14px 9px}
+#media-panel iframe{display:block;width:100%;flex:1;border:0;min-height:0}
+#media-report{font-size:13px;color:#79ebd1}
+#open-media{color:#79ebd1;white-space:nowrap}
+@media(min-width:901px) and (max-width:1140px){header{gap:8px;padding:0 15px}.finder{min-width:112px;flex:1}#status,kbd{display:none}#search{padding-right:8px}}
 </style>
 </head>
 <body>
@@ -176,6 +183,7 @@ header{gap:8px}header button{padding:7px 10px;min-height:44px}
   <label class="finder"><input id="search" type="search" placeholder="Search tools" aria-label="Search tools" autocomplete="off"><kbd title="Press ? for keyboard shortcuts">Ctrl K · ?</kbd></label>
   <span id="status"></span>
   <button id="install" hidden>Install</button>
+  <button id="open-media">Media library</button>
   <button id="open-settings">Settings</button>
 </header>
 <main>
@@ -191,6 +199,10 @@ header{gap:8px}header button{padding:7px 10px;min-height:44px}
 <dialog id="dialog" class="glass" aria-labelledby="dialog-title">
   <div class="head"><h2 id="dialog-title"></h2><button id="dialog-close">Close</button></div>
   <div id="dialog-body" class="body"></div>
+</dialog>
+<dialog id="media-panel" aria-label="Media library">
+  <div class="head"><button id="media-back">← Tools</button><span id="media-report" aria-live="polite"></span></div>
+  <iframe title="Offline media library" id="media-frame" allow="autoplay"></iframe>
 </dialog>
 <script src="/device.js"></script><script src="/shuttle.js"></script><script src="/player.js"></script><script src="/recorder.js"></script>
 <script>
@@ -320,13 +332,41 @@ async function copyText(text, button) {
   setTimeout(() => { button.textContent = label; }, 1400);
 }
 
+// Leave the library mounted when returning to tools so playback and transfers continue.
+const mediaPanel=$('#media-panel'), mediaFrame=$('#media-frame');
+let mediaReady=false, mediaTarget=null;
+function showMedia(id=null) {
+  mediaTarget=id;
+  if(!mediaPanel.open)mediaPanel.showModal();
+  if(!mediaFrame.hasAttribute('src'))mediaFrame.src='/media.html';
+  if(mediaReady && id)sendMediaTarget();
+}
+function sendMediaTarget(){
+  if(!mediaTarget)return;
+  mediaFrame.contentWindow.postMessage({action:'import',id:mediaTarget},location.origin);
+  mediaTarget=null;
+}
+function mediaAction(name,id){
+  if(!id||! /\.(mp3|mp4|m4a|wav|ogg|opus|webm|flac|mkv|mov|aac|m4v)$/i.test(name))return null;
+  return h('button',{class:'small',onclick:()=>showMedia(id)},'Save offline');
+}
+$('#open-media').onclick=()=>showMedia();
+$('#media-back').onclick=()=>mediaPanel.close();
+addEventListener('message',({source,origin,data})=>{
+  if(origin!==location.origin||source!==mediaFrame.contentWindow||!data)return;
+  if(data.action==='ready'){mediaReady=true;sendMediaTarget();}
+  if(data.action==='media'&&typeof data.message==='string'){
+    $('#media-report').textContent=data.message;
+    if(isDesktop)window.chrome.webview.postMessage({action:'media',message:data.message});
+  }
+});
 /* Tool grid */
 let historyDate='', historyVersion=0, historyFilter='all', historySort='newest';
 function historyRow(file) {
   return h('div',{class:'row entry'},
     file.available ? h('a',{class:'grow',href:'/api/download-history/'+file.id+'/file',download:file.name},file.name):h('span',{class:'grow'},file.name),
     h('small',{class:'muted'},new Date(file.completed*1000).toLocaleTimeString()+' · '+bytes(file.size)+(file.available?'':' · Expired')),
-    removeButton(file.id));
+    file.available?mediaAction(file.name,file.id):null,removeButton(file.id));
 }
 function removeButton(id){
   return h('button',{class:'small bad',onclick:()=>eraseHistory('entry='+id,'this download')},'Delete');
@@ -966,7 +1006,7 @@ function jobView(job) {
     job.status === 'done' && data.text ? h('pre', {}, data.text) : null,
     job.status === 'done' ? h('div', {class: 'row'},
       data.studio ? h('button',{class:'main',onclick:()=>practice(job)},'Open practice studio') : null,
-      job.files.slice(0, 12).map(file => h('span',{class:'file-actions'},h('a', {href: file.url, download: file.name}, `${file.name} (${bytes(file.size)})`),file.history_id?removeButton(file.history_id):null)),
+      job.files.slice(0, 12).map(file => h('span',{class:'file-actions'},h('a', {href: file.url, download: file.name}, `${file.name} (${bytes(file.size)})`),mediaAction(file.name,file.history_id),file.history_id?removeButton(file.history_id):null)),
       job.files.length > 12 ? h('span', {class: 'muted'}, `and ${job.files.length - 12} more in the ZIP`) : null,
       job.files.length > 1 ? h('a', {href: `/api/jobs/${job.id}/zip`,download:"results.zip"}, 'Download all (ZIP)') : null,
       data.tsv ? h('button', {class: 'small', onclick: event => copyText(data.tsv, event.currentTarget)}, 'Copy TSV') : null,
@@ -1055,7 +1095,7 @@ $('#open-settings').addEventListener('click', openSettings);
 $('#dialog-close').addEventListener('click', () => $('#dialog').close());
 addEventListener('dragover', event => event.preventDefault());
 addEventListener('drop', event => event.preventDefault());
-if (!isDesktop && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+if (!isDesktop && !window.androidTools && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 refreshGrid();
 reconnect();
 </script></body></html>

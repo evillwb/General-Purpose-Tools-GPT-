@@ -13,9 +13,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Linq;
 [assembly: AssemblyTitle("GPT // General Purpose Tools")]
-[assembly: AssemblyVersion("4.9.0.0")]
+[assembly: AssemblyVersion("5.1.5.0")]
 class Hub:Form {
- static string home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"GPT Hub");
+ static string home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"GPT Hub Recovery");
  static string root;
  static string runtime {get{return Path.Combine(root,"python.exe");}}
  static string ml {get{return Path.Combine(home,"studio.path");}}
@@ -35,7 +35,7 @@ class Hub:Form {
   b.SetBounds(x,y,w,41);b.Text=s;b.BackColor=Color.FromArgb(32,47,76);b.ForeColor=ForeColor;b.FlatStyle=FlatStyle.Flat;b.FlatAppearance.BorderSize=0;b.Enabled=false;Controls.Add(b);
  }
  Hub(){
-  Text="GPT // General Purpose Tools  4.9.0";
+  Text="GPT // General Purpose Tools  5.1.5";
   Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
   StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
   Font=new Font("Segoe UI",10);BackColor=Color.FromArgb(11,16,32);ForeColor=Color.FromArgb(228,238,253);
@@ -143,7 +143,7 @@ class Hub:Form {
    }
   }
   bool fresh;
-  using(var mutex=new Mutex(true,"Local\\GPTGeneralPurposeTools3",out fresh)){
+  using(var mutex=new Mutex(true,"Local\\GPTGeneralPurposeToolsRecovery",out fresh)){
    if(!fresh){MessageBox.Show("GPT Hub is already running. Open its window from the taskbar.");return 0;}
    Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
    try {
@@ -151,7 +151,7 @@ class Hub:Form {
      splash.Text="GPT  //  General Purpose Tools";splash.StartPosition=FormStartPosition.CenterScreen;
      splash.FormBorderStyle=FormBorderStyle.FixedToolWindow;splash.ControlBox=false;
      splash.ClientSize=new Size(400,90);splash.BackColor=Color.FromArgb(25,28,40);
-     splash.Controls.Add(new Label{Text="Preparing GPT Hub 4.9.0…",Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleCenter,ForeColor=Color.White,Font=new Font("Segoe UI",13)});
+     splash.Controls.Add(new Label{Text="Preparing GPT Hub 5.1.5…",Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleCenter,ForeColor=Color.White,Font=new Font("Segoe UI",13)});
      splash.Show();splash.Refresh();
      var install=Task.Run((Action)Install);
      while(!install.IsCompleted){Application.DoEvents();Thread.Sleep(50);}
@@ -160,9 +160,9 @@ class Hub:Form {
     using(var window=Launch("--workspace","","")){
      window.BeginErrorReadLine();window.BeginOutputReadLine();window.WaitForExit();
      if(window.ExitCode==0)return 0;
-     if(MessageBox.Show("The full workspace could not start. Open the basic 4.0.4 desktop interface?","GPT Hub",MessageBoxButtons.YesNo)!=DialogResult.Yes)return 1;
+     if(MessageBox.Show("The full workspace could not start. Try the fallback interface?","GPT Hub",MessageBoxButtons.YesNo)!=DialogResult.Yes)return 1;
     }
-    using(var desktop=Launch("--desktop","","")){
+    if(Directory.Exists(Path.Combine(root,"tcl")))using(var desktop=Launch("--desktop","","")){
      desktop.BeginErrorReadLine();desktop.BeginOutputReadLine();desktop.WaitForExit();
      if(desktop.ExitCode==0)return 0;
      if(desktop.ExitCode!=20 && MessageBox.Show("Desktop startup failed. Open the local web dashboard instead?","GPT Hub",MessageBoxButtons.YesNo)!=DialogResult.Yes)return 1;

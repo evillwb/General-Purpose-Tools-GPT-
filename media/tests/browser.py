@@ -1,0 +1,269 @@
+"""Run against the built bundle using locally generated silent media."""
+
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright, expect
+
+root = Path(__file__).resolve().parents[1]
+os.chdir(root)
+temp = tempfile.TemporaryDirectory()
+folder = Path(temp.name)
+
+
+def ff(*args):
+    subprocess.run(["ffmpeg", "-v", "error", "-y", *args], cwd=folder, check=True)
+
+
+ff(
+    "-f",
+    "lavfi",
+    "-i",
+    "anullsrc=r=44100:cl=mono",
+    "-i",
+    str(root / "web/icon.png"),
+    "-map",
+    "0",
+    "-map",
+    "1",
+    "-t",
+    "12",
+    "-c:a",
+    "libmp3lame",
+    "-c:v",
+    "mjpeg",
+    "-id3v2_version",
+    "3",
+    "-metadata",
+    "title=Silent test",
+    "-metadata",
+    "artist=Hub QA",
+    "-metadata",
+    "album=Lab",
+    "test.mp3",
+)
+shutil.copyfile(folder / "test.mp3", folder / "renamed.mp3")
+ff(
+    "-f",
+    "lavfi",
+    "-i",
+    "testsrc2=s=320x180:r=10",
+    "-t",
+    "4",
+    "-c:v",
+    "libvpx",
+    "test.webm",
+)
+ff("-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", "14", "test.wav")
+data = (folder / "test.wav").read_bytes()
+ranges = []
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        if self.path == "/api/download-history":
+            record = dict(
+                id=7,
+                name="Queued.wav",
+                job="a" * 32,
+                size=len(data),
+                available=True,
+                day="2026-01-01",
+            )
+            blob = json.dumps(
+                [record, dict(record, id=8, name="gone.wav", available=False)]
+            ).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+        elif self.path == "/saved/" + "a" * 32 + "-7":
+            blob = data
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+        elif self.path == "/api/download-history/7/file":
+            start, end = map(int, self.headers["Range"][6:].split("-"))
+            ranges.append(start)
+            if len(ranges) == 2:
+                self.send_error(503)
+                return
+            blob = data[start : end + 1]
+            self.send_response(206)
+            self.send_header("Content-Range", f"bytes {start}-{end}/{len(data)}")
+            self.send_header("Content-Type", "audio/wav")
+        else:
+            return super().do_GET()
+        self.send_header("Content-Length", str(len(blob)))
+        self.end_headers()
+        self.wfile.write(blob)
+
+
+server = ThreadingHTTPServer(
+    ("127.0.0.1", 0), partial(Handler, directory=str(root / ".build/assets"))
+)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+with sync_playwright() as p:
+    browser = p.chromium.launch(
+        executable_path=os.getenv("CHROME", "/usr/bin/chromium"), args=["--no-sandbox"]
+    )
+    page = browser.new_page(viewport={"width": 1280, "height": 800})
+    page.set_default_timeout(6500)
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on(
+        "console",
+        lambda m: print("console", m.text[:160]) if m.type == "error" else None,
+    )
+    page.on("requestfailed", lambda r: print("failed", r.url[:90], r.failure))
+    page.goto(f"http://127.0.0.1:{server.server_port}/index.html")
+
+    def click(name):
+        page.get_by_role("button", name=name, exact=True).click()
+
+    def show(target, value):
+        expect(page.locator(target)).to_contain_text(value)
+
+    def playing():
+        for _ in range(60):
+            if page.locator("#media").evaluate("v=>v.currentTime") > 0.05:
+                return
+            page.wait_for_timeout(100)
+        raise AssertionError(page.locator("#notice").inner_text())
+
+    def layout():
+        assert page.evaluate("document.body.scrollWidth<=innerWidth")
+
+    show("#content", "Add your first file")
+    page.locator("#files").set_input_files(
+        [folder / x for x in ["test.mp3", "renamed.mp3", "test.webm"]]
+    )
+    show("#notice", "2 added · 1 identical")
+    show("#content", "Silent test")
+    show("#content", "Hub QA · Lab")
+    expect(page.locator(".track img")).to_have_count(2)
+    page.locator(".track .name").last.click()
+    playing()
+    click("Close player")
+    page.locator(".track .name").first.click()
+    playing()
+    click("Close player")
+    page.locator(".track").filter(has_text="Silent test").get_by_role(
+        "button", name="Edit"
+    ).click()
+    page.get_by_label("Title", exact=True).fill("New title")
+    with page.expect_download() as wait:
+        click("Export tagged MP3 copy")
+    probe = json.loads(
+        subprocess.check_output(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-show_format",
+                "-show_streams",
+                "-of",
+                "json",
+                wait.value.path(),
+            ]
+        )
+    )
+    assert probe["format"]["tags"]["title"] == "New title"
+    assert any(s["disposition"]["attached_pic"] for s in probe["streams"])
+    click("Save details")
+    show("#content", "New title")
+    click("Playlists")
+    click("+ New playlist")
+    page.get_by_placeholder("Playlist name").fill("Offline")
+    click("Create")
+    click("Add from library")
+    click("Select all")
+    click("Add selected")
+    expect(page.locator(".track")).to_have_count(2)
+    (folder / "test.mp3").unlink()
+    (folder / "test.webm").unlink()
+    (folder / "renamed.mp3").unlink()
+    page.set_viewport_size({"width": 360, "height": 760})
+    layout()
+    page.reload()
+    click("Playlists")
+    click("Open")
+    expect(page.locator(".track")).to_have_count(2)
+    page.context.set_offline(True)
+    page.locator(".track .name").first.click()
+    playing()
+    layout()
+    click("Close player")
+    page.locator(".track .name").last.click()
+    playing()
+    click("Close player")
+    page.context.set_offline(False)
+    click("Transfers")
+    click("Load history")
+    show("#content", "Queued.wav")
+    expect(page.locator("#content")).not_to_contain_text("gone.wav")
+    click("Select all")
+    click("Download selected")
+    show("#notice", "requested file range")
+    page.reload()
+    show("#notice", "resume")
+    click("Transfers")
+    click("Load history")
+    click("Resume")
+    show("#notice", "1 saved offline")
+    assert ranges == [0, 2097152, 2097152], ranges
+    click("Library")
+    show("#content", "Queued")
+    layout()
+    page.screenshot(path=str(root / ".build/phone.png"))
+    phone = browser.new_page(viewport={"width": 360, "height": 740})
+    phone.on("pageerror", lambda e: errors.append(str(e)))
+    # Emulate the Android bridge being suspended after it queued a file.
+    phone.add_init_script("""
+       window.HubMedia={
+        phoneTools:()=>window.opened='phone',
+        laptopTools:()=>window.opened='laptop',
+        paired:()=>!!window.didPair,
+        connect:(address,pin)=>window.didPair=pin==='012345678901',
+        partial:key=>0,
+        status:(key,size)=>localStorage.finished?size:0,
+        download:batch=>{localStorage.submitted=batch;return true},
+        clear:key=>{localStorage.cleared=key}
+       }
+    """)
+    phone.goto(page.url)
+    phone.get_by_text("Phone tools", exact=True).click()
+    assert phone.evaluate("window.opened") == "phone"
+    phone.get_by_text("Laptop tools", exact=True).click()
+    phone.get_by_placeholder("http://192.168.1.10:54321/").fill(
+        "http://192.168.1.6:43210/"
+    )
+    phone.get_by_placeholder("12-digit PIN").fill("012345678901")
+    phone.get_by_text("Pair & load", exact=True).click()
+    phone.get_by_text("Open laptop tools", exact=True).click()
+    assert phone.evaluate("window.opened") == "laptop"
+    assert phone.evaluate("document.body.scrollWidth<=innerWidth")
+    phone.get_by_text("Select all", exact=True).click()
+    phone.get_by_text("Download selected", exact=True).click()
+    expect(phone.locator("#notice")).to_contain_text("Saving Queued.wav")
+    assert phone.evaluate("JSON.parse(localStorage.submitted)[0].size") == len(data)
+    assert "012345678901" not in phone.evaluate("JSON.stringify(localStorage)")
+    phone.evaluate("localStorage.finished='yes'")
+    phone.reload()
+    expect(phone.locator("#notice")).to_contain_text("1 saved offline")
+    assert phone.evaluate("localStorage.cleared") == "a" * 32 + "-7"
+    phone.locator(".track .name").click()
+    expect(phone.locator("#player")).to_be_visible()
+    assert not errors, errors
+    print(
+        "Passed imports, artwork, metadata export, audio and video playback, offline playlists, layout, recovery"
+    )
+    browser.close()
+server.shutdown()

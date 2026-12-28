@@ -1,0 +1,290 @@
+"""Build the offline media companion. Run npm ci before this script."""
+
+from pathlib import Path
+from zipfile import ZipFile, ZIP_DEFLATED
+import argparse
+import hashlib
+import os
+import secrets
+import shutil
+import subprocess
+
+ROOT = Path(__file__).resolve().parent
+os.chdir(ROOT)
+BUILD = ROOT / ".build"
+ASSETS = BUILD / "assets"
+OUT = BUILD / "release"
+TOOLS = Path(os.environ.get("MEDIA_TOOLS", "/tmp/media-tools")).resolve()
+NAME = "GPT-Hub-Media-5.1.5"
+
+
+def run(*cmd, **kw):
+    subprocess.run([str(c) for c in cmd], check=True, **kw)
+
+
+def fresh(path):
+    if path.exists():
+        shutil.rmtree(path)
+    path.mkdir(parents=True)
+
+
+def archive(source, dest):
+    with ZipFile(dest, "w", ZIP_DEFLATED) as z:
+        for f in sorted(source.rglob("*")):
+            if f.is_file():
+                z.write(f, f.relative_to(source))
+
+
+def web():
+    fresh(ASSETS)
+    for file in ("icon.png", "index.html", "media.css"):
+        shutil.copy(Path("web") / file, ASSETS)
+    run(
+        "node_modules/.bin/esbuild",
+        "web/main.js",
+        "--bundle",
+        "--platform=browser",
+        "--target=chrome100",
+        "--format=iife",
+        "--minify",
+        "--outfile=" + str(ASSETS / "media.js"),
+    )
+    with (ASSETS / "NOTICE.txt").open("w") as out:
+        for f in sorted(Path("node_modules").rglob("*")):
+            if f.is_file() and f.name.lower().startswith("license"):
+                print(f.parent, f.read_text(), sep="\n", file=out)
+
+
+def hub():
+    # Keep prebuilt assets in the checkout so Windows and server installs need no JS build.
+    target = ROOT.parent / "static"
+    for name in ("media.js", "media.css"):
+        shutil.copy(ASSETS / name, target / name)
+    (target / "MEDIA-LICENSE.txt").write_text((ASSETS / "NOTICE.txt").read_text().rstrip() + "\n")
+    page = (ASSETS / "index.html").read_text().replace("icon.png", "/icon-192.png")
+    (target / "media.html").write_text(page)
+
+
+def android():
+    legacy = ROOT / "android/legacy"
+    dex = legacy / "classes.dex"
+    if (
+        hashlib.sha256(dex.read_bytes()).hexdigest()
+        != "1142bd8cc57d19a6248c8a314a61d5e57f76d7b9380dc3a6a0897019a0523082"
+    ):
+        raise ValueError(
+            "Unexpected phone module. Use the supplied GPT Hub 5.1.1 module."
+        )
+    shutil.copy(legacy / "Apache-2.0.txt", ASSETS)
+    tools = ASSETS / "tools"
+    tools.mkdir()
+    for name in [
+        "device.js",
+        "device-worker.js",
+        "shuttle.js",
+        "player.js",
+        "recorder.js",
+        "pdf.js",
+        "qr.js",
+        "PDF-LICENSE.md",
+        "QR-LICENSE.md",
+    ]:
+        shutil.copy(ROOT.parent / "static" / name, tools)
+    shutil.copy(ASSETS / "icon.png", tools / "icon-192.png")
+    page = (ROOT.parent / "static/index.html").read_text(encoding="utf8")
+    hook = (ROOT / "android/dashboard.js").read_text(encoding="utf8")
+    (tools / "index.html").write_text(
+        page.replace("/* DESKTOP_HOOK */", hook), encoding="utf8"
+    )
+    sdk = TOOLS / "android-35/android.jar"
+    t = TOOLS / "android-15"
+    stage = BUILD / "android"
+    fresh(stage)
+    classes = stage / "classes"
+    classes.mkdir()
+    drawable = stage / "res/drawable-xxxhdpi"
+    drawable.mkdir(parents=True)
+    shutil.copy(ASSETS / "icon.png", drawable / "hub.png")
+    run(t / "aapt2", "compile", "--dir", stage / "res", "-o", stage / "res.zip")
+    base = stage / "base.apk"
+    run(
+        t / "aapt2",
+        "link",
+        "-o",
+        base,
+        "-I",
+        sdk,
+        "--manifest",
+        "android/AndroidManifest.xml",
+        "-A",
+        ASSETS,
+        stage / "res.zip",
+    )
+    run(
+        "java",
+        "-m",
+        "jdk.compiler/com.sun.tools.javac.Main",
+        "-source",
+        "8",
+        "-target",
+        "8",
+        "-bootclasspath",
+        f"{sdk}:{t}/core-lambda-stubs.jar",
+        "-d",
+        classes,
+        *Path("android").glob("*.java"),
+    )
+    archive(classes, stage / "classes.jar")
+    run(
+        t / "d8",
+        "--min-api",
+        "28",
+        "--release",
+        "--lib",
+        sdk,
+        "--output",
+        stage,
+        stage / "classes.jar",
+    )
+    with ZipFile(base, "a", ZIP_DEFLATED) as z:
+        z.write(stage / "classes.dex", "classes.dex")
+        z.write(dex, "classes2.dex")
+    aligned = stage / "aligned.apk"
+    run(t / "zipalign", "-P", "16", "4", base, aligned)
+    key = BUILD / "personal.p12"
+    password = BUILD / "key.pass"
+    if not password.exists() and not key.exists():
+        password.touch(mode=0o600)
+        password.write_text(secrets.token_hex(32))
+    env = {**os.environ, "HUB_PASSWORD": password.read_text().strip()}
+    if not key.exists():
+        run(
+            "keytool",
+            "-genkeypair",
+            "-keystore",
+            key,
+            "-alias",
+            "hub",
+            "-storepass:env",
+            "HUB_PASSWORD",
+            "-storetype",
+            "PKCS12",
+            "-keyalg",
+            "RSA",
+            "-keysize",
+            "3072",
+            "-validity",
+            "10000",
+            "-dname",
+            "CN=GPT Hub Media Personal",
+            env=env,
+        )
+        key.chmod(0o600)
+    apk = OUT / "GPT-Hub-5.1.5.apk"
+    run(
+        t / "apksigner",
+        "sign",
+        "--ks",
+        key,
+        "--ks-pass",
+        "env:HUB_PASSWORD",
+        "--v4-signing-enabled",
+        "false",
+        "--out",
+        apk,
+        aligned,
+        env=env,
+    )
+    run(t / "apksigner", "verify", "--verbose", "--print-certs", apk)
+    run(t / "zipalign", "-c", "-P", "16", "4", apk)
+
+
+def windows():
+    from PIL import Image
+
+    mono = TOOLS / "mono"
+    runtime = mono / "usr/lib/mono/4.5"
+    refs = TOOLS / "refs/build/.NETFramework/v4.6.2"
+    env = {
+        **os.environ,
+        "MONO_CFG_DIR": str(mono / "etc"),
+        "MONO_PATH": str(runtime),
+        "LD_LIBRARY_PATH": str(mono / "usr/lib"),
+    }
+    stage = BUILD / "windows"
+    fresh(stage)
+    shutil.copytree(ASSETS, stage / "assets")
+    webzip = TOOLS / "web.zip"
+    if (
+        hashlib.sha256(webzip.read_bytes()).hexdigest()
+        != "d035807b2aaba871e8c014759626f566e96934e6ce6f0587056ee81d5228c373"
+    ):
+        raise ValueError("Expected Microsoft.Web.WebView2 1.0.3405.78")
+    webrefs = ["Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll"]
+    with ZipFile(webzip) as z:
+        for lib in ["lib/net462/" + x for x in webrefs] + [
+            "runtimes/win-x64/native/WebView2Loader.dll",
+            "LICENSE.txt",
+        ]:
+            (stage / Path(lib).name).write_bytes(z.read(lib))
+    Image.open(ASSETS / "icon.png").save(
+        BUILD / "hub.ico", sizes=[(n, n) for n in (16, 32, 48, 64, 128)]
+    )
+
+    def compile_cs(source, out, libraries, *extra):
+        references = [
+            refs / (name + ".dll")
+            for name in (
+                "mscorlib",
+                "System",
+                "System.Core",
+                "System.Windows.Forms",
+                "System.Drawing",
+            )
+        ]
+        run(
+            mono / "usr/bin/mono",
+            runtime / "mcs.exe",
+            "-noconfig",
+            "-nostdlib",
+            "-target:winexe",
+            "-platform:x64",
+            "-optimize+",
+            "-win32icon:.build/hub.ico",
+            "-out:" + str(out),
+            *["-r:" + str(r) for r in references + libraries],
+            *extra,
+            source,
+            env=env,
+        )
+
+    compile_cs("windows/Media.cs", stage / "Media.exe", [stage / x for x in webrefs])
+    archive(stage, BUILD / "payload.zip")
+    compile_cs(
+        "windows/Launcher.cs",
+        OUT / (NAME + ".exe"),
+        [
+            refs / "System.IO.Compression.dll",
+            refs / "System.IO.Compression.FileSystem.dll",
+        ],
+        "-resource:.build/payload.zip,media.zip",
+    )
+
+
+if __name__ == "__main__":
+    args = argparse.ArgumentParser()
+    args.add_argument(
+        "target",
+        choices=["all", "web", "android", "windows", "hub"],
+        default="all",
+        nargs="?",
+    )
+    target = args.parse_args().target
+    OUT.mkdir(parents=True, exist_ok=True)
+    web()
+    if target in ("all", "hub"):
+        hub()
+    if target in ("all", "windows"):
+        windows()
+    if target in ("all", "android"):
+        android()

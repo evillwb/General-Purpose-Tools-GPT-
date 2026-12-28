@@ -22,7 +22,7 @@ with zipfile.ZipFile(output/'app.zip','w',zipfile.ZIP_DEFLATED,compresslevel=3) 
  tree(base/'Lib',Path('Lib'),('site-packages','test','idlelib','ensurepip'))
  tree(src/'.venv/Lib/site-packages',Path('Lib/site-packages'),('ruff','imageio_ffmpeg','_pytest','pytest','onnxruntime','httpx2','httpcore2'))
  for b in ['ffmpeg.exe','ffprobe.exe','deno.exe']:z.write(src/'.venv/Scripts'/b,b)
- for name in ['app.py','direct_media.py','desktop.py','ml_task.py','music_tasks.py','README.md','VERIFICATION.md']:
+ for name in ['app.py','direct_media.py','desktop.py','ml_task.py','music_tasks.py','README.md','RECOVERY.md','VERIFICATION.md']:
   z.write(src/name,name)
  for name in ['static','routers','core']:tree(src/name,Path(name))
  for name in ['bridge.py','phone.py','start.py']:

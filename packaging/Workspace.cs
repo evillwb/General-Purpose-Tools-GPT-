@@ -38,7 +38,7 @@ class Workspace : Form {
     }
     Workspace(bool testing) {
         check=testing;
-        Text="GPT  //  General Purpose Tools    4.9.0";
+        Text="GPT  //  General Purpose Tools    5.1.5";
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         BackColor=Color.FromArgb(14,16,22);
         StartPosition=FormStartPosition.CenterScreen;
@@ -179,9 +179,10 @@ class Workspace : Form {
 
             if(!req.Uri.StartsWith(Origin+"/api/")){
                 var name=new Uri(req.Uri).AbsolutePath.Substring(1);
-                if(!Regex.IsMatch(name,@"^[a-z0-9-]+\.(js|html|png|json)$"))throw new InvalidOperationException();
-                var mime=name.EndsWith(".html")?"text/html; charset=utf-8":name.EndsWith(".png")?"image/png":name.EndsWith(".js")?"text/javascript; charset=utf-8":"application/json";
+                if(!Regex.IsMatch(name,@"^[a-z0-9-]+\.(js|html|png|json|css)$"))throw new InvalidOperationException();
+                var mime=name.EndsWith(".css")?"text/css":name.EndsWith(".html")?"text/html; charset=utf-8":name.EndsWith(".png")?"image/png":name.EndsWith(".js")?"text/javascript; charset=utf-8":"application/json";
                 string assetHeaders="Content-Type: "+mime+"\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+                if(name=="media.html")assetHeaders=assetHeaders.Replace("frame-ancestors 'none'","frame-ancestors 'self'");
                 var bytes=File.ReadAllBytes(Path.Combine(root,"workspace",name));
                 e.Response=view.CoreWebView2.Environment.CreateWebResourceResponse(new MemoryStream(bytes),200,"OK",assetHeaders);
                 return;
@@ -215,7 +216,17 @@ class Workspace : Form {
             var msg=new JavaScriptSerializer().Deserialize<Dictionary<string,string>>(e.WebMessageAsJson);
             // Leave the WebView callback before showing any native modal UI.
             await Task.Yield();
-            if(msg["action"]=="save"){
+            if(msg["action"]=="media"){
+                string message=msg["message"];
+                if(message.Length>60)return;
+                Text="GPT Hub 5.1.5  ·  "+message;
+                if(!message.StartsWith("Progress ") && WindowState==FormWindowState.Minimized){
+                    var tray=new NotifyIcon{Icon=Icon,Text="GPT Hub",Visible=true};
+                    tray.ShowBalloonTip(4000,"Media transfers",message,ToolTipIcon.Info);
+                    await Task.Delay(6000);
+                    tray.Dispose();
+                }
+            }else if(msg["action"]=="save"){
                 string path=msg["path"];
                 if(!Regex.IsMatch(path,@"^/api/(jobs/[a-f0-9]+/(files/\d+|zip)|shuttle/files/[\w-]+|download-history/\d+/file)$"))return;
                 using(var dialog=new SaveFileDialog{Title="Save a copy",FileName=Path.GetFileName(msg["name"]),OverwritePrompt=true}){
