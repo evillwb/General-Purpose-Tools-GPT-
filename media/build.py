@@ -62,7 +62,10 @@ def hub():
     for name in ("media.js", "media.css"):
         shutil.copy(ASSETS / name, target / name)
     (target / "MEDIA-LICENSE.txt").write_text(
-        (ASSETS / "NOTICE.txt").read_text().rstrip() + "\n"
+        "\n".join(
+            line.rstrip() for line in (ASSETS / "NOTICE.txt").read_text().splitlines()
+        ).rstrip()
+        + "\n"
     )
     page = (ASSETS / "index.html").read_text().replace("icon.png", "/icon-192.png")
     (target / "media.html").write_text(page)
@@ -120,6 +123,7 @@ def android():
     )
     libraries.extend(editor_jars())
     shutil.copy("android/editor-NOTICE.txt", ASSETS)
+    shutil.copy("android/engine-NOTICE.txt", ASSETS)
     legacy = ROOT / "android/legacy"
     dex = legacy / "classes.dex"
     if (
@@ -137,7 +141,9 @@ def android():
     engine = Path("node_modules/tesseract.js-core/tesseract-core-lstm.js")
     shutil.copy(engine, ASSETS / "ocr-core.js")
     shutil.copy(engine.with_suffix(".wasm"), ASSETS / "ocr-core.wasm")
-    model = Path("node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz")
+    model = Path(
+        "node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz"
+    )
     (ASSETS / "eng.traineddata").write_bytes(gzip.decompress(model.read_bytes()))
     shutil.copy("android/ocr-NOTICE.txt", ASSETS)
     for module in ("office-worker", "text-reader", "scan-worker", "creative-worker"):
@@ -227,6 +233,9 @@ def android():
     with ZipFile(base, "a", ZIP_DEFLATED) as z:
         z.write(stage / "classes.dex", "classes.dex")
         z.write(dex, "classes2.dex")
+        from bundle_engine import bundle
+
+        bundle(z, BUILD / "engine")
     aligned = stage / "aligned.apk"
     run(t / "zipalign", "-P", "16", "4", base, aligned)
     key = BUILD / "personal.p12"
@@ -258,7 +267,7 @@ def android():
             env=env,
         )
         key.chmod(0o600)
-    apk = OUT / "GPT-Hub-5.2.6.apk"
+    apk = OUT / "GPT-Hub-5.2.7.apk"
     run(
         t / "apksigner",
         "sign",

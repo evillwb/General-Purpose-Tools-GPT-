@@ -808,7 +808,7 @@ function makeFields(tool, saved = {}, live = true) {
 /* Tools */
 function jsonPart(value) { return new Blob([JSON.stringify(value)], {type: 'application/json'}); }
 
-async function start(path, key, value, files, button, result) {
+async function start(path, key, value, files, button, result, complete) {
   button.disabled = true;
   result.replaceChildren(h('p', {class: 'muted'}, files.length ? 'Uploading' : 'Submitting job'));
   try {
@@ -826,7 +826,10 @@ async function start(path, key, value, files, button, result) {
         result.append(episodeChoices(latest));
         result.scrollIntoView({block:'nearest'});
       }
-      if (!active(latest)) button.disabled = false; });
+      if (!active(latest)) {
+        button.disabled = false;
+        if(latest.status==='done') complete?.(latest);
+      } });
     track(job);
   } catch (error) {
     result.replaceChildren(h('p', {class: 'bad'}, error.message));
@@ -889,8 +892,77 @@ function episodeChoices(job) {
   return panel;
 }
 
+function openDownloader(tool) {
+  const path='/api/tools/download', result=h('div',{role:'status'}), review=h('div');
+  const fields=makeFields(tool,{preset:localStorage.getItem('download-format')||'full'});
+  const input=fields.el.querySelector('textarea'), link=input.parentElement;
+  const format=fields.el.querySelector('select'), description=h('p',{class:'muted'});
+  const options=h('details',{},h('summary',{},'Options'),fields.el);
+  const describe=()=>description.textContent=format.selectedOptions[0].textContent+' · Download history';
+  format.onchange=describe;
+  describe();
+  let items=[], offset=0, source='';
+  input.oninput=()=>{items=[];review.replaceChildren();run.textContent='Download';};
+  function page(n) {
+    offset=n;
+    const rows=items.slice(n,n+10);
+    const mark=checked=>{for(const row of rows)row.checked=checked;page(n)};
+    review.replaceChildren(
+      h('p',{},(n+1)+'–'+(n+rows.length)+' of '+items.length+source),
+      ...rows.map(row=>h('label',{class:'check',style:'overflow-wrap:anywhere'},
+        h('input',{type:'checkbox',checked:row.checked,onchange:e=>row.checked=e.target.checked}),row.title)),
+      h('div',{class:'row'},
+        h('button',{disabled:n===0,onclick:()=>page(n-10)},'Previous'),
+        h('button',{onclick:()=>mark(true)},'Select page'),
+        h('button',{onclick:()=>mark(false)},'Clear page'),
+        h('button',{disabled:n+10>=items.length,onclick:()=>page(n+10)},'Next 10')));
+    run.textContent='Download selected';
+  }
+  function present(data){
+    if(!data?.items?.length)return;
+    items=data.items.map(item=>({...item,checked:true}));
+    source=(data.capped?' · First 200 only':'')+(data.skipped?' · '+data.skipped+' skipped':'');
+    page(0);
+  }
+  function load(){
+    if(run.disabled)return;
+    const raw=input.value.trim(), links=[...new Set(raw.split(/\r?\n/).map(x=>x.trim()).filter(Boolean))];
+    if(!links.length || links.length>200){result.textContent='Enter one to 200 links.';return}
+    result.replaceChildren();
+    if(links.length>1)return present({items:links.map(link=>({link,title:link}))});
+    start(path,'params',{url:raw,playlist_preview:true},[],run,result,job=>{
+      if(input.value.trim()===raw)present(job.data.playlist);
+    });
+  }
+  const run=h('button',{class:'main',onclick:()=>{
+    const params=fields.get();
+    if(!items.length && (/\n/.test(params.url.trim()) || /^https:\/\/(?:[\w-]+\.)*youtube\.com\/playlist\?/i.test(params.url.trim())))return load();
+    const chosen=items.slice(offset,offset+10).filter(x=>x.checked);
+    if(items.length)params.url=chosen.map(x=>x.link).join('\n');
+    if(!params.url.trim()){result.textContent='Enter a link or select items.';return}
+    localStorage.setItem('download-format',params.preset);
+    start(path,'params',params,[],run,result,job=>{
+      if(chosen.length && items.includes(chosen[0])){
+        chosen.forEach((row,i)=>row.checked=!!job.data?.failed_links?.includes(i));
+        page(offset);
+      }
+    });
+  }},'Download');
+  openDialog(tool.name,link,description,options,review,h('div',{class:'row'},run,
+    h('button',{onclick:load},'Load playlist')),result);
+}
+
+function batchActions(job){
+  if(job.tool!=='download'||!job.files.length)return null;
+  const ids=job.files.filter(f=>f.history_id && /\.(mp3|mp4|m4a|wav|ogg|opus|webm|flac|mkv|mov|aac|m4v)$/i.test(f.name)).map(f=>f.history_id);
+  return h('div',{class:'row'},
+    isDesktop?h('button',{onclick:()=>window.chrome.webview.postMessage({action:'folder',names:job.files.map(f=>f.name).join('\n'),paths:job.files.map(f=>f.url).join('\n')})},'Save to folder'):null,
+    ids.length&&!window.androidTools?h('button',{onclick:()=>showMedia(ids)},'Save to playlist'):null);
+}
+
 function openTool(tool) {
   if(tool.id==='anime') return openAnime(tool);
+  if(tool.id==='download')return openDownloader(tool);
   const fields = makeFields(tool), result = h('div', {role: 'status'}), status = h('p', {class: 'muted', role: 'status'});
   let previewed = null;
   const picker = filePicker({accept: tool.accept, multiple: tool.multiple, onchange: async files => {
@@ -1005,6 +1077,7 @@ function jobView(job) {
     job.status === 'done' && data.anime ? h('button',{class:'main',onclick:()=>openDialog('Choose an episode',episodeChoices(job))},'View matches ('+data.anime.choices.length+')') : null,
     job.status === 'done' && data.text ? h('pre', {}, data.text) : null,
     job.status === 'done' ? h('div', {class: 'row'},
+      batchActions(job),
       data.studio ? h('button',{class:'main',onclick:()=>practice(job)},'Open practice studio') : null,
       job.files.slice(0, 12).map(file => h('span',{class:'file-actions'},h('a', {href: file.url, download: file.name}, `${file.name} (${bytes(file.size)})`),mediaAction(file.name,file.history_id),file.history_id?removeButton(file.history_id):null)),
       job.files.length > 12 ? h('span', {class: 'muted'}, `and ${job.files.length - 12} more in the ZIP`) : null,

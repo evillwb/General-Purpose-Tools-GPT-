@@ -6,7 +6,15 @@ from pathlib import Path
 
 from core.queue import JobContext, ToolError
 
-LIMITS = {"best": None, "full": 1080, "hd": 720, "uhd": 2160}
+LIMITS = {
+    "best": None,
+    "full": 1080,
+    "hd": 720,
+    "low": 360,
+    "sd": 480,
+    "qhd": 1440,
+    "uhd": 2160,
+}
 LOCAL = ["-protocol_whitelist", "file,pipe"]
 
 

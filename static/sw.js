@@ -1,4 +1,4 @@
-const CACHE = 'gpt-shell-v18';
+const CACHE = 'gpt-shell-v19';
 const SHELL = [
   '/',
   '/manifest.json',

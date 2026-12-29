@@ -1,0 +1,17 @@
+Personal ARM64 build, external video runtime components
+
+youtubedl-android 0.18.1 (library and ffmpeg AARs), GPL-3.0
+https://github.com/JunkFood02/youtubedl-android
+Includes CPython 3.12, QuickJS, FFmpeg and FFprobe with shared libraries.
+https://github.com/termux/termux-packages
+https://docs.python.org/3/license.html
+https://bellard.org/quickjs/
+https://ffmpeg.org/legal.html
+https://www.gnu.org/licenses/gpl-3.0.txt
+
+yt-dlp 2026.12.12 and yt-dlp-ejs 0.9.0
+https://github.com/yt-dlp/yt-dlp
+https://github.com/yt-dlp/ejs
+The original wheels, including distribution metadata and license files,
+are included as assets/engine/yt-dlp.zip and assets/engine/yt-dlp-ejs.zip.
+Review all corresponding source and redistribution obligations before publishing binaries.

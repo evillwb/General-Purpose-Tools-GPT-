@@ -1176,6 +1176,43 @@ async function start() {
     if (ready.length) await runQueue(ready, true);
   }
   async function fromHistory(id) {
+    if (Array.isArray(id)) {
+      if (busy || !id.length || id.length > 200 || !id.every(Number.isSafeInteger))
+        return note('Check the batch or wait for current transfers.');
+      go('transfers');
+      await connect();
+      if (!connected) return;
+      const rows = id.map((key) => history.find((r) => r.id === key)).filter(Boolean);
+      const songFor = (row) => songs.find((s) => s.origins.includes(keyOf(row)));
+      const missing = rows
+        .filter((row) => !songFor(row))
+        .map((row) => pending.find((q) => same(q, row)) || { ...row, offset: 0 });
+      if (missing.length) await runQueue(missing);
+      const saved = rows
+        .map(songFor)
+        .filter(Boolean)
+        .map((song) => song.id);
+      if (!saved.length) return note('No files available. Check Transfers.');
+      const append = async (key) => {
+        const list = await read('lists', key);
+        if (!list) throw Error('Playlist unavailable.');
+        await write(['lists', key, { ...list, ids: [...new Set([...list.ids, ...saved])] }]);
+        dialog.close();
+        await refresh();
+        go('lists', key);
+      };
+      modal(
+        text('h2', 'Add to playlist'),
+        text('small', saved.length + ' of ' + id.length + ' available offline'),
+        btn(
+          'New playlist',
+          () => newList(null, { created: (key) => append(key).catch(fail) }),
+          'primary',
+        ),
+        ...lists.map((list) => btn(list.name, () => append(list.id))),
+      );
+      return;
+    }
     if (!Number.isSafeInteger(id)) return;
     go('transfers');
     if (busy) return note('Wait for the current transfer to finish.');

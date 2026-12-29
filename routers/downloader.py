@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request, UploadFile
@@ -163,6 +163,10 @@ async def proxy(client, out):
 presets = {
     "best": "Best MP4 · H.264 + AAC",
     "full": "1080p MP4 · H.264 + AAC",
+    "low": "360p MP4",
+    "sd": "480p MP4",
+    "qhd": "1440p MP4",
+    "m4a": "M4A audio",
     "hd": "720p MP4 · H.264 + AAC",
     "uhd": "4K MP4 · H.264 + AAC",
     "original": "Original quality · source codecs",
@@ -502,7 +506,7 @@ async def retrieve(
             cmd += ["--js-runtimes", "deno:" + ctx.tools["deno"]]
         if audio_retry:
             cmd += ["-f", "ba/b"]
-        elif mode in ("mp3", "opus", "wav"):
+        elif mode in ("mp3", "m4a", "opus", "wav"):
             cmd += ["-f", "ba/b", "-x", "--audio-format", mode]
             if mode == "mp3":
                 cmd += ["--audio-quality", "320K"]
@@ -662,7 +666,7 @@ async def retrieve(
 async def fetch(ctx, p, *, budget=Budget(), scratch=None, publisher=None):
     url = normalize_link(p.get("url"))
     await public(url)
-    mode = choice(p, "preset", "best", tuple(presets))
+    mode = choice(p, "preset", "full", tuple(presets))
     if mode in LIMITS:
         ctx.require("ffprobe")
     ctx.progress(5, "Finding formats")
@@ -702,6 +706,87 @@ async def fetch(ctx, p, *, budget=Budget(), scratch=None, publisher=None):
     return check_results([result], budget)
 
 
+async def review_playlist(ctx, raw):
+    try:
+        page = urlsplit(raw)
+        key = parse_qs(page.query).get("list", [""])[0]
+        valid = (
+            page.scheme == "https"
+            and page.port in (None, 443)
+            and page.username is None
+            and re.fullmatch(
+                r"(?:[a-z0-9-]+\.)*(?:youtube\.com|youtu\.be)", page.hostname or ""
+            )
+            and re.fullmatch(r"[a-zA-Z0-9_-]{2,100}", key)
+        )
+    except ValueError:
+        valid = False
+    if not valid:
+        raise ToolError("Paste a public YouTube playlist URL.")
+    rows = {}
+    count = 0
+
+    def line(value):
+        nonlocal count
+        if not value.startswith("HUB_ITEM "):
+            return
+        count += 1
+        if count > 200:
+            return
+        try:
+            entry = json.loads(value[9:])
+        except ValueError:
+            return
+        video = entry.get("id", "")
+        title = entry.get("title") or video
+        if (
+            re.fullmatch(r"[A-Za-z0-9_-]{11}", video)
+            and entry.get("availability") in (None, "public", "unlisted")
+            and title not in ("[Private video]", "[Deleted video]")
+        ):
+            rows[video] = {
+                "title": title[:140],
+                "link": "https://www.youtube.com/watch?v=" + video,
+            }
+
+    desktop = os.getenv("GPT_HUB_DESKTOP") == "1"
+    async with nullcontext() if desktop else job_proxy() as srv:
+        cmd = (
+            [
+                sys.executable,
+                "-B",
+                Path(__file__).resolve().parents[1] / "direct_media.py",
+                "yt_dlp",
+            ]
+            if desktop
+            else [ctx.require("yt-dlp")]
+        )
+        cmd += [
+            "--ignore-config",
+            "--no-remote-components",
+            "--proxy",
+            "" if desktop else f"http://127.0.0.1:{srv.sockets[0].getsockname()[1]}",
+            "--encoding",
+            "utf-8",
+            "--flat-playlist",
+            "--playlist-end",
+            "201",
+            "--skip-download",
+            "--print",
+            "HUB_ITEM %(.{id,title,availability})j",
+            "--",
+            "https://www.youtube.com/playlist?list=" + key,
+        ]
+        await ctx.run(cmd, timeout=120, on_line=line)
+    if not rows:
+        raise ToolError("No accessible videos found in that playlist.")
+    ctx.data["playlist"] = {
+        "items": list(rows.values()),
+        "capped": count > 200,
+        "skipped": min(count, 200) - len(rows),
+    }
+
+
 async def download(ctx, files, p, *, publisher=None):
     if files:
         raise ToolError("Enter a URL only.")
@@ -710,6 +795,10 @@ async def download(ctx, files, p, *, publisher=None):
             line.strip() for line in str(p.get("url", "")).splitlines() if line.strip()
         )
     )
+    if publisher is None and flag(p, "playlist_preview"):
+        if len(urls) != 1:
+            raise ToolError("Paste one playlist URL.")
+        return await review_playlist(ctx, urls[0])
     if not 1 <= len(urls) <= 10:
         raise ToolError("Enter one to ten media URLs, one per line.")
     results = []
@@ -765,8 +854,10 @@ TOOLS = [
         accept=(),
         min_files=0,
         fields=[
-            field("url", "Public media links (one per line, up to 10)", "textarea"),
-            select("preset", "Format", "best", **presets),
+            field(
+                "url", "Public link, YouTube playlist or up to 200 links", "textarea"
+            ),
+            select("preset", "Format", "full", **presets),
             field(
                 "max_mb",
                 f"Download limit per batch (MB, up to {MAX_MB})",

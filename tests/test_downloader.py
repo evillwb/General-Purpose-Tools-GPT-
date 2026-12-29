@@ -425,3 +425,36 @@ def test_pornhub_public_format_extraction(monkeypatch):
         assert any(
             fmt["url"] == media and fmt["height"] == 720 for fmt in info["formats"]
         )
+
+
+def test_playlist_preview_is_bounded_metadata_only(ctx, monkeypatch):
+    monkeypatch.setenv("GPT_HUB_DESKTOP", "1")
+
+    async def fake(argv, *, timeout, on_line):
+        assert "--flat-playlist" in argv and "--skip-download" in argv
+        assert "--cookies" not in argv
+        assert argv[-1] == "https://www.youtube.com/playlist?list=PLfixture"
+        for i in range(201):
+            on_line('HUB_ITEM {"id":"%011d","title":"Synthetic"}' % i)
+
+    ctx.run = fake
+    asyncio.run(
+        dl.download(
+            ctx,
+            [],
+            dict(
+                url="https://youtube.com/playlist?list=PLfixture&extra=yes",
+                playlist_preview=True,
+            ),
+        )
+    )
+    review = ctx.data["playlist"]
+    assert review["capped"] and len(review["items"]) == 200 and not ctx.outputs
+    assert review["items"][0]["link"] == "https://www.youtube.com/watch?v=00000000000"
+    for url in [
+        "https://youtube.com.invalid/?list=foo",
+        "https://user@youtube.com/?list=test",
+        "https://youtube.com/?list=%2F",
+    ]:
+        with pytest.raises(ToolError):
+            asyncio.run(dl.review_playlist(ctx, url))

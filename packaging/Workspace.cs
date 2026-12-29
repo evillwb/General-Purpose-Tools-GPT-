@@ -38,7 +38,7 @@ class Workspace : Form {
     }
     Workspace(bool testing) {
         check=testing;
-        Text="GPT  //  General Purpose Tools    5.1.5";
+        Text="GPT  //  General Purpose Tools    5.2.7";
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         BackColor=Color.FromArgb(14,16,22);
         StartPosition=FormStartPosition.CenterScreen;
@@ -219,12 +219,38 @@ class Workspace : Form {
             if(msg["action"]=="media"){
                 string message=msg["message"];
                 if(message.Length>60)return;
-                Text="GPT Hub 5.1.5  ·  "+message;
+                Text="GPT Hub 5.2.7  ·  "+message;
                 if(!message.StartsWith("Progress ") && WindowState==FormWindowState.Minimized){
                     var tray=new NotifyIcon{Icon=Icon,Text="GPT Hub",Visible=true};
                     tray.ShowBalloonTip(4000,"Media transfers",message,ToolTipIcon.Info);
                     await Task.Delay(6000);
                     tray.Dispose();
+                }
+            }else if(msg["action"]=="folder"){
+                var paths=msg["paths"].Split('\n');
+                var names=msg["names"].Split('\n');
+                if(paths.Length!=names.Length || paths.Length>200 || paths.Any(x=>!Regex.IsMatch(x,@"^/api/jobs/[a-f0-9]+/files/\d+$")))return;
+                var last=Path.Combine(home,"last-folder.txt");
+                using(var pick=new FolderBrowserDialog{Description="Save downloaded files",SelectedPath=File.Exists(last)?File.ReadAllText(last):""}){
+                    if(pick.ShowDialog(this)!=DialogResult.OK)return;
+                    File.WriteAllText(last,pick.SelectedPath);
+                    for(int i=0;i<paths.Length;i++){
+                        var name=Path.GetFileName(names[i]);
+                        if(String.IsNullOrWhiteSpace(name)||name.IndexOfAny(Path.GetInvalidFileNameChars())>=0)throw new IOException("Invalid file name.");
+                        var target=Path.Combine(pick.SelectedPath,name);
+                        for(int n=2;File.Exists(target);n++)
+                            target=Path.Combine(pick.SelectedPath,Path.GetFileNameWithoutExtension(name)+" ("+n+")"+Path.GetExtension(name));
+                        var response=await Call(paths[i],"GET","","",null);
+                        using(var data=response.data){
+                            if(response.status!=200)throw new IOException("File unavailable. Check download history.");
+                            var temp=target+"."+Guid.NewGuid().ToString("N")+".part";
+                            try{
+                                using(var output=new FileStream(temp,FileMode.CreateNew,FileAccess.Write))await data.CopyToAsync(output);
+                                File.Move(temp,target);
+                            }finally{File.Delete(temp);}
+                        }
+                    }
+                    MessageBox.Show(this,"Saved "+paths.Length+" file(s).");
                 }
             }else if(msg["action"]=="save"){
                 string path=msg["path"];

@@ -61,6 +61,24 @@ with TemporaryDirectory() as directory:
                 expect(page.locator(".tile")).to_have_count(56)
                 page.evaluate("navigator.serviceWorker.ready.then(()=>true)")
                 assert page.evaluate("document.body.scrollWidth<=innerWidth")
+                page.locator(".tile").filter(
+                    has_text="Universal Downloader"
+                ).first.click()
+                pane = page.locator("#dialog")
+                expect(pane.get_by_text("1080p MP4", exact=False).first).to_be_visible()
+                pane.locator("textarea").fill(
+                    "\n".join(f"https://example.invalid/{n}" for n in range(12))
+                )
+                pane.get_by_role("button", name="Download", exact=True).click()
+                expect(pane.locator(".check:visible")).to_have_count(10)
+                pane.get_by_role("button", name="Next 10").click()
+                expect(pane.locator(".check:visible")).to_have_count(2)
+                pane.get_by_role("button", name="Clear page").click()
+                pane.get_by_role("button", name="Download selected").click()
+                expect(
+                    pane.get_by_text("Enter a link or select items.")
+                ).to_be_visible()
+                page.keyboard.press("Escape")
                 page.get_by_role("button", name="History", exact=True).click()
                 page.get_by_role("button", name="Save offline").click()
                 frame = page.frame_locator("#media-frame")
@@ -69,6 +87,15 @@ with TemporaryDirectory() as directory:
                 page.locator("#media-back").click()
                 page.get_by_role("button", name="Save offline").click()
                 expect(frame.locator("#notice")).to_contain_text("Already saved")
+                page.locator("#media-back").click()
+                page.evaluate(
+                    "async () => showMedia([(await (await fetch('/api/download-history')).json())[0].id])"
+                )
+                frame.get_by_role("button", name="New playlist", exact=True).click()
+                frame.get_by_placeholder("Playlist name").fill("Saved downloads")
+                frame.get_by_role("button", name="Create", exact=True).click()
+                expect(frame.locator("#title")).to_have_text("Saved downloads")
+                expect(frame.locator(".track")).to_have_count(1)
                 page.locator("#media-back").click()
                 page.context.set_offline(True)
                 page.reload()
@@ -91,7 +118,7 @@ with TemporaryDirectory() as directory:
             # Exercise the exact paired dashboard HTML shipped inside the signed APK.
             from zipfile import ZipFile
 
-            apk = ROOT / "media/.build/release/GPT-Hub-5.2.6.apk"
+            apk = ROOT / "media/.build/release/GPT-Hub-5.2.7.apk"
             with ZipFile(apk) as package:
                 dashboard = package.read("assets/tools/index.html")
             phone = browser.new_page(viewport=dict(width=360, height=780))

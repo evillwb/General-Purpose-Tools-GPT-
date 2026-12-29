@@ -131,7 +131,10 @@ public class DownloadBridge {
         () -> {
           if (token != revision) return;
           try {
-            JSONObject result = new CollectionSource(inspectorSource(token)).load(input);
+            JSONObject result =
+                Engine.isPlaylist(input.trim())
+                    ? Engine.playlist(host, input.trim(), inspectorSource(token).monitor)
+                    : new CollectionSource(inspectorSource(token)).load(input);
             publish(token, result.toString());
           } catch (Exception e) {
             try {
@@ -174,7 +177,8 @@ public class DownloadBridge {
             try {
               row.put("host", WebSource.checked(url).host());
               WebSource source = inspectorSource(token);
-              JSONArray found = source.inspect(url), safe = new JSONArray();
+              JSONArray found = Engine.supports(url) ? Engine.options(url) : source.inspect(url),
+                  safe = new JSONArray();
               for (int i = 0; i < found.length(); i++) {
                 JSONObject opt = found.getJSONObject(i).put("source", url);
                 String id = UUID.randomUUID().toString();

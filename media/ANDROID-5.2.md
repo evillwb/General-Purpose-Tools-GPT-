@@ -1,10 +1,10 @@
-# GPT Hub for Android 5.2.6
+# GPT Hub 5.2.7 preview for Android and Windows
 
 ## Update
 
-Install **GPT-Hub-5.2.6.apk** over GPT Hub 5.2.5, GPT Hub 5.2.4, GPT Hub 5.2.3, GPT Hub 5.2.2, GPT Hub 5.2.1, GPT Hub 5.2.0, GPT Hub 5.1.5 or GPT Hub Media 5.1.4. Keep the existing app installed so Android can preserve its private storage. If Android reports a signing conflict, cancel installation and check which package is installed before clearing anything. The original 5.1.1 phone app has its own identity and can remain installed.
+Install **GPT-Hub-5.2.7.apk** on an ARM64 phone over GPT Hub 5.2.6, GPT Hub 5.2.5, GPT Hub 5.2.4, GPT Hub 5.2.3, GPT Hub 5.2.2, GPT Hub 5.2.1, GPT Hub 5.2.0, GPT Hub 5.1.5 or GPT Hub Media 5.1.4. Keep the existing app installed so Android can preserve its private storage. If Android reports a signing conflict, cancel installation and check which package is installed before clearing anything. The original 5.1.1 phone app has its own identity and can remain installed.
 
-This release updates Android only. Windows 5.1.5 still works with **Transfers** and **Laptop tools**. The **Downloads** tool works with the laptop switched off. Internet is required for checking links and downloading.
+Close the previous Windows app before launching **GPT-Hub-5.2.7.exe** on Windows x64. Both apps keep separate libraries. Existing Windows 5.1.5 installations still work with **Transfers** and **Laptop tools**. The **Downloads** tool works with the laptop switched off. Internet is required for checking links and downloading.
 
 ## Toolbox
 
@@ -107,7 +107,11 @@ The editor works on the phone without a network connection. Choose files stored 
 
 ## Download a file
 
-1. Open **Downloads** and paste up to ten public HTTPS links, one per line. Alternatively, use a browser's **Share** command and choose **GPT Hub 5.2.6**. Shared links wait for your review.
+On **Windows**, paste one link in Universal Downloader and click **Download** to save to Download history. **Options** changes the remembered format, clip settings, size limit and optional saved cookies. Use **Load playlist** for a public YouTube playlist or a pasted list. Review each page and click **Download selected**. After completion, **Save to folder** opens the Windows folder chooser at your last selection. **Save to playlist** copies available media into your offline library and lets you choose or create a playlist.
+
+On **Android**, the first video page job unpacks tools to private storage. Allow extra free space for the engine, separate streams and the finished file. Internet is required. Public video pages use MP4 up to 1080p by default. Choose a lower resolution, 1440p, 2160p, original quality, MP3 or M4A under **Options**. These are requests. The site determines availability when the job runs. Original quality can merge separate tracks into MKV. Playback depends on the phone's codecs.
+
+1. In **Downloads**, paste a public HTTPS link or share it to **GPT Hub 5.2.7**. Tap **Download** for the displayed video preset and destination, or **Options** to review them. Direct files retain their original format by default. Shared links never start automatically.
 2. Enable **Wi-Fi only** if you want to avoid mobile downloads. Choose **Check links**. Hub contacts the source and may check multiple media variants to identify file types and sizes. This uses some data even before saving.
 3. Review the available choices and select one per link. Uncheck any you want to skip. Original preserves the source. On compatible files you can extract an AAC track into M4A or repackage H.264 and AAC into MP4 without re-encoding. These options depend on the codecs present. Try Original if conversion fails.
 4. Choose **Offline library** for supported audio or video, or **Selected folder** for files such as PDFs and ZIPs. Use Android's folder picker to grant access to a folder you control. The folder is remembered for later jobs.
@@ -115,7 +119,7 @@ The editor works on the phone without a network connection. Choose files stored 
 
 ## Download a playlist
 
-1. In **Downloads**, paste one public podcast feed or playlist URL, or paste multiple HTTPS links on separate lines. **Open list file** fills the box from a selected UTF-8 M3U, M3U8, PLS or TXT file. Use absolute HTTPS links in local files. You can edit the text before continuing.
+1. In **Downloads**, paste one public YouTube playlist, podcast feed or playlist URL, or paste multiple HTTPS links on separate lines. **Open list file** fills the box from a selected UTF-8 M3U, M3U8, PLS or TXT file. Use absolute HTTPS links in local files. You can edit the text before continuing.
 2. Choose **Load playlist**. Hub reads the index and shows up to 200 unique entries, ten at a time. Invalid links, duplicates and unsupported entries may be skipped. Pasted or local text is limited to 83,000 characters. Remote indexes are limited to 2 MiB per response.
 3. Use **Clear page** or uncheck individual items, then tap **Check selected**. The app checks only those links. Review formats and file sizes before choosing **Download selected**. Use **Check links** for a single direct file.
 4. To build a playlist as you download, choose **Offline library** and select a playlist, or tap **+ New playlist**. You can also leave **Library only** selected. A folder destination saves separate files outside the library.
@@ -126,7 +130,9 @@ The editor works on the phone without a network connection. Choose files stored 
 
 - Direct HTTPS files served on port 443 and publicly exposed progressive media, including HTML video and audio sources, Open Graph tags, explicit HTML download links and structured video metadata. Use **Load playlist** for a page with multiple download links.
 - RSS and Atom enclosures, Media RSS entries, non-streaming M3U and PLS file lists, compatible public Mastodon posts, and public PeerTube playlists and videos with downloads enabled and direct files available. Some sites limit or change what they expose.
-- Streaming-only players such as YouTube, HLS and DASH playlists, private hosts, logins, browser cookies and DRM are outside this release. This Android downloader cannot retrieve Spotify tracks or YouTube playlists. Only save material you have permission to download.
+- Experimental public video page handling for YouTube, Shorts, X, Facebook, Instagram, Pornhub, TikTok and Reddit. Site restrictions, region, age checks and changing formats may prevent downloads. No site is certified on native devices yet.
+- Android excludes private hosts, sign-ins, saved browser cookies, DRM and Spotify audio retrieval. Only download media you have permission to save. Direct HLS and DASH playlist imports are unsupported.
+- Pausing an extracted video stops processing. Resume starts that video over. Direct file range resume works as described below.
 
 ## Recovery and privacy
 
@@ -141,3 +147,8 @@ The editor works on the phone without a network connection. Choose files stored 
 See the media README for the build toolchain. Run `python3 build.py android` in the media directory after installing npm dependencies. The build fetches checksum-pinned networking and editing libraries from Maven Central and Google Maven. Release signing keys are excluded from the source archive. A rebuild with another signing certificate cannot update this installation in place.
 
 Run `python3 tests/dashboard.py` for catalog coverage, all eight document conversions and offline photo, QR and PDF checks. Run `python3 tests/documents.py` for offline PDF and file checks. Run `python3 tests/editor.py` for the Java export settings and the packaged editor UI with a simulated Android bridge. Run `python3 tests/network.py` for synthetic HTTP tests of the Java resolver, playlist parsing and byte-range logic. Run `python3 tests/downloader.py` for the packaged UI, playlist paging and offline library persistence using Chromium and a simulated Android bridge. The existing browser, host and integrated tests cover offline playback, pairing and transfers. No live media service or physical Android phone was used in these checks. Verify notification behavior, native codecs, folder access, network switching and update retention on a device.
+
+
+## Native verification still required
+
+Test on ARM64 Android with the laptop off and separately on Windows x64. Use your own authorized public video, Short and 12-item YouTube playlist. Verify picture and sound, a smaller preset, pause and restart, Wi-Fi interruption, skipped entries, two review pages, a custom folder and offline playlist playback. Repeat with one permitted link per secondary website. Record failures separately for each site and device. The automated tests simulate the bridge and use local synthetic media only.

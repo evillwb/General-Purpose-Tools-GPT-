@@ -12,7 +12,7 @@ with wave.open(buf, "wb") as sample:
     sample.setparams((1, 2, 8000, 0, "NONE", "NONE"))
     sample.writeframes(bytes(32000))
 data = buf.getvalue()
-with ZipFile(root / ".build/release/GPT-Hub-5.2.6.apk") as apk, sync_playwright() as p:
+with ZipFile(root / ".build/release/GPT-Hub-5.2.7.apk") as apk, sync_playwright() as p:
 
     def serve(route):
         path = route.request.url[len(base) :]
@@ -149,6 +149,22 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.6.apk") as apk, sync_playwright(
     )
     page.locator(".track .name").click()
     expect(page.locator("#player")).to_be_visible()
+    click("Downloads")
+    page.evaluate("""() => {
+      window.chosen=null;
+      let response; HubDownloads.reviewed=()=>response; HubDownloads.preview=()=>{response=JSON.stringify([{host:"youtube.com",choices:["1080","mp3"].map(engine=>({engine,quality:engine,type:"Experimental",size:-1,name:"file.mp4",token:engine}))}]);return ""};
+    }""")
+    page.locator("textarea").fill("https://youtube.com/shorts/abcdefghijk")
+    click("Options")
+    expect(page.locator("select").first).to_have_value("0")
+    page.locator("select").first.select_option("1")
+    click("Download selected")
+    assert page.evaluate("chosen[0].token") == "mp3"
+    page.evaluate("window.chosen=null")
+    page.locator("textarea").fill("https://youtube.com/watch?v=abcdefghijk")
+    click("Download")
+    expect(page.locator("textarea")).to_have_value("")
+    assert page.evaluate("chosen[0].token") == "mp3"
     assert not errors, errors
     browser.close()
     print(

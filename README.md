@@ -2,7 +2,11 @@
 
 One private toolbox for a Windows laptop and Android Chrome. The Pi is an independent installation. The Windows setup has 48 registered server tools, a workflow builder, a shared shelf, five offline phone tools and local screen recording on supported desktops. The interface uses only local assets.
 
-## Android 5.2.6
+## Android and Windows 5.2.7 preview
+
+Universal Downloader adds **Download** and **Options**, a 1080p MP4 default for video pages, playlist review in groups of ten and local playlist or folder export. The ARM64 APK bundles its own extractor and media runtime. Public video page support is experimental pending native device tests. See the [download guide](media/ANDROID-5.2.md#download-a-file).
+
+## Android tools
 
 [Scan & read](media/ANDROID-5.2.md#scan-and-read) turns printed English in photos and scanned PDFs into searchable PDF copies or editable text. [Receipts](media/ANDROID-5.2.md#receipts) lets you check suggested values before saving CSV. The photo editor adds drag-to-crop, mirroring, color adjustments and transparent PNG export for plain backgrounds. These features work offline.
 
@@ -16,7 +20,7 @@ The [Android toolbox](media/ANDROID-5.2.md#toolbox) adds search, pinned shortcut
 
 The [offline media editor](media/ANDROID-5.2.md#edit-audio-and-video-offline) trims audio and video, extracts sound to M4A, and compresses or mutes MP4 output. Start with a selected phone file or a track in the offline library. Use Save As to keep a copy and share it from Android.
 
-The [standalone Android downloader](media/ANDROID-5.2.md) checks and saves supported public HTTPS links directly on the phone. Review playlist entries in groups of ten, then save selected media to an offline playlist or chosen folder. The Windows version remains at 5.1.5.
+The [standalone Android downloader](media/ANDROID-5.2.md) checks and saves supported public HTTPS links directly on the phone. Review playlist entries in groups of ten, then save selected media to an offline playlist or chosen folder.
 
 ## 5.1.5 recovery build
 

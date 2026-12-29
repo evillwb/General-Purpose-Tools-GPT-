@@ -1,0 +1,174 @@
+package io.github.evillwb.gpthub.media;
+
+import android.content.Context;
+import android.system.Os;
+import java.io.*;
+import java.nio.file.Files;
+import java.util.concurrent.TimeUnit;
+import java.util.zip.*;
+import okhttp3.HttpUrl;
+import org.json.*;
+
+final class Engine {
+  static boolean supports(String raw) throws IOException {
+    HttpUrl url = WebSource.checked(raw);
+    return url.host()
+            .matches(
+                "(.+\\.)?(youtube\\.com|youtu\\.be|x\\.com|twitter\\.com|facebook\\.com|fb\\.watch|instagram\\.com|pornhub\\.(com|org|net)|tiktok\\.com|reddit\\.com|redd\\.it)")
+        && !url.encodedPath().matches("(?i).*\\.(mp4|mov|webm|mp3|m4a|zip|pdf)$");
+  }
+
+  static boolean isPlaylist(String raw) throws IOException {
+    if (raw.contains("\n") || !raw.startsWith("https://")) return false;
+    HttpUrl url = WebSource.checked(raw);
+    return url.host().matches("(.+\\.)?(youtube\\.com|youtu\\.be)")
+        && url.queryParameter("list") != null;
+  }
+
+  static JSONArray options(String link) throws Exception {
+    JSONArray choices = new JSONArray();
+    for (String preset :
+        new String[] {"1080", "720", "480", "360", "1440", "2160", "original", "mp3", "m4a"}) {
+      String ext = preset.matches("mp3|m4a") ? preset : "mp4";
+      String quality = preset.matches("[0-9]+") ? "MP4 up to " + preset + "p" : preset;
+      choices.put(
+          new JSONObject()
+              .put("engine", preset)
+              .put("link", link)
+              .put("quality", quality)
+              .put(
+                  "name",
+                  WebSource.checked(link).host()
+                      + "-"
+                      + Downloads.duplicateKey(link).replaceAll("[^a-zA-Z0-9]", "").substring(0, 8)
+                      + "."
+                      + ext)
+              .put("type", "Public video · experimental")
+              .put("size", -1));
+    }
+    return choices;
+  }
+
+  private static void remove(File file) {
+    if (!Files.isSymbolicLink(file.toPath()) && file.isDirectory()) {
+      File[] children = file.listFiles();
+      if (children != null) for (File child : children) remove(child);
+    }
+    file.delete();
+  }
+
+  private static synchronized File install(Context c) throws Exception {
+    File root = new File(c.getFilesDir(), "engine-50207");
+    if (root.isDirectory()) return root;
+    File stage = new File(c.getFilesDir(), "engine-install");
+    remove(stage);
+    if (!stage.mkdir()) throw new IOException();
+    for (String name : new String[] {"library", "ffmpeg", "yt-dlp", "yt-dlp-ejs"}) {
+      boolean nativeLib = name.equals("library") || name.equals("ffmpeg");
+      File dir = nativeLib ? new File(stage, name) : stage;
+      try (ZipInputStream in =
+          new ZipInputStream(
+              new BufferedInputStream(c.getAssets().open("engine/" + name + ".zip")))) {
+        ZipEntry e;
+        while ((e = in.getNextEntry()) != null) {
+          File f = new File(dir, e.getName());
+          if (!f.getCanonicalPath().startsWith(stage.getCanonicalPath() + "/"))
+            throw new IOException();
+          if (e.isDirectory()) continue;
+          f.getParentFile().mkdirs();
+          Files.copy(in, f.toPath());
+        }
+      }
+      if (nativeLib)
+        try (BufferedReader in =
+            new BufferedReader(
+                new InputStreamReader(c.getAssets().open("engine/" + name + ".links")))) {
+          String line;
+          while ((line = in.readLine()) != null) {
+            String[] parts = line.split(" ", 2);
+            File f = new File(dir, parts[0]);
+            Files.delete(f.toPath());
+            Os.symlink(parts[1], f.getPath());
+          }
+        }
+    }
+    try (InputStream in = c.getAssets().open("engine/run.py")) {
+      Files.copy(in, new File(stage, "run.py").toPath());
+    }
+    if (!stage.renameTo(root)) throw new IOException();
+    return root;
+  }
+
+  static JSONObject playlist(Context c, String raw, WebSource.Monitor monitor) throws Exception {
+    String id = WebSource.checked(raw).queryParameter("list");
+    if (!id.matches("[a-zA-Z0-9_-]{2,100}")) throw new WebSource.Rejected("Invalid playlist ID.");
+    return run(c, "playlist", "https://www.youtube.com/playlist?list=" + id, null, monitor);
+  }
+
+  static void download(Context c, JSONObject job, File part, WebSource.Monitor monitor)
+      throws Exception {
+    JSONObject result = run(c, job.getString("engine"), job.getString("link"), part, monitor);
+    job.put("name", result.getString("name")).put("type", result.getString("type"));
+  }
+
+  private static JSONObject run(
+      Context c, String preset, String link, File part, WebSource.Monitor monitor)
+      throws Exception {
+    monitor.check();
+    File root;
+    try {
+      root = install(c);
+    } catch (Exception e) {
+      throw new WebSource.Rejected("Cannot prepare video tools. Check free storage and retry.");
+    }
+    String bin = c.getApplicationInfo().nativeLibraryDir;
+    File work = new File(c.getFilesDir(), part == null ? "engine-review" : "engine-download");
+    remove(work);
+    if (!work.mkdir()) throw new IOException();
+    Process child = null;
+    try {
+      monitor.check();
+      ProcessBuilder pb =
+          new ProcessBuilder(bin + "/libpython.so", "-B", root + "/run.py", bin, preset);
+      pb.directory(work);
+      pb.environment()
+          .put("LD_LIBRARY_PATH", root + "/library/usr/lib:" + root + "/ffmpeg/usr/lib");
+      pb.environment().put("PYTHONHOME", root + "/library/usr");
+      pb.environment().put("SSL_CERT_FILE", root + "/library/usr/etc/tls/cert.pem");
+      pb.environment().put("PYTHONUTF8", "1");
+      pb.environment().put("HOME", work.getPath());
+      pb.environment().put("TMPDIR", work.getPath());
+      pb.redirectError(new File("/dev/null")).redirectOutput(new File("/dev/null"));
+      child = pb.start();
+      try (OutputStream in = child.getOutputStream()) {
+        in.write(link.getBytes("UTF-8"));
+      }
+      File progress = new File(work, "progress");
+      long deadline =
+          android.os.SystemClock.elapsedRealtime() + (part == null ? 120000L : 21600000L);
+      while (!child.waitFor(400, TimeUnit.MILLISECONDS)) {
+        if (android.os.SystemClock.elapsedRealtime() > deadline)
+          throw new WebSource.Rejected("Video operation timed out. Retry later.");
+        if (work.getUsableSpace() < 32L * 1024 * 1024)
+          throw new WebSource.Rejected("Free up space before retrying.");
+        monitor.check();
+        if (part != null && progress.exists()) {
+          String[] n = new String(Files.readAllBytes(progress.toPath()), "UTF-8").split(" ");
+          monitor.progress(Long.parseLong(n[0]), Long.parseLong(n[1]));
+        }
+      }
+      monitor.check();
+      File result = new File(work, "result.json");
+      if (!result.exists())
+        throw new WebSource.Rejected(
+            "Video engine stopped. Check free storage and device compatibility.");
+      JSONObject data = new JSONObject(new String(Files.readAllBytes(result.toPath()), "UTF-8"));
+      if (data.has("error")) throw new WebSource.Rejected(data.getString("error"));
+      if (part != null && !new File(work, "finished").renameTo(part)) throw new IOException();
+      return data;
+    } finally {
+      if (child != null && child.isAlive()) child.destroyForcibly();
+      remove(work);
+    }
+  }
+}

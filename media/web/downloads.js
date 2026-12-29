@@ -65,7 +65,20 @@ export function downloader({
     el('label', {}, 'Add to playlist', target),
     btn('+ New playlist', () => createList(index?.title || '', updateLists)),
   );
+  let quick = false;
+  const defaults = text('small', '');
+  let preset = localStorage.getItem('video-format') || '1080';
+  destination.value = localStorage.getItem('download-destination') || 'library';
+  function summary() {
+    defaults.textContent =
+      (Number(preset) ? 'MP4 up to ' + preset + 'p' : preset.toUpperCase()) +
+      ' for video pages · Direct files keep original format · ' +
+      (destination.value === 'folder'
+        ? selectedFolder.textContent || 'Selected folder'
+        : 'Offline library');
+  }
   function chooseFolder() {
+    summary();
     playlist.hidden = destination.value === 'folder';
     folder.hidden = selectedFolder.hidden = !playlist.hidden;
   }
@@ -75,6 +88,7 @@ export function downloader({
     warning.textContent = message;
   }
   function resetReview() {
+    quick = false;
     waiting = false;
     api.cancelPreview();
     selected = [];
@@ -93,8 +107,9 @@ export function downloader({
   }
   url.oninput = clearIndex;
   wifi.onchange = () => api.wifi(wifi.checked);
-  function check(entries) {
+  function check(entries, immediately = false) {
     resetReview();
+    quick = immediately;
     reviewing = entries;
     const problem = api.preview(
       entries.length ? entries.map((x) => x.link).join('\n') : url.value.trim(),
@@ -107,15 +122,20 @@ export function downloader({
     );
     if (entries.length) review.scrollIntoView({ block: 'start' });
   }
-  const inspect = btn(
-    'Check links',
-    () => {
-      if (waiting) return resetReview();
-      clearIndex();
-      check([]);
-    },
-    'primary',
-  );
+  const inspect = btn('Check links', () => {
+    if (waiting) return resetReview();
+    clearIndex();
+    check([]);
+  });
+  function prepare(immediately) {
+    if (waiting) return;
+    const raw = url.value.trim();
+    if (!raw) return showError('Paste a public link first.');
+    if (raw.includes('\n') || /https:\/\/(?:[\w-]+\.)*(?:youtube\.com|youtu\.be)\/playlist\?/i.test(raw))
+      return load();
+    clearIndex();
+    check([], immediately);
+  }
   function load() {
     clearIndex();
     const problem = api.collection(url.value.trim());
@@ -151,7 +171,13 @@ export function downloader({
     el('label', {}, 'Public HTTPS links or playlist', url),
     text(
       'small',
-      'Check up to 10 links, or load a feed, playlist or up to 200 links, one per line. Streaming-only players such as YouTube are unsupported.',
+      'Public videos including YouTube and Shorts are experimental. Only download with permission. Review playlists or up to 200 links ten at a time.',
+    ),
+    defaults,
+    block(
+      'row',
+      btn('Download', () => prepare(true), 'primary'),
+      btn('Options', () => prepare(false)),
     ),
     picker,
     block(
@@ -258,6 +284,8 @@ export function downloader({
           ),
         ),
       );
+      const saved = row.choices.findIndex((o) => o.engine === preset);
+      if (saved >= 0) variants.selectedIndex = saved;
       const name = text('small', '');
       const output = el('select', {});
       const details = () => {
@@ -265,7 +293,7 @@ export function downloader({
         name.textContent =
           variant.name + (variant.host && variant.host !== row.host ? ' · ' + variant.host : '');
         output.replaceChildren(el('option', { value: 'original' }, 'Original file'));
-        if (/\.(mp4|m4v|mov|mkv|m4a)$/i.test(variant.name)) {
+        if (!variant.engine && /\.(mp4|m4v|mov|mkv|m4a)$/i.test(variant.name)) {
           output.append(el('option', { value: 'audio' }, 'Extract AAC audio to M4A'));
           if (!/\.m4a$/i.test(variant.name))
             output.append(el('option', { value: 'mp4' }, 'Repack H.264 + AAC as MP4'));
@@ -285,6 +313,7 @@ export function downloader({
       );
       selected.push({
         item,
+        format: () => row.choices[variants.selectedIndex].engine,
         choice: () =>
           check.checked
             ? {
@@ -308,6 +337,7 @@ export function downloader({
     }
     updateLists();
     const error = el('small', { className: 'net-warning' });
+    let submit;
     review.append(
       block(
         'box stack',
@@ -320,7 +350,7 @@ export function downloader({
           'Only save files you have permission to download. Conversion requires compatible source tracks.',
         ),
         error,
-        btn(
+        (submit = btn(
           'Download selected',
           () => {
             const chosen = selected
@@ -338,6 +368,10 @@ export function downloader({
               error.textContent = problem;
               return;
             }
+            const engine = selected.find((x) => x.choice() && x.format())?.format();
+            if (engine) localStorage.setItem('video-format', (preset = engine));
+            localStorage.setItem('download-destination', destination.value);
+            summary();
             if (index) {
               for (const { item } of chosen) {
                 item.checked = false;
@@ -352,9 +386,10 @@ export function downloader({
             tick();
           },
           'primary',
-        ),
+        )),
       ),
     );
+    if (quick && rows.length === 1) submit.click();
   }
   function action(j, cmd) {
     if (
@@ -443,6 +478,7 @@ export function downloader({
     const state = JSON.parse(raw);
     wifi.checked = state.wifi;
     selectedFolder.textContent = state.folder || 'No folder chosen';
+    summary();
     const jobs = state.jobs;
     const next = jobs.find((j) => j.state === 'ready' && !failed.has(j.id));
     if (next && !importing) finish(next);

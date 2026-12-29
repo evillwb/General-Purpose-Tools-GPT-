@@ -167,6 +167,7 @@ public class Downloads extends Service {
           name = name.replaceFirst("\\.[^.]+$", "") + (mode.equals("audio") ? ".m4a" : ".mp4");
         for (JSONObject other : all)
           if (mode.equals(other.optString("mode"))
+              && job.optString("engine").equals(other.optString("engine"))
               && (job.getString("linkKey").equals(other.optString("linkKey"))
                   || job.getString("sourceKey").equals(other.optString("sourceKey"))
                       && job.getString("quality").equals(other.optString("quality"))
@@ -367,7 +368,8 @@ public class Downloads extends Service {
                 };
             try {
               current = new WebSource(WebSource.CLIENT, monitor);
-              current.copy(j, part, path(this, id, ".tag"));
+              if (j.has("engine")) Engine.download(this, j, part, monitor);
+              else current.copy(j, part, path(this, id, ".tag"));
               break;
             } catch (WebSource.Rejected permanent) {
               throw permanent;

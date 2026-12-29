@@ -86,7 +86,7 @@ final class WebSource {
   }
 
   private final OkHttpClient client;
-  private final Monitor monitor;
+  final Monitor monitor;
   private volatile Call current;
 
   WebSource(OkHttpClient client, Monitor monitor) {
