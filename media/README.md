@@ -1,6 +1,6 @@
 # GPT Hub media and Android build
 
-Android 5.2.1 adds playlist review, feed support and offline playlist destinations to the [standalone downloader](ANDROID-5.2.md). The laptop and paired dashboard remain on the 5.1.5 recovery baseline.
+Android 5.2.2 adds an offline media editor for selected files and library tracks. See the [Android guide](ANDROID-5.2.md) for editing and standalone downloads. The laptop and paired dashboard remain on the 5.1.5 recovery baseline.
 
 See the [recovery guide](../RECOVERY.md) for installation and usage. The Android app remains in the 5.1.4 package namespace to preserve library data. Its paired tools view uses local dashboard assets, an isolated renderer without the media JavaScript interface and an in-memory pairing session. The host API is accessed over unencrypted private Wi-Fi.
 
@@ -25,3 +25,9 @@ Builds are written to `.build/release/`. The Android build creates a personal ke
 Run `python3 tests/browser.py` after a web build with Playwright, FFmpeg, ffprobe and Chromium installed. Set `CHROME` if Chromium is outside /usr/bin. This generates silent audio, artwork and a test pattern. The forced 503 tests interruption recovery. The Android bridge is simulated. Run `python3 tests/host.py` inside the original checkout with FastAPI, python-multipart and the Starlette test client dependencies to check the actual pairing and history routes. Neither test replaces live Windows and Android validation.
 
 Run `python3 build.py hub` after editing web sources to refresh the checked-in static dashboard assets. The integrated Windows launcher is built through the main packaging scripts. The optional Media-only executable is for separate testing. Run `python3 tests/integrated.py` from an environment containing the root dependencies after building the Android package to test the Hub and the paired dashboard together.
+
+## Editor checks
+
+The Android build packages DeepMedia Transcoder, Egloo, Kotlin and AndroidX annotations with pinned SHA-256 digests and third-party notices. The editor uses Android MediaCodec and MediaMuxer on the device. No extra storage permissions or server components are required.
+
+Run `python3 tests/editor.py` after building the APK. This checks the Java edit plan and exercises the packaged UI in Chromium with synthetic media and a simulated Android bridge. For device verification, import a short landscape and portrait video, a silent video and an audio file. In airplane mode, trim each one, try compression and audio extraction where available, cancel an export, save separate copies, reopen the copies, and check their orientation, duration, sound and readability. Test sharing from a locally saved copy.

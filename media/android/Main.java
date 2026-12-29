@@ -17,6 +17,9 @@ public class Main extends Activity {
     private static final String ORIGIN="https://media.gpt-hub.invalid";
     private WebView web;
     private DownloadBridge internet;
+    private Editor editor;
+    private boolean editPicker;
+    void keepAwake(boolean value){runOnUiThread(()->web.setKeepScreenOn(value));}
     @Override protected void onNewIntent(Intent intent){
         super.onNewIntent(intent);
         internet.accept(intent);
@@ -53,6 +56,8 @@ public class Main extends Activity {
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         internet=new DownloadBridge(this);
         if(state==null)internet.accept(getIntent());
+        editor=new Editor(this);
+        web.addJavascriptInterface(editor,"HubEditor");
         web.addJavascriptInterface(internet,"HubDownloads");
         web.addJavascriptInterface(new Bridge(),"HubMedia");
         web.setWebViewClient(new WebViewClient(){
@@ -88,9 +93,10 @@ public class Main extends Activity {
                 picker=callback;
                 boolean multi=params.getMode()==FileChooserParams.MODE_OPEN_MULTIPLE;
                 boolean playlist=Arrays.toString(params.getAcceptTypes()).contains("text/plain");
+                editPicker=w==web&&!multi&&Arrays.toString(params.getAcceptTypes()).contains("video/");
                 Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType(w!=web||multi||playlist?"*/*":"image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,multi);
-                if(multi&&w==web)intent.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"audio/*","video/*"});
+                    .setType(w!=web||multi||playlist||editPicker?"*/*":"image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,multi);
+                if((multi||editPicker)&&w==web)intent.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"audio/*","video/*"});
                 try{startActivityForResult(intent,1);}
                 catch(Exception e){picker.onReceiveValue(null);picker=null;}
                 return true;
@@ -215,7 +221,9 @@ public class Main extends Activity {
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
         boolean ok=result==RESULT_OK&&data!=null;
-        if(request==5&&ok&&content(data.getData())){
+        if(request==7){
+            editor.destination(ok&&content(data.getData())?data.getData():null);
+        }else if(request==5&&ok&&content(data.getData())){
             internet.selected(data);
         }else if(request==4&&tools!=null){
             tools.destination(ok&&content(data.getData())?data.getData():null);
@@ -228,6 +236,8 @@ public class Main extends Activity {
                     if(content(uri))files.add(uri);
                 }
             }else if(ok&&content(data.getData()))files.add(data.getData());
+            if(editPicker)editor.picked(files.isEmpty()?null:files.get(0));
+            editPicker=false;
             picker.onReceiveValue(files.isEmpty()?null:files.toArray(new Uri[0]));picker=null;
         }else if(request==2&&output!=null){
             if(!ok||!content(data.getData())){cleanup();return;}
@@ -253,5 +263,5 @@ public class Main extends Activity {
         web.evaluateJavascript("(()=>{let d=document.querySelector('dialog');if(d?.open){d.close();return true}return false})()",
             result->{if(!"true".equals(result))moveTaskToBack(true);});
     }
-    @Override protected void onDestroy(){internet.close();if(tools!=null)tools.dispose();cleanup();web.destroy();super.onDestroy();}
+    @Override protected void onDestroy(){editor.close();internet.close();if(tools!=null)tools.dispose();cleanup();web.destroy();super.onDestroy();}
 }

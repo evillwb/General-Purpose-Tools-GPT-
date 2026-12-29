@@ -68,23 +68,45 @@ def hub():
 
 
 def jars():
-    import urllib.request
-
     artifacts = {
         "com/squareup/okhttp3/okhttp/3.14.9/okhttp-3.14.9.jar": "2570fab55515cbf881d7a4ceef49fc515490bc027057e666776a2832465aeca0",
         "com/squareup/okio/okio/1.17.5/okio-1.17.5.jar": "19a7ff48d86d3cf4497f7f250fbf295f430c13a528dd5b7b203f821802b886ad",
         "org/jsoup/jsoup/1.18.3/jsoup-1.18.3.jar": "5be1ccd3228ae5fd6eed1bd6d827bac2bc65b91c20e9957d16ea65f739f15302",
     }
+    yield from dependencies(artifacts)
+
+
+def editor_jars():
+    yield from dependencies(
+        {
+            "io/deepmedia/community/transcoder-android/0.11.2/transcoder-android-0.11.2.aar": "1337fc69d3d2227847487c3368e9450aa4bc902bc2488361cb5c266d03593e85",
+            "com/otaliastudios/opengl/egloo/0.6.1/egloo-0.6.1.aar": "8a4c08fc7a7891ef93c6a0d6016f4184b2c9675e6fe5199447b50317a1278cce",
+            "org/jetbrains/kotlin/kotlin-stdlib/2.0.0/kotlin-stdlib-2.0.0.jar": "240938c4aab8e73e888703e3e7d3f87383ffe5bd536d6d5e3c100d4cd0379fcf",
+            "androidx/annotation/annotation-jvm/1.8.2/annotation-jvm-1.8.2.jar": "9aab326d9492800991854360ac248f493ce7f7c3183519309b78ace9e240f6f6",
+        }
+    )
+
+
+def dependencies(artifacts):
+    import urllib.request
+
     folder = BUILD / "libs"
     folder.mkdir(exist_ok=True)
     for artifact, digest in artifacts.items():
         jar = folder / Path(artifact).name
         if not jar.exists():
-            urllib.request.urlretrieve(
-                "https://repo.maven.apache.org/maven2/" + artifact, jar
+            base = (
+                "https://dl.google.com/dl/android/maven2/"
+                if artifact.startswith("androidx/")
+                else "https://repo.maven.apache.org/maven2/"
             )
+            urllib.request.urlretrieve(base + artifact, jar)
         if hashlib.sha256(jar.read_bytes()).hexdigest() != digest:
             raise ValueError("Unexpected download checksum: " + jar.name)
+        if jar.suffix == ".aar":
+            with ZipFile(jar) as aar:
+                jar = jar.with_suffix(".jar")
+                jar.write_bytes(aar.read("classes.jar"))
         yield jar
 
 
@@ -95,6 +117,8 @@ def android():
     (ASSETS / "network-NOTICE.txt").write_text(
         "OkHttp and Okio, Copyright Square, Inc. Apache License 2.0, see Apache-2.0.txt"
     )
+    libraries.extend(editor_jars())
+    shutil.copy("android/editor-NOTICE.txt", ASSETS)
     legacy = ROOT / "android/legacy"
     dex = legacy / "classes.dex"
     if (
@@ -212,7 +236,7 @@ def android():
             env=env,
         )
         key.chmod(0o600)
-    apk = OUT / "GPT-Hub-5.2.1.apk"
+    apk = OUT / "GPT-Hub-5.2.2.apk"
     run(
         t / "apksigner",
         "sign",

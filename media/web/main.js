@@ -1,3 +1,4 @@
+import { editor } from './editor.js';
 import { downloader } from './downloads.js';
 import { parseBlob } from 'music-metadata';
 import { sha256 } from '@noble/hashes/sha256';
@@ -400,6 +401,12 @@ function edit(song) {
   modal(
     text('h2', 'Track details'),
     text('small', song.name + ' · ' + sizes(song.size)),
+    studio
+      ? btn('Open in media editor', () => {
+          dialog.close();
+          return studio.library(song);
+        })
+      : null,
     image,
     el('label', {}, 'Change cover', picker),
     fields.map((f, i) => el('label', {}, ['Title', 'Artist', 'Album'][i], f)),
@@ -530,6 +537,8 @@ window.addEventListener('pagehide', remember);
 setInterval(remember, 5000);
 
 function go(tab, id = null) {
+  if (view === 'studio') studio.pause();
+  if (tab === 'studio') stop();
   view = tab;
   listId = id;
   search = '';
@@ -559,6 +568,8 @@ const direct = downloader({
   },
 });
 if (direct) tabs.internet = 'Universal Downloader';
+const studio = editor({ $, el, block, btn, text, sizes, read, go, visible: () => view === 'studio' });
+if (studio) tabs.studio = 'Media editor';
 for (const tab of Object.keys(tabs)) $(tab).onclick = () => go(tab);
 function select(options, value, fn) {
   return el(
@@ -668,7 +679,8 @@ function render() {
   for (const tab of Object.keys(tabs)) $(tab).setAttribute('aria-pressed', String(view === tab));
   tools.replaceChildren();
   content.replaceChildren();
-  $('add').hidden = view === 'internet';
+  $('add').hidden = view === 'internet' || view === 'studio';
+  if (view === 'studio') return studio.render();
   if (view === 'internet') return direct.render();
   if (view === 'transfers') return transfers();
   if (view === 'lists' && !list) {

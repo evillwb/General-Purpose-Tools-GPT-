@@ -384,3 +384,57 @@ label.net-toggle input[type='checkbox'] {
 .net-list .net-toggle strong {
   font-weight: 550;
 }
+#studio {
+  grid-column: 1 / -1;
+  color: var(--mint);
+}
+.studio {
+  max-width: 660px;
+  width: 100%;
+  margin: auto;
+}
+.studio-source {
+  border-top: 2px solid var(--mint);
+}
+.studio video {
+  display: block;
+  width: 100%;
+  object-fit: contain;
+  border-radius: 10px;
+  max-height: 32vh;
+  background: #090b10;
+}
+.studio video.sound {
+  height: 56px;
+}
+.studio [role='status']:empty {
+  display: none;
+}
+.studio [role='status'],
+.studio h2 + strong {
+  color: var(--mint);
+}
+.studio h2 + strong {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.cut-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.cut {
+  gap: 4px;
+}
+.cut input[type='range'] {
+  padding: 0;
+  margin: 0;
+  width: 100%;
+  accent-color: var(--mint);
+}
+.cut label {
+  grid-template-columns: minmax(0, 1fr);
+}
+.studio-actions button {
+  flex: 1;
+}

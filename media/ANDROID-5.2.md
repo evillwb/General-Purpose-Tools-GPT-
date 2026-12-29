@@ -1,14 +1,28 @@
-# GPT Hub for Android 5.2.1
+# GPT Hub for Android 5.2.2
 
 ## Update
 
-Install **GPT-Hub-5.2.1.apk** over GPT Hub 5.2.0, GPT Hub 5.1.5 or GPT Hub Media 5.1.4. Keep the existing app installed so Android can preserve its private storage. If Android reports a signing conflict, cancel installation and check which package is installed before clearing anything. The original 5.1.1 phone app has its own identity and can remain installed.
+Install **GPT-Hub-5.2.2.apk** over GPT Hub 5.2.1, GPT Hub 5.2.0, GPT Hub 5.1.5 or GPT Hub Media 5.1.4. Keep the existing app installed so Android can preserve its private storage. If Android reports a signing conflict, cancel installation and check which package is installed before clearing anything. The original 5.1.1 phone app has its own identity and can remain installed.
 
 This release updates Android only. Windows 5.1.5 still works with **Transfers** and **Laptop tools**. The **Downloads** tab works with the laptop switched off. Internet is required for checking links and downloading.
 
+## Edit audio and video offline
+
+1. Open **Media editor** and tap **Choose file**. From the offline library, tap **Edit** beside a track and then **Open in media editor**. For large files, choosing the original directly avoids a temporary input copy.
+2. Set the start and end in seconds. You can drag the sliders or pause the preview and use **Use playhead** at either boundary. **Preview clip** plays the selected section of the source. The minimum selection is 0.1 seconds.
+3. Choose **Trim** for a video at its source resolution, **Compress** for a smaller target, or **Extract audio** for an M4A. Audio-only files open in **Trim audio**. For silent video, check **Remove sound**.
+4. Tap **Export copy** and keep Hub open. **Cancel export** discards the unfinished copy. After export, compare the file sizes and tap **Save As** to choose a destination. **Share saved copy** opens the Android share sheet. **Edit again** returns to the same selection. **Finish** releases the working files.
+5. To keep an exported copy in your library, use **Library** → **+ Add files** and select the saved copy.
+
+The editor works on the phone without a network connection. Choose files stored on your device for fully offline operation. Cloud document providers and share destinations may use the internet. Hub never modifies your input file.
+
+- Android decodes the source and re-encodes the selection to H.264 MP4 or AAC M4A. Trim targets up to 60 fps. Compression targets up to 30 fps and preserves the aspect ratio within 854 × 480, 1280 × 720 or 1920 × 1080, including portrait orientation. File size and cut timing depend on the source and phone codecs.
+- Leave space for the temporary export and the saved copy. Library edits also require a temporary input copy. Keep Hub open until saving finishes. Interrupted edits cannot resume after Android closes the app.
+- Some formats and resolutions are device dependent. If export fails, try 480p, a shorter selection, or a local H.264/AAC source. Outputs use the primary tracks. Extra soundtracks, subtitles and tags are not preserved.
+
 ## Download a file
 
-1. Open **Downloads** and paste up to ten public HTTPS links, one per line. Alternatively, use a browser's **Share** command and choose **GPT Hub 5.2.1**. Shared links wait for your review.
+1. Open **Downloads** and paste up to ten public HTTPS links, one per line. Alternatively, use a browser's **Share** command and choose **GPT Hub 5.2.2**. Shared links wait for your review.
 2. Enable **Wi-Fi only** if you want to avoid mobile downloads. Choose **Check links**. Hub contacts the source and may check multiple media variants to identify file types and sizes. This uses some data even before saving.
 3. Review the available choices and select one per link. Uncheck any you want to skip. Original preserves the source. On compatible files you can extract an AAC track into M4A or repackage H.264 and AAC into MP4 without re-encoding. These options depend on the codecs present. Try Original if conversion fails.
 4. Choose **Offline library** for supported audio or video, or **Selected folder** for files such as PDFs and ZIPs. Use Android's folder picker to grant access to a folder you control. The folder is remembered for later jobs.
@@ -39,6 +53,6 @@ This release updates Android only. Windows 5.1.5 still works with **Transfers** 
 
 ## Build and test notes
 
-See the media README for the build toolchain. Run `python3 build.py android` in the media directory after installing npm dependencies. The build fetches checksum-pinned OkHttp, Okio and jsoup jars from Maven Central. Release signing keys are excluded from the source archive. A rebuild with another signing certificate cannot update this installation in place.
+See the media README for the build toolchain. Run `python3 build.py android` in the media directory after installing npm dependencies. The build fetches checksum-pinned networking and editing libraries from Maven Central and Google Maven. Release signing keys are excluded from the source archive. A rebuild with another signing certificate cannot update this installation in place.
 
-Run `python3 tests/network.py` for synthetic HTTP tests of the Java resolver, playlist parsing and byte-range logic. Run `python3 tests/downloader.py` for the packaged UI, playlist paging and offline library persistence using Chromium and a simulated Android bridge. The existing browser, host and integrated tests cover offline playback, pairing and transfers. No live media service or physical Android phone was used in these checks. Verify notification behavior, native codecs, folder access, network switching and update retention on a device.
+Run `python3 tests/editor.py` for the Java export settings and the packaged editor UI with a simulated Android bridge. Run `python3 tests/network.py` for synthetic HTTP tests of the Java resolver, playlist parsing and byte-range logic. Run `python3 tests/downloader.py` for the packaged UI, playlist paging and offline library persistence using Chromium and a simulated Android bridge. The existing browser, host and integrated tests cover offline playback, pairing and transfers. No live media service or physical Android phone was used in these checks. Verify notification behavior, native codecs, folder access, network switching and update retention on a device.
