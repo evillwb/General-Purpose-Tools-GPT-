@@ -1,5 +1,19 @@
 // The network bridge only exists on the APK's bundled, trusted page.
-export function downloader({ $, el, block, btn, text, note, sizes, duration, go, add, visible }) {
+export function downloader({
+  $,
+  el,
+  block,
+  btn,
+  text,
+  note,
+  sizes,
+  duration,
+  go,
+  add,
+  visible,
+  lists,
+  createList,
+}) {
   const api = window.HubDownloads;
   if (!api) return null;
   const tab = el('button', { id: 'internet' }, 'Downloads');
@@ -33,8 +47,27 @@ export function downloader({ $, el, block, btn, text, note, sizes, duration, go,
     last = '',
     importing = null;
   const failed = new Map();
+  const collection = block('stack box net-list');
+  collection.hidden = true;
+  let index = null,
+    offset = 0,
+    reviewing = [];
+  const target = el('select', {});
+  function updateLists(value = target.value) {
+    target.replaceChildren(
+      el('option', { value: '' }, 'Library only'),
+      ...lists().map((l) => el('option', { value: l.id }, l.name)),
+    );
+    if (lists().some((l) => l.id === value)) target.value = value;
+  }
+  const playlist = block(
+    'stack',
+    el('label', {}, 'Add to playlist', target),
+    btn('+ New playlist', () => createList(index?.title || '', updateLists)),
+  );
   function chooseFolder() {
-    folder.hidden = selectedFolder.hidden = destination.value !== 'folder';
+    playlist.hidden = destination.value === 'folder';
+    folder.hidden = selectedFolder.hidden = !playlist.hidden;
   }
   destination.onchange = chooseFolder;
   chooseFolder();
@@ -45,40 +78,168 @@ export function downloader({ $, el, block, btn, text, note, sizes, duration, go,
     waiting = false;
     api.cancelPreview();
     selected = [];
+    reviewing = [];
     inspect.textContent = 'Check links';
     review.replaceChildren();
     showError('');
   }
-  url.oninput = resetReview;
+  function clearIndex() {
+    resetReview();
+    index = null;
+    offset = 0;
+    collection.hidden = true;
+    collection.replaceChildren();
+    target.value = '';
+  }
+  url.oninput = clearIndex;
   wifi.onchange = () => api.wifi(wifi.checked);
+  function check(entries) {
+    resetReview();
+    reviewing = entries;
+    const problem = api.preview(
+      entries.length ? entries.map((x) => x.link).join('\n') : url.value.trim(),
+    );
+    if (problem) return showError(problem);
+    waiting = true;
+    inspect.textContent = 'Cancel check';
+    review.append(
+      block('row', text('small', 'Checking formats and file sizes…'), btn('Cancel', resetReview)),
+    );
+    if (entries.length) review.scrollIntoView({ block: 'start' });
+  }
   const inspect = btn(
     'Check links',
     () => {
       if (waiting) return resetReview();
-      resetReview();
-      const problem = api.preview(url.value.trim());
-      if (problem) return showError(problem);
-      waiting = true;
-      inspect.textContent = 'Cancel check';
-      review.append(text('small', 'Checking formats and file sizes…'));
+      clearIndex();
+      check([]);
     },
     'primary',
   );
+  function load() {
+    clearIndex();
+    const problem = api.collection(url.value.trim());
+    if (problem) return showError(problem);
+    waiting = true;
+    inspect.textContent = 'Cancel check';
+    review.append(text('small', 'Reading playlist…'));
+  }
+  const picker = el('input', {
+    type: 'file',
+    hidden: true,
+    accept: 'text/plain,.txt,.m3u,.m3u8,.pls,audio/x-mpegurl,audio/x-scpls',
+  });
+  picker.onchange = async () => {
+    const file = picker.files[0];
+    if (!file) return;
+    picker.value = '';
+    clearIndex();
+    if (file.size > 332000 || !/\.(m3u8?|pls|txt)$/i.test(file.name))
+      return showError('Choose a small M3U, PLS or TXT playlist.');
+    try {
+      const body = await file.text();
+      if (body.length > url.maxLength || body.includes('\0'))
+        return showError('Choose a shorter UTF-8 playlist.');
+      url.value = body;
+      showError('');
+      url.focus();
+    } catch {
+      showError('Unable to read that playlist file.');
+    }
+  };
   form.append(
-    el('label', {}, 'Public HTTPS links · up to 10, one per line', url),
+    el('label', {}, 'Public HTTPS links or playlist', url),
     text(
       'small',
-      'Direct links, public Mastodon posts, and pages with downloadable media. Streaming players such as YouTube are unsupported.',
+      'Check up to 10 links, or load a feed, playlist or up to 200 links, one per line. Streaming-only players such as YouTube are unsupported.',
     ),
-    block('row', el('label', { className: 'row net-toggle' }, wifi, 'Wi-Fi only'), inspect),
+    picker,
+    block(
+      'row',
+      el('label', { className: 'row net-toggle' }, wifi, 'Wi-Fi only'),
+      btn('Open list file', () => picker.click()),
+    ),
+    block('row', btn('Load playlist', load), inspect),
     warning,
   );
+  function showPage(start) {
+    resetReview();
+    offset = start;
+    collection.hidden = false;
+    const items = index.items,
+      page = items.slice(start, start + 10),
+      end = start + page.length;
+    const prev = btn('Previous', () => showPage(start - 10));
+    const next = btn('Next 10', () => showPage(end));
+    prev.disabled = !start;
+    next.disabled = end === items.length;
+    const count = text(
+      'small',
+      start +
+        1 +
+        '–' +
+        end +
+        ' of ' +
+        items.length +
+        (index.skipped ? ' · ' + index.skipped + ' skipped' : '') +
+        (index.capped ? ' · first 200 only' : ''),
+    );
+    const checkPage = btn('Check selected', () => check(page.filter((x) => x.checked)), 'primary');
+    const toggle = btn('Clear page', () => {
+      const all = page.every((x) => x.checked);
+      for (const item of page) item.checked = !all;
+      showPage(start);
+    });
+    function update() {
+      const n = page.filter((x) => x.checked).length;
+      checkPage.disabled = !n;
+      checkPage.textContent = 'Check selected (' + n + ')';
+      toggle.textContent = n === page.length ? 'Clear page' : 'Select page';
+    }
+    const rows = page.map((item, i) => {
+      item.checked ??= true;
+      const box = el('input', { type: 'checkbox', checked: item.checked });
+      box.onchange = () => {
+        resetReview();
+        item.checked = box.checked;
+        update();
+      };
+      return el(
+        'label',
+        { className: 'row net-toggle' },
+        box,
+        block(
+          'grow',
+          text('strong', start + i + 1 + ' · ' + (item.title || item.host)),
+          text('small', item.host + (item.submitted ? ' · Submitted' : '')),
+        ),
+      );
+    });
+    update();
+    collection.replaceChildren(
+      text('h2', index.title || 'Playlist'),
+      count,
+      block('row', prev, next),
+      ...rows,
+      block('row', toggle, checkPage),
+    );
+    collection.scrollIntoView({ block: 'start' });
+  }
+  function receiveReview(result) {
+    waiting = false;
+    if (Array.isArray(result)) return present(result);
+    resetReview();
+    if (result.error) return showError(result.error);
+    index = result;
+    showPage(0);
+  }
   function present(rows) {
     waiting = false;
     inspect.textContent = 'Check again';
     review.replaceChildren();
     for (const [i, row] of rows.entries()) {
-      const title = i + 1 + ' · ' + row.host;
+      const item = reviewing[i];
+      const title = (item?.title || i + 1) + ' · ' + row.host;
       if (row.error || !row.choices?.length) {
         review.append(
           block('box', text('strong', title), text('small', row.error || 'No supported file.')),
@@ -116,33 +277,36 @@ export function downloader({ $, el, block, btn, text, note, sizes, duration, go,
       review.append(
         block(
           'box stack',
-          el('label', { className: 'row net-toggle' }, check, title),
+          el('label', { className: 'row net-toggle' }, check, text('strong', title)),
           name,
           variants,
           output,
         ),
       );
-      selected.push(() =>
-        check.checked
-          ? {
-              token: row.choices[variants.selectedIndex].token,
-              mode: output.value,
-              toFolder: destination.value === 'folder',
-            }
-          : null,
-      );
+      selected.push({
+        item,
+        choice: () =>
+          check.checked
+            ? {
+                token: row.choices[variants.selectedIndex].token,
+                mode: output.value,
+                toFolder: destination.value === 'folder',
+              }
+            : null,
+      });
     }
     if (!selected.length) return;
     if (
       rows.some(
         (r) =>
-          r.choices &&
+          r.choices?.length &&
           !r.choices[0].name.match(/\.(mp3|mp4|m4a|wav|ogg|opus|webm|flac|mkv|mov|aac|m4v)$/i),
       )
     ) {
       destination.value = 'folder';
       chooseFolder();
     }
+    updateLists();
     const error = el('small', { className: 'net-warning' });
     review.append(
       block(
@@ -150,6 +314,7 @@ export function downloader({ $, el, block, btn, text, note, sizes, duration, go,
         el('label', {}, 'Save to', destination),
         folder,
         selectedFolder,
+        playlist,
         text(
           'small',
           'Only save files you have permission to download. Conversion requires compatible source tracks.',
@@ -158,14 +323,31 @@ export function downloader({ $, el, block, btn, text, note, sizes, duration, go,
         btn(
           'Download selected',
           () => {
-            const batch = selected.map((f) => f()).filter(Boolean);
+            const chosen = selected
+              .map(({ item, choice }) => ({ item, file: choice() }))
+              .filter((x) => x.file);
+            const batch = chosen.map((x) => x.file);
+            if (!batch.length) {
+              error.textContent = 'Select at least one file.';
+              return;
+            }
+            if (destination.value === 'library' && target.value)
+              for (const file of batch) file.listId = target.value;
             const problem = api.enqueue(JSON.stringify(batch));
             if (problem) {
               error.textContent = problem;
               return;
             }
-            resetReview();
-            url.value = '';
+            if (index) {
+              for (const { item } of chosen) {
+                item.checked = false;
+                item.submitted = true;
+              }
+              showPage(offset);
+            } else {
+              clearIndex();
+              url.value = '';
+            }
             note('Added to Downloads.');
             tick();
           },
@@ -191,8 +373,9 @@ export function downloader({ $, el, block, btn, text, note, sizes, duration, go,
     const controls = block('row');
     const running = ['running', 'queued'].includes(j.state);
     const size = j.outputBytes || j.size;
+    const listName = j.listId && lists().find((l) => l.id === j.listId)?.name;
     const stats = [
-      j.destination,
+      listName ? j.destination + ' / ' + listName : j.destination,
       j.state === 'done'
         ? sizes(size)
         : sizes(j.bytes || 0) + ' / ' + (size > 0 ? sizes(size) : 'unknown'),
@@ -237,7 +420,7 @@ export function downloader({ $, el, block, btn, text, note, sizes, duration, go,
       if (!res.ok) throw Error('Unable to open this download.');
       const blob = await res.blob();
       if (blob.size !== j.outputBytes) throw Error('Incomplete offline copy.');
-      const added = await add(blob, j.name);
+      const added = await add(blob, j.name, j.listId);
       const error = api.action(j.id, 'imported');
       if (error) throw Error(error);
       if (visible()) note(added ? 'Saved to library.' : 'Identical file already in library.');
@@ -252,7 +435,7 @@ export function downloader({ $, el, block, btn, text, note, sizes, duration, go,
     if (document.hidden) return;
     if (waiting) {
       const result = api.reviewed();
-      if (result) present(JSON.parse(result));
+      if (result) receiveReview(JSON.parse(result));
     }
     const raw = api.jobs();
     if (!raw || raw === last) return;
@@ -274,8 +457,10 @@ export function downloader({ $, el, block, btn, text, note, sizes, duration, go,
     const incoming = api.shared();
     if (incoming == null) return;
     if (incoming) {
-      resetReview();
-      url.value = (incoming.match(/https:\/\/[^\s<>"']+/gi) || [incoming]).join('\n');
+      clearIndex();
+      url.value = /^\s*(?:#EXT|\[playlist\])/im.test(incoming)
+        ? incoming
+        : (incoming.match(/https:\/\/[^\s<>"']+/gi) || [incoming]).join('\n');
     }
     go('internet');
   }
@@ -289,7 +474,14 @@ export function downloader({ $, el, block, btn, text, note, sizes, duration, go,
     },
     render() {
       $('stats').textContent = 'On this phone · No laptop required';
-      $('content').append(form, review, block('row', text('h2', 'Queue & history'), status), history);
+      updateLists();
+      $('content').append(
+        form,
+        collection,
+        review,
+        block('row', text('h2', 'Queue & history'), status),
+        history,
+      );
       last = '';
       tick();
     },

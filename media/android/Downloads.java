@@ -172,13 +172,19 @@ public class Downloads extends Service {
                       && job.getString("quality").equals(other.optString("quality"))
                       && job.getString("name").equals(other.optString("inputName"))))
             throw new Exception(
-                "Already in Downloads. Remove the previous entry before adding it again.");
+                name + " is already in Downloads. Deselect it or remove its previous entry.");
         String folder = "";
         if (choice.getBoolean("toFolder")) {
           folder = store(c).getString("directory", "");
           if (folder.isEmpty()) throw new Exception("Choose a folder first.");
         } else if (!name.matches("(?i).+\\.(mp3|mp4|m4a|wav|ogg|opus|webm|flac|mkv|mov|aac|m4v)$"))
           throw new Exception("Choose a folder for non-media files.");
+        String listId = choice.optString("listId", "");
+        if (!listId.isEmpty()) {
+          if (!folder.isEmpty() || !listId.matches("[0-9a-f]{32}"))
+            throw new Exception("Choose a library playlist.");
+          job.put("listId", listId);
+        }
         job.put("id", UUID.randomUUID().toString())
             .put("created", System.currentTimeMillis() + i)
             .put("state", "queued")

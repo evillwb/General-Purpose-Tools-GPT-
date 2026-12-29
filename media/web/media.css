@@ -373,3 +373,14 @@ label.net-toggle input[type='checkbox'] {
     grid-template-columns: 1fr 1fr;
   }
 }
+.net-list .net-toggle {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.net-list .row:last-child button,
+.net-form div.row:last-of-type button {
+  flex: 1 1 auto;
+}
+.net-list .net-toggle strong {
+  font-weight: 550;
+}

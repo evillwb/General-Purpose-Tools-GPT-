@@ -87,8 +87,9 @@ public class Main extends Activity {
                 if(picker!=null)picker.onReceiveValue(null);
                 picker=callback;
                 boolean multi=params.getMode()==FileChooserParams.MODE_OPEN_MULTIPLE;
+                boolean playlist=Arrays.toString(params.getAcceptTypes()).contains("text/plain");
                 Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType(w!=web?"*/*":multi?"*/*":"image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,multi);
+                    .setType(w!=web||multi||playlist?"*/*":"image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,multi);
                 if(multi&&w==web)intent.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"audio/*","video/*"});
                 try{startActivityForResult(intent,1);}
                 catch(Exception e){picker.onReceiveValue(null);picker=null;}

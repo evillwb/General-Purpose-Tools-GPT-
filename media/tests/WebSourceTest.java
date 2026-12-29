@@ -23,7 +23,59 @@ public class WebSourceTest {
             .code(200);
     byte[] body = data;
     String mime = "video/mp4";
-    if (path.equals("/@user/1")) {
+    if (path.equals("/feed")) {
+      mime = "application/rss+xml";
+      body =
+          ("<rss xmlns:media='http://search.yahoo.com/mrss/'><channel><title>Test feed</title>"
+                  + "<item><title>Episode 1</title><enclosure url='test.mp4'/></item>"
+                  + "<item><media:content url='/other.mp4'/></item>"
+                  + "<item><enclosure url='test.mp4#duplicate'/></item>"
+                  + "<item><enclosure url='https://127.0.0.1/hidden'/></item></channel></rss>")
+              .getBytes();
+    } else if (path.equals("/atom")) {
+      mime = "application/atom+xml";
+      body =
+          "<feed><title>Series</title><entry><link rel='enclosure' href='/test.mp4'/></entry></feed>"
+              .getBytes();
+    } else if (path.equals("/forbidden.xml")) {
+      mime = "application/xml";
+      body =
+          "<!DOCTYPE feed><feed><entry><link rel='enclosure' href='/test.mp4'/></entry></feed>"
+              .getBytes();
+    } else if (path.equals("/sample.m3u")) {
+      mime = "audio/x-mpegurl";
+      body =
+          "\uFEFF#EXTM3U\n#PLAYLIST:Samples\n#EXTINF:12,Part One\ntest.mp4\nhttps://example.org/other.mp4\nhttp://example.org/no\n/live.m3u8"
+              .getBytes("UTF-8");
+    } else if (path.equals("/sample.pls")) {
+      mime = "audio/x-scpls";
+      body = "[playlist]\nFile2=/other.mp4\nFile1=test.mp4\nTitle1=First".getBytes();
+    } else if (path.equals("/index")) {
+      mime = "text/html";
+      body =
+          "<title>Files</title><a href='/test.mp4' download>Sample</a><a href='/ignore'>Next</a>"
+              .getBytes();
+    } else if (path.equals("/audio")) {
+      mime = "text/html";
+      body = "<meta property='og:audio:secure_url' content='/test.mp4'>".getBytes();
+    } else if (path.equals("/api/v1/video-playlists/list")) {
+      mime = "application/json";
+      body = "{privacy:{id:1},displayName:'Series'}".getBytes();
+    } else if (path.equals("/api/v1/video-playlists/list/videos")) {
+      mime = "application/json";
+      body =
+          ("0".equals(req.url().queryParameter("start"))
+                  ? "{total:2,data:[{video:{uuid:'sample', name:'Demo'}}]}"
+                  : "{total:2,data:[{video:null}]}")
+              .getBytes();
+    } else if (path.equals("/api/v1/video-playlists/hidden")) {
+      mime = "application/json";
+      body = "{privacy:{id:2}}".getBytes();
+    } else if (path.equals("/oversized")) {
+      mime = "text/plain";
+      body = new byte[2097153];
+    } else if (path.equals("/@user/1")) {
+
       mime = "text/html";
       body = "<html></html>".getBytes();
     } else if (path.equals("/api/v1/statuses/1")) {
@@ -55,6 +107,7 @@ public class WebSourceTest {
       res.code(302).header("Location", "https://192.168.1.20/secret");
     } else if (path.equals("/live.m3u8")) {
       mime = "application/vnd.apple.mpegurl";
+      body = "#EXTM3U\n#EXT-X-VERSION:3\nfile.ts".getBytes();
     } else if (path.equals("/error")) {
       res.code(403);
     } else if (path.equals("/test.mp4") || path.equals("/other.mp4")) {
@@ -117,6 +170,50 @@ public class WebSourceTest {
     assert review.length() == 2 : review;
     assert review.getJSONObject(0).getString("quality").equals("720p");
     assert review.getJSONObject(0).getString("name").equals("test.mp4");
+    JSONObject feed = new CollectionSource(source).load(ROOT + "/feed");
+    assert feed.getString("title").equals("Test feed");
+    assert feed.getJSONArray("items").length() == 2 : feed;
+    assert feed.getInt("skipped") == 2;
+    assert new CollectionSource(source).load(ROOT + "/atom").getJSONArray("items").length() == 1;
+    JSONObject m3u = new CollectionSource(source).load(ROOT + "/sample.m3u");
+    assert m3u.getInt("skipped") == 2 : m3u;
+    assert m3u.getString("title").equals("Samples");
+    assert m3u.getJSONArray("items").getJSONObject(0).getString("title").equals("Part One");
+    assert m3u.getJSONArray("items").length() == 2;
+    JSONObject first =
+        new CollectionSource(source)
+            .load(ROOT + "/sample.pls")
+            .getJSONArray("items")
+            .getJSONObject(0);
+    assert first.getString("title").equals("First")
+        && first.getString("link").equals(ROOT + "/test.mp4");
+    JSONObject files = new CollectionSource(source).load(ROOT + "/index");
+    assert files.getJSONArray("items").length() == 1;
+    JSONObject peer = new CollectionSource(source).load(ROOT + "/w/p/list");
+    assert peer.getInt("skipped") == 1
+        && peer.getJSONArray("items").getJSONObject(0).getString("link").equals(ROOT + "/w/sample");
+    StringBuilder input = new StringBuilder();
+    for (int i = 0; i < 201; i++) input.append(ROOT + "/unrequested/" + i + "\n");
+    JSONObject capped = new CollectionSource(source).load(input.toString());
+    assert capped.getBoolean("capped") && capped.getJSONArray("items").length() == 200;
+    for (String invalid :
+        new String[] {
+          ROOT + "/private",
+          ROOT + "/live.m3u8",
+          ROOT + "/forbidden.xml",
+          ROOT + "/oversized",
+          ROOT + "/w/p/hidden",
+          "#EXTM3U\n" + ROOT + "/segment.ts\n#EXT-X-ENDLIST"
+        }) {
+      try {
+        new CollectionSource(source).load(invalid);
+        throw new AssertionError(invalid);
+      } catch (WebSource.Rejected expected) {
+      }
+    }
+    assert source.inspect(ROOT + "/index").length() == 1;
+    assert source.inspect(ROOT + "/audio").length() == 1;
+    System.out.println("Feeds, HTML, PeerTube, M3U/PLS, pasted lists and safety limits passed.");
     File dir = new File(".build/testnet");
     dir.mkdirs();
     File part = new File(dir, "temporary"), marker = new File(dir, "tag");

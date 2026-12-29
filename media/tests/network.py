@@ -33,6 +33,7 @@ subprocess.run(
         "-d",
         out,
         "android/WebSource.java",
+        "android/CollectionSource.java",
         "tests/WebSourceTest.java",
     ],
     check=True,

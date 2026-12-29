@@ -12,7 +12,7 @@ with wave.open(buf, "wb") as sample:
     sample.setparams((1, 2, 8000, 0, "NONE", "NONE"))
     sample.writeframes(bytes(32000))
 data = buf.getvalue()
-with ZipFile(root / ".build/release/GPT-Hub-5.2.0.apk") as apk, sync_playwright() as p:
+with ZipFile(root / ".build/release/GPT-Hub-5.2.1.apk") as apk, sync_playwright() as p:
 
     def serve(route):
         path = route.request.url[len(base) :]
@@ -46,10 +46,12 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.0.apk") as apk, sync_playwright(
         wifi(v){status.wifi=v},
         folder(){status.folder='Movies'},
         cancelPreview(){result=''},
-        preview(url){result=JSON.stringify([{host:'example.org',choices:[{token:'1',quality:'720p',type:'video/mp4',size:1048576,name:'clip.mp4'},
+        collection(url){result=JSON.stringify({title:'Field recordings',skipped:2,
+          items:Array.from({length:12},(_,i)=>({title:'Episode '+(i+1),host:'example.org',link:'https://example.org/'+(i+1)}))});return ''},
+        preview(url){window.lastChecked=url;result=JSON.stringify([{host:'example.org',choices:[{token:'1',quality:'720p',type:'video/mp4',size:1048576,name:'clip.mp4'},
          {token:'2',quality:'Original',type:'audio/wav',size:32044,name:'silent.wav'}]}]);return '';},
         reviewed(){return result},
-        enqueue(batch){window.chosen=JSON.parse(batch);status.jobs=[{name:'silent.wav',id:'item',destination:'Library',state:'running',speed:1000,bytes:1234,size:32044}];return ''},
+        enqueue(batch){window.chosen=JSON.parse(batch);status.jobs=[{name:'silent.wav',id:'item',listId:window.chosen[0].listId,destination:'Library',state:'running',speed:1000,bytes:1234,size:32044}];return ''},
         action(id,cmd){status.jobs[0].state={pause:'paused',resume:'ready',imported:'done'}[cmd];status.jobs[0].outputBytes=32044;return ''}
     }
     """)
@@ -77,7 +79,74 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.0.apk") as apk, sync_playwright(
     expect(page.locator("#notice")).to_contain_text("Saved to library")
     click("Library")
     expect(page.locator(".track")).to_have_count(1)
+    click("Downloads")
+    picker = page.locator(".net-form input[type=file]")
+    picker.set_input_files(
+        {
+            "name": "links.m3u",
+            "mimeType": "audio/x-mpegurl",
+            "buffer": b"#EXTM3U\nhttps://example.org/1\nhttps://example.org/2",
+        }
+    )
+    expect(page.locator("textarea")).to_have_value(
+        "#EXTM3U\nhttps://example.org/1\nhttps://example.org/2"
+    )
+    assert page.evaluate("lastChecked") == "https://example.org/test"
+    picker.set_input_files(
+        {"name": "links.zip", "mimeType": "application/zip", "buffer": b"invalid"}
+    )
+    expect(page.get_by_role("alert")).to_contain_text("M3U")
+    page.locator("textarea").fill("https://example.org/series")
+    click("Load playlist")
+    expect(page.get_by_text("1–10 of 12 · 2 skipped")).to_be_visible()
+    assert page.evaluate("lastChecked") == "https://example.org/test"
+    click("Clear page")
+    expect(page.get_by_role("button", name="Check selected (0)")).to_be_disabled()
+    click("Next 10")
+    expect(page.get_by_text("11–12 of 12 · 2 skipped")).to_be_visible()
+    click("Previous")
+    expect(page.get_by_role("button", name="Check selected (0)")).to_be_disabled()
+    click("Next 10")
+    page.get_by_label("12 · Episode 12").uncheck()
+    assert page.evaluate("document.body.scrollWidth<=innerWidth")
+    page.screenshot(path=str(root / ".build/playlist-preview.png"), full_page=True)
+    click("Check selected (1)")
+    expect(page.get_by_text("clip.mp4", exact=True)).to_be_visible()
+    assert page.evaluate("lastChecked") == "https://example.org/11"
+    page.locator("select").first.select_option("1")
+    click("+ New playlist")
+    expect(page.get_by_placeholder("Playlist name")).to_have_value("Field recordings")
+    click("Create")
+    expect(page.get_by_label("Add to playlist").locator("option:checked")).to_have_text(
+        "Field recordings"
+    )
+    click("Download selected")
+    choice = page.evaluate("chosen")[0]
+    assert len(choice["listId"]) == 32 and not choice["toFolder"]
+    expect(page.get_by_text("example.org · Submitted")).to_be_visible()
+    click("Pause")
+    click("Resume")
+    expect(page.locator("#notice")).to_contain_text("Identical file")
+    click("Playlists")
+    click("Open")
+    expect(page.locator(".track")).to_have_count(1)
+    click("Rename")
+    page.get_by_placeholder("Playlist name").fill("Outdoors")
+    click("Save")
+    expect(page.locator("#title")).to_have_text("Outdoors")
+    click("Duplicate")
+    click("Create")
+    expect(page.locator("#title")).to_have_text("Outdoors (copy)")
+    expect(page.locator(".track")).to_have_count(1)
     page.context.set_offline(True)
+    page.reload()
+    click("Playlists")
+    expect(page.locator(".list")).to_have_count(2)
+    page.locator(".list").first.get_by_role("button", name="Open").click()
+    expect(page.locator(".track")).to_have_count(1)
+    print(
+        "Playlist paging, batch selection, offline import, rename and duplication passed."
+    )
     page.locator(".track .name").click()
     expect(page.locator("#player")).to_be_visible()
     assert not errors, errors

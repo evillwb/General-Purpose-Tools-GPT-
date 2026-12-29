@@ -279,25 +279,35 @@ document.ondrop = (e) => {
   addFiles(Array.from(e.dataTransfer.files)).catch(fail);
 };
 
-function newList(first) {
-  const input = el('input', { placeholder: 'Playlist name', maxLength: 70 });
+function newList(first, { initial = '', created, rename, copy } = {}) {
+  const input = el('input', {
+    placeholder: 'Playlist name',
+    maxLength: 70,
+    value: initial.slice(0, 70),
+  });
   modal(
-    text('h2', 'New playlist'),
+    text('h2', rename ? 'Rename playlist' : copy ? 'Duplicate playlist' : 'New playlist'),
     input,
     btn(
-      'Create',
+      rename ? 'Save' : 'Create',
       async () => {
         const name = input.value.trim();
         if (!name) return input.focus();
-        if (lists.some((x) => x.name.toLowerCase() === name.toLowerCase()))
+        if (lists.some((x) => x.id !== rename?.id && x.name.toLowerCase() === name.toLowerCase()))
           throw Error('Choose another playlist name.');
-        const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
-          b.toString(16).padStart(2, '0'),
-        ).join('');
-        await write(['lists', id, { id, name, ids: first ? [first] : [] }]);
+        const id =
+          rename?.id ||
+          Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+            b.toString(16).padStart(2, '0'),
+          ).join('');
+        const template = rename || copy;
+        const list = template && (await read('lists', template.id));
+        if (template && !list) throw Error('Playlist no longer available.');
+        await write(['lists', id, { id, name, ids: list?.ids || (first ? [first] : []) }]);
         dialog.close();
         await refresh();
-        go('lists', id);
+        if (created) created(id);
+        else go('lists', id);
       },
       'primary',
     ),
@@ -540,8 +550,10 @@ const direct = downloader({
   duration,
   go,
   visible: () => view === 'internet',
-  add: async (blob, name) => {
-    const added = await importFile(blob, name, null);
+  lists: () => lists,
+  createList: (initial, created) => newList(null, { initial, created }),
+  add: async (blob, name, toList) => {
+    const added = await importFile(blob, name, toList);
     await refresh();
     return added;
   },
@@ -685,6 +697,8 @@ function render() {
     tools.append(
       btn('All playlists', () => go('lists')),
       btn('Add from library', () => chooseSongs(list)),
+      btn('Rename', () => newList(null, { initial: list.name, rename: list })),
+      btn('Duplicate', () => newList(null, { initial: list.name.slice(0, 63) + ' (copy)', copy: list })),
       btn(
         'Delete playlist',
         async () => {

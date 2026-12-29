@@ -238,13 +238,22 @@ final class WebSource {
   }
 
   private String boundedText(Response response) throws IOException {
+    return boundedText(response, false);
+  }
+
+  String boundedText(Response response, boolean requireComplete) throws IOException {
     ByteArrayOutputStream text = new ByteArrayOutputStream();
     InputStream in = response.body().byteStream();
     byte[] buf = new byte[16384];
-    for (int n; text.size() < 2097152 && (n = in.read(buf)) != -1; ) {
+    int limit = 2097152;
+    for (int n;
+        text.size() < limit
+            && (n = in.read(buf, 0, Math.min(buf.length, limit - text.size()))) != -1; ) {
       monitor.check();
       text.write(buf, 0, n);
     }
+    if (requireComplete && text.size() == limit && in.read() != -1)
+      throw new Rejected("Playlist exceeds 2 MB. Paste a shorter list of links.");
     return text.toString("UTF-8");
   }
 
@@ -330,14 +339,15 @@ final class WebSource {
                 "video[src], audio[src], video source[src], audio source[src],"
                     + " meta[property=og:video], meta[property=og:video:url],"
                     + " meta[property=og:video:secure_url], meta[property=og:audio],"
-                    + " meta[name=twitter:player:stream]")) {
+                    + " meta[property=og:audio:url], meta[property=og:audio:secure_url],"
+                    + " a[download][href], meta[name=twitter:player:stream]")) {
           String label = tag.attr("label");
           if (label.isEmpty()) label = tag.attr("data-quality");
           if (label.isEmpty() && tag.attr("height").matches("[0-9]{2,4}"))
             label = tag.attr("height") + "p";
           candidate(
               urls,
-              tag.absUrl(tag.hasAttr("content") ? "content" : "src"),
+              tag.absUrl(tag.hasAttr("content") ? "content" : tag.hasAttr("href") ? "href" : "src"),
               label.isEmpty() ? "Original" : label);
         }
         for (Element script : doc.select("script[type=application/ld+json]")) {

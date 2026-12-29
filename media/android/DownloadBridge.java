@@ -101,6 +101,54 @@ public class DownloadBridge {
     }
   }
 
+  private WebSource inspectorSource(int token) {
+    WebSource source =
+        new WebSource(
+            WebSource.CLIENT,
+            new WebSource.Monitor() {
+              public void check() throws IOException {
+                if (token != revision) throw new InterruptedIOException();
+                Downloads.network(host);
+              }
+
+              public void progress(long n, long total) {}
+            });
+    current = source;
+    return source;
+  }
+
+  private synchronized void publish(int token, String value) {
+    if (token == revision) review = value;
+  }
+
+  @JavascriptInterface
+  public String collection(String input) {
+    if (input == null || input.trim().isEmpty() || input.length() > 83000)
+      return "Paste a playlist link or a list of HTTPS links.";
+    cancelPreview();
+    final int token = revision;
+    inspector.execute(
+        () -> {
+          if (token != revision) return;
+          try {
+            JSONObject result = new CollectionSource(inspectorSource(token)).load(input);
+            publish(token, result.toString());
+          } catch (Exception e) {
+            try {
+              String message =
+                  e instanceof WebSource.Rejected
+                      ? e.getMessage()
+                      : e instanceof JSONException
+                          ? "Could not read the playlist."
+                          : Downloads.issue(host);
+              publish(token, new JSONObject().put("error", message).toString());
+            } catch (JSONException ignored) {
+            }
+          }
+        });
+    return "";
+  }
+
   @JavascriptInterface
   public String preview(String input) {
     if (input.length() > 83000) return "Shorten the list of links.";
@@ -125,18 +173,7 @@ public class DownloadBridge {
             JSONObject row = new JSONObject();
             try {
               row.put("host", WebSource.checked(url).host());
-              WebSource source =
-                  new WebSource(
-                      WebSource.CLIENT,
-                      new WebSource.Monitor() {
-                        public void check() throws IOException {
-                          if (token != revision) throw new InterruptedIOException();
-                          Downloads.network(host);
-                        }
-
-                        public void progress(long n, long total) {}
-                      });
-              current = source;
+              WebSource source = inspectorSource(token);
               JSONArray found = source.inspect(url), safe = new JSONArray();
               for (int i = 0; i < found.length(); i++) {
                 JSONObject opt = found.getJSONObject(i).put("source", url);
@@ -159,7 +196,7 @@ public class DownloadBridge {
             }
             results.put(row);
           }
-          if (token == revision) review = results.toString();
+          publish(token, results.toString());
         });
     return "";
   }
@@ -170,7 +207,7 @@ public class DownloadBridge {
   }
 
   @JavascriptInterface
-  public void cancelPreview() {
+  public synchronized void cancelPreview() {
     revision++;
     options.clear();
     review = "";
