@@ -18,7 +18,7 @@ public class Main extends Activity {
     private WebView web;
     private DownloadBridge internet;
     private Editor editor;
-    private DocumentBridge documents;
+    private DocumentBridge documents, photos;
     private boolean editPicker;
     void keepAwake(boolean value){runOnUiThread(()->web.setKeepScreenOn(value));}
     @Override protected void onNewIntent(Intent intent){
@@ -59,6 +59,8 @@ public class Main extends Activity {
         if(state==null)internet.accept(getIntent());
         documents=new DocumentBridge(this);
         web.addJavascriptInterface(documents,"HubFiles");
+        photos=new DocumentBridge(this,12);
+        web.addJavascriptInterface(photos,"HubPhotos");
         editor=new Editor(this);
         web.addJavascriptInterface(editor,"HubEditor");
         web.addJavascriptInterface(internet,"HubDownloads");
@@ -74,6 +76,7 @@ public class Main extends Activity {
                         if(!"ready".equals(Downloads.read(Main.this,id).optString("state")))return error(404);
                         return response("application/octet-stream",new FileInputStream(Downloads.path(Main.this,id,".ready")));
                     }
+                    if(path.startsWith("/raster/"))return documents.raster(path.substring(8));
                     if(path.startsWith("/document/"))return documents.pdf(path.substring(10));
                     if(path.equals(Transfers.API))return history();
                     if(path.matches("/saved/"+Transfers.KEY)){
@@ -83,6 +86,8 @@ public class Main extends Activity {
                     switch(path){
                         case "/index.html":type="text/html";break;
                         case "/documents-worker.js":
+                        case "/creative-worker.js":
+                        case "/tools/qr.js":
                         case "/tools/pdf.js":
                         case "/media.js":type="application/javascript";break;
                         case "/media.css":type="text/css";break;
@@ -98,11 +103,13 @@ public class Main extends Activity {
                 if(picker!=null)picker.onReceiveValue(null);
                 picker=callback;
                 boolean multi=params.getMode()==FileChooserParams.MODE_OPEN_MULTIPLE;
+                boolean images=w==web&&multi&&Arrays.toString(params.getAcceptTypes()).contains("image/");
                 boolean playlist=Arrays.toString(params.getAcceptTypes()).contains("text/plain");
                 editPicker=w==web&&!multi&&Arrays.toString(params.getAcceptTypes()).contains("video/");
                 Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType(w!=web||multi||playlist||editPicker?"*/*":"image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,multi);
-                if((multi||editPicker)&&w==web)intent.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"audio/*","video/*"});
+                if(images)intent.setType("image/*");
+                else if((multi||editPicker)&&w==web)intent.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"audio/*","video/*"});
                 try{startActivityForResult(intent,1);}
                 catch(Exception e){picker.onReceiveValue(null);picker=null;}
                 return true;
@@ -157,12 +164,14 @@ public class Main extends Activity {
                 startActivity(app);
             });
         }
-        @JavascriptInterface public void laptopTools(){
+        @JavascriptInterface public void laptopTools(){openTool("");}
+        @JavascriptInterface public void openTool(String id){
+            if(id==null || !id.matches("[a-z0-9-]{0,64}"))return;
             runOnUiThread(()->{
                 Transfers.Session session=Transfers.session;
                 if(session==null||session.cookie()==null){message("Pair the laptop under Transfers first.");return;}
                 if(tools!=null)return;
-                tools=new Tools(Main.this,session,chooser);
+                tools=new Tools(Main.this,session,chooser,id);
                 web.setVisibility(View.GONE);
                 container.addView(tools);
             });
@@ -227,7 +236,9 @@ public class Main extends Activity {
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
         boolean ok=result==RESULT_OK&&data!=null;
-        if(request>=8&&request<=11){
+        if(request==12){
+            photos.result(request,ok?data:null);
+        }else if(request>=8&&request<=11){
             documents.result(request,ok?data:null);
         }else if(request==7){
             editor.destination(ok&&content(data.getData())?data.getData():null);
@@ -268,8 +279,8 @@ public class Main extends Activity {
                 result->{if(tools==current&&!"true".equals(result))closeTools("library");});
             return;
         }
-        web.evaluateJavascript("(()=>{let d=document.querySelector('dialog');if(d?.open){d.close();return true}return false})()",
+        web.evaluateJavascript("(()=>{let d=document.querySelector('dialog');if(d?.open){d.close();return true}return window.hubBack?.()||false})()",
             result->{if(!"true".equals(result))moveTaskToBack(true);});
     }
-    @Override protected void onDestroy(){documents.close();editor.close();internet.close();if(tools!=null)tools.dispose();cleanup();web.destroy();super.onDestroy();}
+    @Override protected void onDestroy(){photos.close();documents.close();editor.close();internet.close();if(tools!=null)tools.dispose();cleanup();web.destroy();super.onDestroy();}
 }

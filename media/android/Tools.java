@@ -20,7 +20,7 @@ final class Tools extends WebView {
     private volatile boolean closed;
     private static final String FILE="/api/(jobs/[a-f0-9]+/(files/[0-9]+|zip)|shuttle/files/[a-zA-Z0-9_-]+|download-history/[0-9]+/file)";
 
-    Tools(Main host, Transfers.Session source, WebChromeClient picker) {
+    Tools(Main host, Transfers.Session source, WebChromeClient picker,String tool) {
         super(host);
         activity=host;
         session=source;
@@ -76,7 +76,7 @@ final class Tools extends WebView {
             }
         });
         CookieManager.getInstance().setCookie(base+"/api/",session.cookie()+"; Path=/api/; HttpOnly; SameSite=Strict",
-            accepted->{if(closed)return;if(accepted)loadUrl(base+"/index.html");else host.message("Cannot start the paired session.");});
+            accepted->{if(closed)return;if(accepted)loadUrl(base+"/index.html"+(tool.isEmpty()?"":"?tool="+Uri.encode(tool)));else host.message("Cannot start the paired session.");});
     }
     private WebResourceResponse blocked(){
         return new WebResourceResponse("application/json","UTF-8",403,"Offline",null,new ByteArrayInputStream(new byte[0]));

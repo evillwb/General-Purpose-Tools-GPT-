@@ -1,3 +1,5 @@
+import { dashboard } from './dashboard.js';
+import { creative } from './creative.js';
 import { documents } from './documents.js';
 import { editor } from './editor.js';
 import { downloader } from './downloads.js';
@@ -76,7 +78,7 @@ const videoName = /\.(mp4|webm|mkv|mov|m4v)$/i;
 let db,
   songs = [],
   lists = [],
-  view = 'library',
+  view = native?.openTool ? 'home' : 'library',
   listId = null,
   search = '',
   sort = 'recent',
@@ -540,6 +542,7 @@ setInterval(remember, 5000);
 function go(tab, id = null) {
   if (view === 'studio') studio.pause();
   if (tab === 'studio') stop();
+  if (tab !== 'transfers') requested = '';
   view = tab;
   listId = id;
   search = '';
@@ -547,6 +550,10 @@ function go(tab, id = null) {
   sort = id ? 'custom' : 'recent';
   note('');
   render();
+  if (home) {
+    if (tab === 'home') home.restore();
+    else window.scrollTo(0, 0);
+  }
 }
 const tabs = { library: 'Library', lists: 'Playlists', transfers: 'Transfers' };
 const direct = downloader({
@@ -573,6 +580,18 @@ const studio = editor({ $, el, block, btn, text, sizes, read, go, visible: () =>
 if (studio) tabs.studio = 'Media editor';
 const files = documents({ $, el, block, btn, text, sizes, visible: () => view === 'documents' });
 if (files) tabs.documents = 'Files & PDF';
+const photos = native?.openTool ? creative({ $, el, block, btn, text, sizes }) : null;
+const home = native?.openTool
+  ? dashboard({ $, el, block, btn, text, go, native, openLaptop, files, studio, photos, modal })
+  : null;
+let requested = '';
+if (home)
+  window.hubBack = () => {
+    if (view === 'home') return home.clear();
+    if (view === 'lists' && listId) go('lists');
+    else go('home');
+    return true;
+  };
 for (const tab of Object.keys(tabs)) $(tab).onclick = () => go(tab);
 function select(options, value, fn) {
   return el(
@@ -678,11 +697,14 @@ function render() {
     tools = $('tools'),
     content = $('content');
   if (listId && !list) listId = null;
-  $('title').textContent = list?.name || tabs[view];
+  home?.header(view);
+  $('title').textContent = list?.name || tabs[view] || (view === 'home' ? 'Toolbox' : 'Photos & QR');
   for (const tab of Object.keys(tabs)) $(tab).setAttribute('aria-pressed', String(view === tab));
   tools.replaceChildren();
   content.replaceChildren();
-  $('add').hidden = ['internet', 'studio', 'documents'].includes(view);
+  $('add').hidden = ['internet', 'studio', 'documents', 'home', 'photos'].includes(view);
+  if (view === 'home') return home.render();
+  if (view === 'photos') return photos.render();
   if (view === 'documents') return files.render();
   if (view === 'studio') return studio.render();
   if (view === 'internet') return direct.render();
@@ -821,14 +843,18 @@ async function connect(address, pin) {
   }
   repaint();
 }
-function openLaptop() {
-  if (native.paired?.()) native.laptopTools();
-  else {
+function openLaptop(id) {
+  const tool = typeof id === 'string' ? id : '';
+  if (native.paired?.()) {
+    if (tool) native.openTool(tool);
+    else native.laptopTools();
+  } else {
+    requested = tool;
     go('transfers');
     note('On the laptop, enable Phone sharing. Enter the address and PIN here.');
   }
 }
-if (native?.phoneTools) {
+if (native?.phoneTools && !home) {
   const shortcuts = block(
     'row shortcuts',
     btn('Phone tools', () => native.phoneTools()),
@@ -860,6 +886,11 @@ function transfers() {
       load.disabled = address.disabled = pin.disabled = true;
       try {
         await connect(address.value.trim(), code);
+        if (connected && requested && native?.paired?.() && view === 'transfers') {
+          const selected = requested;
+          requested = '';
+          native.openTool(selected);
+        }
       } finally {
         load.disabled = address.disabled = pin.disabled = false;
       }
@@ -1125,7 +1156,7 @@ async function start() {
   }
   if (native)
     window.returnFromTools = (action) => {
-      if (action === 'library') return;
+      if (action === 'library') return home ? go('home') : undefined;
       if (action === 'pair') return go('transfers');
       fromHistory(Number(action)).catch(fail);
     };

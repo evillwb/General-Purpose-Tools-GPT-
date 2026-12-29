@@ -1,5 +1,6 @@
 """Drive the real Hub + Media integration at Windows and mobile widths."""
 
+import json
 import os
 import socket
 import sys
@@ -90,17 +91,32 @@ with TemporaryDirectory() as directory:
             # Exercise the exact paired dashboard HTML shipped inside the signed APK.
             from zipfile import ZipFile
 
-            apk = ROOT / "media/.build/release/GPT-Hub-5.2.3.apk"
+            apk = ROOT / "media/.build/release/GPT-Hub-5.2.4.apk"
             with ZipFile(apk) as package:
                 dashboard = package.read("assets/tools/index.html")
             phone = browser.new_page(viewport=dict(width=360, height=780))
             phone.set_default_timeout(6000)
             phone.route(
-                url + "/index.html",
+                url + "/index.html*",
                 lambda r: r.fulfill(body=dashboard, content_type="text/html"),
             )
             phone.route(
                 url + "/back-to-library*", lambda r: r.fulfill(body="Return to library")
+            )
+            catalog = json.loads((ROOT / "media/web/catalog.json").read_text())
+            shortcuts = [(entry[0], entry[1]) for entry in catalog]
+            shortcuts.extend(
+                [
+                    ("workflow", "Create a Workflow"),
+                    ("shuttle", "Clipboard & file shelf"),
+                ]
+            )
+            for key, label in shortcuts:
+                phone.goto(url + "/index.html?tool=" + key)
+                expect(phone.locator("#dialog")).to_be_visible()
+                expect(phone.locator("#dialog-title")).to_have_text(label)
+            print(
+                "Verified all", len(shortcuts), "paired shortcuts on a phone viewport"
             )
             phone.goto(url + "/index.html")
             expect(phone.locator(".tile")).to_have_count(56)

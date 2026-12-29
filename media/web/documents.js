@@ -1,3 +1,4 @@
+import { markup } from './markup.js';
 export function documents({ $, el, block, btn, text, sizes, visible }) {
   const api = window.HubFiles;
   if (!api) return null;
@@ -28,7 +29,49 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
     {},
     el('option', { value: 'pdf' }, 'One PDF'),
     el('option', { value: 'zip' }, 'One PDF per page · ZIP'),
+    el('option', { value: 'jpg' }, 'PDF to JPG · ZIP'),
+    el('option', { value: 'compact' }, 'Compress · image-only PDF'),
+    el('option', { value: 'compare' }, 'Visual comparison PDF'),
+    el('option', { value: 'forms' }, 'Fill a PDF form'),
+    el('option', { value: 'ink' }, 'Sign or draw on a PDF'),
   );
+  const editing = () => ['ink', 'forms'].includes(format.value);
+  const draft = markup({ el, btn, block, text });
+  const margin = el('input', { type: 'number', min: 0, max: 40, value: 0 });
+  const mark = el('input', { maxLength: 80, placeholder: 'Optional text' });
+  const numbers = el('input', { type: 'checkbox' });
+  const extras = el(
+    'details',
+    {},
+    text('summary', 'Crop, watermark & page numbers'),
+    block(
+      'stack',
+      el('label', {}, 'Crop each edge (%)', margin),
+      el('label', {}, 'Watermark', mark),
+      el('label', { className: 'row net-toggle' }, numbers, 'Add page numbers'),
+      text('small', 'Crop hides margins. It does not remove sensitive content.'),
+    ),
+  );
+  const raster = () => ['jpg', 'compact', 'compare'].includes(format.value);
+  const warning = text('small', '');
+  function refreshOptions() {
+    extras.hidden = !api.beginAsset || raster() || editing();
+    if (mode === 'pdf') draft.show(checked(), format.value);
+    for (const range of root.querySelectorAll('.doc-options input')) range.disabled = editing();
+    warning.hidden = !raster() && !editing();
+    warning.textContent =
+      format.value === 'compact'
+        ? 'Creates an image-only PDF. Searchable text, links and forms are lost. File size can increase.'
+        : 'Saves the selected pages as JPEG images in a ZIP.';
+    if (format.value === 'compare')
+      warning.textContent =
+        'Select two PDFs with the same number of pages or matching ranges, up to 20 pairs. Changed pixels appear in red over a faded copy of the second page. Small shifts may highlight whole lines. This does not compare text.';
+    if (editing())
+      warning.textContent = 'This exports the entire file. Ranges and rotation are ignored.';
+    for (const angle of root.querySelectorAll('.doc-options select'))
+      angle.disabled = raster() || editing();
+  }
+  format.onchange = refreshOptions;
   const filtered = () =>
     items.filter((x) =>
       mode === 'pdf' ? x.pdf : x.name.toLowerCase().includes(query.value.trim().toLowerCase()),
@@ -44,7 +87,9 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
     const now = api.status();
     if (!force && raw === now) return;
     raw = now;
+    const previous = state;
     state = JSON.parse(now);
+    if (state.share && !previous.share) draft.reset();
     const incoming = new Map(state.items.map((x) => [x.id, x]));
     items = items.filter((x) => incoming.has(x.id));
     const old = new Set(items.map((x) => x.id));
@@ -123,12 +168,16 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
       count + ' selected · ' + (selection.some((x) => x.size < 0) ? 'Size unknown' : sizes(size));
     $('stats').textContent = stats;
     actions.replaceChildren();
-    if (!count) return;
+    if (!count) {
+      if (mode === 'pdf') draft.reset();
+      return;
+    }
     function operate(kind, name) {
       run(() => api.files(kind, JSON.stringify(selection.map((x) => x.id)), name));
       toolbar.scrollIntoView({ block: 'start' });
     }
     const summary = text('strong', stats);
+    refreshOptions();
     if (mode === 'pdf') {
       title.placeholder = 'Combined';
       actions.append(
@@ -136,6 +185,9 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
           'box stack',
           summary,
           el('label', {}, 'Export as', format),
+          warning,
+          draft.panel,
+          extras,
           el('label', {}, 'Output name', title),
           text(
             'small',
@@ -150,6 +202,9 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
           'box stack',
           summary,
           count === 1 ? btn('Save As', () => operate('save', '')) : null,
+          count === 1 && /\.zip$/i.test(selection[0].name)
+            ? btn('Extract ZIP to folder', () => operate('extract', ''))
+            : null,
           el('label', {}, 'ZIP name', zipTitle),
           btn('Create ZIP', () => operate('zip', zipTitle.value.trim() || 'Files'), 'primary'),
           el('label', {}, 'Copy name prefix (optional)', prefix),
@@ -246,7 +301,7 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
         'small',
         pdf
           ? 'Merge or extract pages in list order. Enter ranges like 1, 3-5 or 5-2 for reverse order.'
-          : 'Choose files or a folder’s top level. Only checked, visible files are included. Up to 200 files.',
+          : 'Choose files or a folder’s top level. Only checked, visible files are included. Select one ZIP to extract it.',
       ),
     );
     buttons.append(
@@ -275,6 +330,11 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
           ) {
             query.value = prefix.value = title.value = zipTitle.value = '';
             format.value = 'pdf';
+            mark.value = '';
+            margin.value = 0;
+            numbers.checked = false;
+            extras.open = false;
+            draft.reset();
             run(() => api.remove('*'));
           }
         }),
@@ -290,7 +350,24 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
   }
   function create(selection, size, countOnly = false) {
     if (size > 64 * 1024 * 1024) return problem('Select up to 64 MB of PDFs.');
-    const split = format.value === 'zip';
+    const split = ['zip', 'jpg'].includes(format.value);
+    if (!countOnly && format.value === 'compare' && selection.length !== 2)
+      return problem('Choose exactly two PDFs to compare.');
+    if (!countOnly && !editing() && !raster() && (!margin.validity.valid || !margin.value))
+      return problem('Enter a crop from 0 to 40 percent.');
+    if (!countOnly && !editing() && !raster() && /[^ -~]/.test(mark.value))
+      return problem('Use basic Latin letters, numbers and punctuation for the watermark.');
+    const edit = !countOnly && editing() ? draft.data() : null;
+    if (!countOnly && editing() && (!edit || selection.length !== 1))
+      return problem('Select a single PDF and load fields or draw first.');
+    const settings = {
+      edit,
+      compare: format.value === 'compare',
+      raster: raster(),
+      mark: mark.value.trim(),
+      numbers: numbers.checked,
+      margin: +margin.value,
+    };
     const fail = (msg) => {
       stopWorker();
       api.cancel();
@@ -299,7 +376,11 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
     };
     try {
       error = '';
-      if (!countOnly && !api.begin(title.value.trim() || 'Combined', split))
+      const name = title.value.trim() || 'Combined';
+      if (
+        !countOnly &&
+        !(format.value === 'jpg' ? api.beginAsset(name, 'jpg', true) : api.begin(name, split))
+      )
         return problem('Unable to start. Check free space.');
       worker = new Worker('/documents-worker.js');
       progress = 'Preparing pages…';
@@ -322,7 +403,7 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
           update(true);
         }
       };
-      worker.postMessage({ items: selection, split, countOnly });
+      worker.postMessage({ items: selection, split, countOnly, settings });
     } catch (e) {
       fail('Could not open the PDF tools.');
     }
@@ -331,6 +412,29 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
     if (state.state !== 'idle') update();
   }, 500);
   return {
+    select(id) {
+      if (worker || (state.state && state.state !== 'idle')) return;
+      mode = ['files', 'extract'].includes(id) ? 'files' : 'pdf';
+      if (mode === 'files') {
+        query.value = id === 'extract' ? '.zip' : '';
+        return;
+      }
+      if (id === 'documents') return;
+      format.value =
+        {
+          compare: 'compare',
+          forms: 'forms',
+          sign: 'ink',
+          edit: 'ink',
+          'pdf-to-jpg': 'jpg',
+          compress: 'compact',
+          split: 'zip',
+        }[id] || 'pdf';
+      extras.open = ['crop', 'page-numbers', 'watermark'].includes(id);
+      mark.value = '';
+      margin.value = 0;
+      numbers.checked = id === 'page-numbers';
+    },
     render() {
       $('content').append(root);
       if (!worker) update(true);

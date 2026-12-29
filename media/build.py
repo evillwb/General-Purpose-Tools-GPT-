@@ -130,6 +130,7 @@ def android():
         )
     shutil.copy(legacy / "Apache-2.0.txt", ASSETS)
     shutil.copy("android/documents-worker.js", ASSETS)
+    shutil.copy("android/creative-worker.js", ASSETS)
     tools = ASSETS / "tools"
     tools.mkdir()
     for name in [
@@ -237,7 +238,7 @@ def android():
             env=env,
         )
         key.chmod(0o600)
-    apk = OUT / "GPT-Hub-5.2.3.apk"
+    apk = OUT / "GPT-Hub-5.2.4.apk"
     run(
         t / "apksigner",
         "sign",

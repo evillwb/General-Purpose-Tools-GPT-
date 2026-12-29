@@ -20,7 +20,8 @@ export function editor({ $, el, block, btn, text, sizes, read, go, visible }) {
     originalBytes = 0,
     last = '',
     playbackEnd = null,
-    controls;
+    controls,
+    preferred;
   function idle() {
     heading.textContent = 'Choose audio or video';
     detail.textContent =
@@ -143,6 +144,7 @@ export function editor({ $, el, block, btn, text, sizes, read, go, visible }) {
       {},
       presets.map(([value, label]) => el('option', { value }, label)),
     );
+    if (preferred && presets.some(([id]) => id === preferred)) mode.value = preferred;
     const mute = el('input', { type: 'checkbox' });
     const silent = el('label', { className: 'row net-toggle' }, mute, 'Remove sound');
     const estimate = text('small', '');
@@ -328,6 +330,14 @@ export function editor({ $, el, block, btn, text, sizes, read, go, visible }) {
   return {
     library,
     pause: () => preview.pause(),
+    select(id) {
+      preferred = id === 'video-compress' ? 'balanced' : id === 'trim' ? 'trim' : null;
+      const menu = controls?.querySelector('select');
+      if (menu && preferred && Array.from(menu.options).some((o) => o.value === preferred)) {
+        menu.value = preferred;
+        menu.onchange();
+      }
+    },
     render() {
       $('stats').textContent = 'On this phone · No internet required';
       $('content').append(panel);

@@ -47,15 +47,122 @@ async function read(item) {
     );
   }
 }
-async function add(doc, source, picks, rotation) {
+let serial = 0;
+async function add(doc, source, picks, rotation, settings) {
   const pages = await doc.copyPages(source, picks);
   for (const page of pages) {
     page.setRotation(degrees((page.getRotation().angle + rotation) % 360));
+    const { x, y, width: w, height: h } = page.getCropBox();
+    const inset = settings.margin / 100;
+    if (inset) page.setCropBox(x + w * inset, y + h * inset, w * (1 - 2 * inset), h * (1 - 2 * inset));
+    if (settings.mark || settings.numbers) {
+      const font = await doc.embedFont(PDFLib.StandardFonts.Helvetica);
+      const rotation = (page.getRotation().angle + 360) % 360;
+      const W = rotation % 180 ? h : w,
+        H = rotation % 180 ? w : h;
+      const stamp = (label, opacity, size, lower) => {
+        const unit = font.widthOfTextAtSize(label, 1);
+        size = Math.min(size, (W * (0.95 - 2 * inset)) / unit);
+        const a = (W - unit * size) / 2,
+          b = lower ? inset * H + Math.min(14, H * 0.04) : H / 2 - size / 3;
+        const [dx, dy] = { 0: [a, b], 90: [w - b, a], 180: [w - a, h - b], 270: [b, h - a] }[rotation];
+        page.drawText(label, { font, size, x: x + dx, y: y + dy, opacity, rotate: degrees(rotation) });
+      };
+      if (settings.mark) stamp(settings.mark, 0.24, 48, false);
+      if (settings.numbers) stamp(String(++serial), 1, 11, true);
+    }
     doc.addPage(page);
   }
 }
+async function raster(doc, item, pick, compact) {
+  const res = await fetch('/raster/' + item.id + '/' + pick + '/' + (compact ? 'compact' : 'full'), {
+    cache: 'no-store',
+  });
+  if (!res.ok) throw Error('Page rendering failed. Choose a local, readable PDF.');
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (!compact) return emit(bytes);
+  const image = await doc.embedJpg(bytes);
+  const page = doc.addPage([image.width / 2, image.height / 2]);
+  page.drawImage(image, { width: page.getWidth(), height: page.getHeight() });
+}
+// Render each pair at a bounded resolution. Keep the second page visible for context.
+async function compare(items) {
+  if (items.length !== 2) throw Error('Select two PDFs.');
+  const [before, after] = items;
+  const ranges = [];
+  for (const item of items) {
+    total = 0;
+    const doc = await read(item);
+    ranges.push(range(item.range, doc.getPageCount(), 20));
+  }
+  if (ranges[0].length !== ranges[1].length)
+    throw Error('Choose equal page counts using the Pages fields.');
+  const output = await PDFDocument.create();
+  const canvas = new OffscreenCanvas(1, 1);
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  async function pixels(item, index, first) {
+    const res = await fetch('/raster/' + item.id + '/' + index + '/compare', { cache: 'no-store' });
+    if (!res.ok) throw Error('Could not render that page. Choose a local PDF.');
+    const page = await createImageBitmap(await res.blob());
+    try {
+      if (first) {
+        canvas.width = page.width;
+        canvas.height = page.height;
+      } else if (Math.abs((page.width * canvas.height) / (canvas.width * page.height) - 1) > 0.01) {
+        throw Error('Compared pages must have the same proportions.');
+      }
+      ctx.drawImage(page, 0, 0, canvas.width, canvas.height);
+      return ctx.getImageData(0, 0, canvas.width, canvas.height);
+    } finally {
+      page.close();
+    }
+  }
+  for (let i = 0; i < ranges[0].length; i++) {
+    postMessage({ progress: 'Comparing pair ' + (i + 1) + ' of ' + ranges[0].length });
+    const a = ranges[0][i],
+      b = ranges[1][i];
+    const left = (await pixels(before, a, true)).data;
+    const right = await pixels(after, b, false);
+    const data = right.data;
+    let changed = false;
+    for (let j = 0; j < data.length; j += 4) {
+      if (
+        Math.max(
+          Math.abs(data[j] - left[j]),
+          Math.abs(data[j + 1] - left[j + 1]),
+          Math.abs(data[j + 2] - left[j + 2]),
+        ) > 45
+      ) {
+        data[j] = 226;
+        data[j + 1] = 18;
+        data[j + 2] = 32;
+        changed = true;
+      } else {
+        const gray = 100 + (data[j] + data[j + 1] + data[j + 2]) / 5;
+        data[j] = data[j + 1] = data[j + 2] = gray;
+      }
+    }
+    ctx.putImageData(right, 0, 0);
+    const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.9 });
+    const image = await output.embedJpg(await blob.arrayBuffer());
+    const width = 520,
+      height = (width * image.height) / image.width;
+    const page = output.addPage([width, height + 28]);
+    page.drawImage(image, { width, height });
+    page.drawText(
+      'First p.' +
+        (a + 1) +
+        ' / Second p.' +
+        (b + 1) +
+        '   -   ' +
+        (changed ? 'Visual changes marked in red' : 'No visible changes detected'),
+      { x: 10, y: height + 9, size: 11 },
+    );
+  }
+  await emit(output);
+}
 async function emit(doc) {
-  const bytes = await doc.save();
+  const bytes = doc instanceof Uint8Array ? doc : await doc.save();
   // Wait for the native writer between chunks so large selections cannot flood the UI thread.
   for (let i = 0; i < bytes.length; i += 196608) {
     const end = Math.min(i + 196608, bytes.length);
@@ -68,9 +175,70 @@ async function emit(doc) {
     });
   }
 }
-onmessage = async ({ data: { items, split, countOnly } }) => {
+function getFields(doc) {
+  return doc
+    .getForm()
+    .getFields()
+    .filter((f) => !f.isReadOnly())
+    .flatMap((f) => {
+      const name = f.getName();
+      if (f instanceof PDFLib.PDFTextField && !f.isPassword())
+        return [{ name, kind: 'text', value: f.getText() || '' }];
+      if (f instanceof PDFLib.PDFCheckBox) return [{ name, kind: 'check', value: f.isChecked() }];
+      if (f instanceof PDFLib.PDFDropdown)
+        return [{ name, kind: 'choice', value: f.getSelected()[0] || '', options: f.getOptions() }];
+      if (f instanceof PDFLib.PDFRadioGroup)
+        return [{ name, kind: 'choice', value: f.getSelected() || '', options: f.getOptions() }];
+      return [];
+    });
+}
+async function edit(doc, data) {
+  if (doc.getPageCount() > 500) throw Error('Use a document with up to 500 pages.');
+  if (data.ink) {
+    const page = doc.getPage(data.index);
+    const { x, y, width: w, height: h } = page.getCropBox();
+    const angle = ((page.getRotation().angle % 360) + 360) % 360;
+    const [dx, dy] = { 0: [0, 0], 90: [w, 0], 180: [w, h], 270: [0, h] }[angle];
+    page.drawImage(await doc.embedPng(data.ink), {
+      x: x + dx,
+      y: y + dy,
+      width: angle % 180 ? h : w,
+      height: angle % 180 ? w : h,
+      rotate: degrees(angle),
+    });
+  } else {
+    const form = doc.getForm();
+    for (const { name, kind, value } of data.fields) {
+      const f = form.getField(name);
+      if (f.isReadOnly()) continue;
+      if (kind === 'text') f.setText(value);
+      else if (kind === 'check') value ? f.check() : f.uncheck();
+      else if (value) f.select(value);
+      else f.clear();
+    }
+    if (data.flatten) form.flatten();
+  }
+  await emit(doc);
+}
+onmessage = async ({ data: { items, split, countOnly, settings, inspect } }) => {
   let file = '';
   try {
+    if (inspect) {
+      file = inspect.name;
+      postMessage({ fields: getFields(await read(inspect)) });
+      return;
+    }
+    if (!countOnly && settings.compare) {
+      await compare(items);
+      postMessage({ done: true });
+      return;
+    }
+    if (settings.edit) {
+      file = items[0].name;
+      await edit(await read(items[0]), settings.edit);
+      postMessage({ done: true });
+      return;
+    }
     const merged = split || countOnly ? null : await PDFDocument.create();
     for (const item of items) {
       file = item.name;
@@ -80,13 +248,18 @@ onmessage = async ({ data: { items, split, countOnly } }) => {
       postMessage({ id: item.id, count });
       if (countOnly) continue;
       const picks = range(item.range, count, split ? 50 : 500);
-      if (split) {
+      if (settings.raster) {
+        for (const pick of picks) {
+          postMessage({ progress: 'Rendering page ' + (pick + 1) + ' of ' + count });
+          await raster(merged, item, pick, !split);
+        }
+      } else if (split) {
         for (const pick of picks) {
           const doc = await PDFDocument.create();
-          await add(doc, source, [pick], item.rotation);
+          await add(doc, source, [pick], item.rotation, settings);
           await emit(doc);
         }
-      } else await add(merged, source, picks, item.rotation);
+      } else await add(merged, source, picks, item.rotation, settings);
     }
     if (merged) await emit(merged);
     postMessage({ done: true });

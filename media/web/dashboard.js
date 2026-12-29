@@ -1,0 +1,292 @@
+import catalog from './catalog.json';
+
+const paths = {
+  library: 'M3 4v16M8 4v16M13 5l4-1 4 15-4 1z',
+  lists: 'M3 5h12M3 10h12M3 15h7M15 17a3 3 0 1 0 0 .1V7l6-2v4l-6 2',
+  studio: 'M4 4h16v16H4zM4 9h16M8 4l3 5m3-5 3 5M10 12l5 3-5 3z',
+  internet: 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
+  documents: 'M5 3h9l5 5v13H5zM14 3v6h5M9 13h6m-6 4h4',
+  photos: 'M3 4h18v16H3zM4 17l6-6 5 5 3-3 3 3M16 8a1 1 0 1 0 0 .1',
+  transfers: 'M3 8h17l-5-5M21 16H4l5 5',
+  laptop: 'M4 5h16v12H4zM2 20h20',
+  files: 'M2 6h8l2 2h10v12H2z',
+  star: 'M12 3l2.9 5.7 6.3 1-4.6 4.5 1.1 6.3-5.7-3-5.7 3 1.1-6.3-4.6-4.5 6.3-1z',
+  home: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  search: 'M17 10a7 7 0 1 0 0 .1M15.5 15.5 21 21',
+  qr: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h4v4h-4m-3 0v-1',
+};
+function icon(key) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg'),
+    path = document.createElementNS(ns, 'path');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  path.setAttribute('d', paths[key] || paths.home);
+  svg.append(path);
+  return svg;
+}
+const extras = [
+  ['local-resize', 'Resize photos', 'Photos', 'Fit photos within a bounding box.'],
+  ['local-convert', 'Convert photos', 'Photos', 'Export JPEG, PNG or WebP.'],
+  ['local-clean', 'Remove photo metadata', 'Photos', 'Re-encode photos without EXIF or GPS.'],
+  ['local-scan', 'Scan to PDF', 'Photos', 'Combine pictures into a PDF.'],
+  ['local-qr', 'Create QR code', 'Utilities', 'Encode a web address or Wi-Fi details.'],
+  ['workflow', 'Create a Workflow', 'Workflow', 'Chain several tools into one run.'],
+  ['shuttle', 'Clipboard & file shelf', 'Shuttle', 'Send text and files between devices.'],
+  ['screen-record', 'Screen recorder', 'Android', 'Use the system recorder from Quick Settings.'],
+];
+const personal = [
+  ['library', 'Library', 'Media', 'Import and play local audio and video.'],
+  ['lists', 'Playlists', 'Media', 'Organize offline tracks.'],
+  ['studio', 'Media editor', 'Media', 'Trim, compress or mute video and extract M4A audio.'],
+  ['documents', 'Files & PDF', 'Files', 'Organize documents and create archives.'],
+  ['files', 'File manager', 'Files', 'Copy, number, archive or unpack files.'],
+  ['photos', 'Photo tools', 'Photos', 'Resize, convert or compress images.'],
+  ['transfers', 'Transfers', 'Laptop', 'Pair and import from download history.'],
+  ['legacy', 'Phone tools', 'Utilities', 'Open the classic photo, scan and QR utilities.'],
+];
+const photoModes = {
+  'local-resize': 'resize',
+  'local-convert': 'convert',
+  'local-clean': 'clean',
+  'local-scan': 'scan',
+  'local-qr': 'qr',
+  'jpg-to-pdf': 'scan',
+  'scan-to-pdf': 'scan',
+  images: 'resize',
+  'photo-size': 'compress',
+  scrub: 'clean',
+  'file-converter': 'convert',
+  photos: 'resize',
+};
+const pdfModes = [
+  'compare',
+  'forms',
+  'sign',
+  'edit',
+  'merge',
+  'split',
+  'organize',
+  'rotate',
+  'crop',
+  'watermark',
+  'page-numbers',
+  'pdf-to-jpg',
+  'compress',
+];
+const descriptions = {
+  compare: 'Highlight visual changes between two PDFs, up to 20 page pairs.',
+  forms: 'Fill common text, check and choice fields. Optionally flatten them.',
+  sign: 'Draw a visual signature on one PDF page.',
+  edit: 'Draw or highlight on one PDF page.',
+  trim: 'Re-encode a selected time range to MP4 or M4A.',
+  download: 'Public HTTPS files, posts and supported playlists.',
+  scrub: 'Remove metadata from photos by re-encoding.',
+  'scan-to-pdf': 'Combine selected photos into a PDF.',
+  'file-converter': 'Convert photos to JPEG, WebP or PNG. Use Media editor for MP4 or M4A.',
+  organize: 'Reorder or extract pages with ranges.',
+  watermark: 'Add a text watermark to the selected pages.',
+  crop: 'Trim equal margins from each edge.',
+  compress: 'Flatten pages to smaller JPEG images. Text will no longer be searchable.',
+  extract: 'Extract a standard ZIP to a folder you choose.',
+};
+export function dashboard({
+  $,
+  el,
+  block,
+  btn,
+  text,
+  go,
+  native,
+  openLaptop,
+  files,
+  studio,
+  photos,
+  modal,
+}) {
+  const home = block('stack hub-home'),
+    search = el('input', { type: 'search', placeholder: 'Search all tools', autocomplete: 'off' });
+  const filters = block('row hub-filters'),
+    cards = block('hub-cards'),
+    list = block('stack hub-list');
+  const heading = block('row hub-heading');
+  const tools = [...personal, ...extras, ...catalog];
+  const pins = new Set(JSON.parse(localStorage.getItem('hub-pins') || '[]'));
+  let filter = 'All',
+    scroll = 0;
+  const route = (id) =>
+    photoModes[id]
+      ? 'photos'
+      : pdfModes.includes(id)
+        ? 'documents'
+        : ['trim', 'video-compress'].includes(id)
+          ? 'studio'
+          : id === 'download'
+            ? 'internet'
+            : id === 'extract'
+              ? 'files'
+              : personal.some((x) => x[0] === id)
+                ? id
+                : null;
+  const fast = [
+    ['library', 'Library', 'Audio & video'],
+    ['download', 'Downloads', 'Public links'],
+    ['studio', 'Media editor', 'Trim & compress'],
+    ['documents', 'Files & PDF', 'Pages & ZIPs'],
+    ['photos', 'Photo tools', 'Resize & convert'],
+    ['local-qr', 'QR code', 'Web & Wi-Fi'],
+  ];
+  const brand = btn('', () => go('home'), 'brand');
+  brand.append(
+    el('img', { src: 'icon.png', width: 34, height: 34, alt: '' }),
+    text('strong', 'GPT Hub'),
+  );
+  const back = btn('All tools', () => go('home'), 'hub-back');
+  back.prepend(icon('home'));
+  const pair = btn('', () => go('transfers'), 'hub-pair');
+  const nav = document.querySelector('nav');
+  nav.hidden = true;
+  document.querySelector('header').replaceChildren(brand, back, pair, nav);
+  document.body.classList.add('has-hub');
+  function launch(id, remote = false) {
+    scroll = window.scrollY;
+    const dest = route(id);
+    if (id === 'screen-record')
+      return modal(
+        text('h2', 'Screen recorder'),
+        text(
+          'p',
+          'Swipe down twice and tap Screen record in Android Quick Settings. If it is missing, edit your tiles to add it. You can trim the saved recording in Media editor.',
+        ),
+        btn('Open media editor', () => {
+          document.querySelector('dialog').close();
+          go('studio');
+        }),
+      );
+    if (remote || !dest) return openLaptop(id);
+    if (id === 'legacy') return native.phoneTools();
+    if (dest === 'photos') photos.select(photoModes[id]);
+    if (dest === 'documents' || dest === 'files') files.select(id);
+    if (dest === 'studio') studio.select(id);
+    go(dest === 'files' ? 'documents' : dest);
+  }
+  function symbol(id) {
+    const dest = id === 'local-qr' ? 'qr' : route(id) || 'laptop';
+    return block('hub-icon ' + dest, icon(dest));
+  }
+  for (const [id, label, caption] of fast) {
+    const button = btn('', () => launch(id), 'hub-fast');
+    button.append(symbol(id), block('grow', text('strong', label), text('small', caption)));
+    cards.append(button);
+  }
+  const category = el(
+    'select',
+    {},
+    el('option', { value: '' }, 'All categories'),
+    ...[...new Set(tools.map((x) => x[2]))].sort().map((x) => el('option', { value: x }, x)),
+  );
+  category.setAttribute('aria-label', 'Category');
+  function paint() {
+    const query = search.value.trim().toLowerCase();
+    const remote = filter === 'Laptop';
+    cards.hidden = !!query || filter !== 'All' || !!category.value;
+    for (const b of filters.children) b.setAttribute('aria-pressed', String(b.textContent === filter));
+    const shown = tools.filter(([id, name, group, desc]) => {
+      if (category.value && category.value !== group) return false;
+      if (filter === 'Pinned' && !pins.has(id)) return false;
+      if (filter === 'Offline' && (!route(id) || ['download', 'transfers'].includes(id))) return false;
+      if (remote && !catalog.some((x) => x[0] === id) && !['workflow', 'shuttle'].includes(id))
+        return false;
+      return [name, group, desc, descriptions[id]].join(' ').toLowerCase().includes(query);
+    });
+    if (!query && filter === 'All') shown.sort(([a], [b]) => Number(pins.has(b)) - Number(pins.has(a)));
+    heading.replaceChildren(
+      text('h2', (query ? 'Results' : filter === 'All' ? 'All tools' : filter) + ' · ' + shown.length),
+      category,
+    );
+    list.replaceChildren();
+    for (const [id, name, group, desc] of shown) {
+      const paired = remote || !route(id);
+      const tag =
+        id === 'screen-record'
+          ? 'Android'
+          : id === 'transfers'
+            ? 'Wi-Fi'
+            : paired
+              ? 'Laptop'
+              : id === 'download'
+                ? 'Internet'
+                : 'Offline';
+      const action = btn('', () => launch(id, remote), 'hub-action');
+      action.append(
+        symbol(paired ? 'laptop' : id),
+        block(
+          'grow',
+          text('strong', name),
+          text('small', paired ? desc : descriptions[id] || desc),
+          text('span', tag + ' · ' + group),
+        ),
+      );
+      const star = btn(
+        '',
+        () => {
+          if (pins.has(id)) pins.delete(id);
+          else pins.add(id);
+          localStorage.setItem('hub-pins', JSON.stringify([...pins]));
+          paint();
+        },
+        'hub-star',
+      );
+      star.append(icon('star'));
+      star.setAttribute('aria-label', (pins.has(id) ? 'Unpin ' : 'Pin ') + name);
+      star.setAttribute('aria-pressed', String(pins.has(id)));
+      const row = block('hub-item', action, star);
+      row.dataset.tool = id;
+      list.append(row);
+    }
+    if (!shown.length)
+      list.append(
+        text(
+          'p',
+          filter === 'Pinned'
+            ? 'Tap a star to pin a tool.'
+            : 'No tools match. Try a different category or search.',
+        ),
+      );
+  }
+  for (const name of ['All', 'Offline', 'Laptop', 'Pinned'])
+    filters.append(
+      btn(name, () => {
+        filter = name;
+        category.value = '';
+        paint();
+      }),
+    );
+  search.oninput = category.onchange = paint;
+  home.append(block('hub-search', icon('search'), search), filters, cards, heading, list);
+  return {
+    header(view) {
+      back.hidden = view === 'home';
+      pair.hidden = !back.hidden;
+      pair.textContent = native.paired() ? 'Paired' : 'Pair laptop';
+      pair.prepend(icon('laptop'));
+      document.body.classList.toggle('at-home', back.hidden);
+    },
+    render() {
+      $('stats').textContent = 'Choose a tool or search by task';
+      $('content').append(home);
+      paint();
+    },
+    restore() {
+      window.scrollTo(0, scroll);
+    },
+    clear() {
+      if (!search.value && !category.value && filter === 'All') return false;
+      search.value = category.value = '';
+      filter = 'All';
+      paint();
+      window.scrollTo(0, 0);
+      return true;
+    },
+  };
+}

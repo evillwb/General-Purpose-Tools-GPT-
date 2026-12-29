@@ -49,4 +49,49 @@ final class DocumentFiles {
     copy(in, zip, check);
     zip.closeEntry();
   }
+
+  interface EntryWriter {
+    void write(String name, InputStream input) throws IOException;
+  }
+
+  static void unpack(InputStream input, Check check, EntryWriter writer) throws IOException {
+    Set<String> names = new HashSet<>();
+    try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(input))) {
+      long[] left = {512L * 1024 * 1024};
+      InputStream bounded =
+          new FilterInputStream(zip) {
+            @Override
+            public int read(byte[] buf, int off, int len) throws IOException {
+              int n = super.read(buf, off, len);
+              if (n > 0 && (left[0] -= n) < 0) throw new IOException("ZIP exceeds limit");
+              return n;
+            }
+
+            @Override
+            public int read() throws IOException {
+              int value = super.read();
+              if (value != -1 && --left[0] < 0) throw new IOException("ZIP exceeds limit");
+              return value;
+            }
+          };
+      int count = 0;
+      for (ZipEntry entry; (entry = zip.getNextEntry()) != null; ) {
+        check.run();
+        String path = entry.getName().replace('\\', '/');
+        if (++count > MAX_FILES
+            || path.startsWith("/")
+            || path.contains(":")
+            || Arrays.asList(path.split("/")).contains("..")
+            || entry.getSize() > left[0]) throw new IOException("Unsafe archive");
+        if (entry.isDirectory()) {
+          if (bounded.read() != -1) throw new IOException("Unexpected folder data");
+          continue;
+        }
+        String flat = unique(path.substring(path.lastIndexOf('/') + 1), "", count, names);
+        writer.write(flat, bounded);
+        if (bounded.read() != -1) throw new IOException("Incomplete copy");
+      }
+      if (names.isEmpty()) throw new IOException("No files");
+    }
+  }
 }

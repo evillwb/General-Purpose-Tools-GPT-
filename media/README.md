@@ -1,6 +1,6 @@
 # GPT Hub media and Android build
 
-Android 5.2.3 adds offline PDF page tools, file copies and ZIP creation. See the [Android guide](ANDROID-5.2.md) for file tools, editing and standalone downloads. The laptop and paired dashboard remain on the 5.1.5 recovery baseline.
+Android 5.2.4 adds a searchable toolbox, direct paired shortcuts, photo and QR exports, ZIP extraction, PDF comparison, stamps, form filling and drawing. See the [Android guide](ANDROID-5.2.md) for file tools, editing and standalone downloads. The laptop and paired dashboard remain on the 5.1.5 recovery baseline.
 
 See the [recovery guide](../RECOVERY.md) for installation and usage. The Android app remains in the 5.1.4 package namespace to preserve library data. Its paired tools view uses local dashboard assets, an isolated renderer without the media JavaScript interface and an in-memory pairing session. The host API is accessed over unencrypted private Wi-Fi.
 
@@ -25,6 +25,12 @@ Builds are written to `.build/release/`. The Android build creates a personal ke
 Run `python3 tests/browser.py` after a web build with Playwright, FFmpeg, ffprobe and Chromium installed. Set `CHROME` if Chromium is outside /usr/bin. This generates silent audio, artwork and a test pattern. The forced 503 tests interruption recovery. The Android bridge is simulated. Run `python3 tests/host.py` inside the original checkout with FastAPI, python-multipart and the Starlette test client dependencies to check the actual pairing and history routes. Neither test replaces live Windows and Android validation.
 
 Run `python3 build.py hub` after editing web sources to refresh the checked-in static dashboard assets. The integrated Windows launcher is built through the main packaging scripts. The optional Media-only executable is for separate testing. Run `python3 tests/integrated.py` from an environment containing the root dependencies after building the Android package to test the Hub and the paired dashboard together.
+
+## Toolbox checks
+
+Run `python3 tests/dashboard.py` after the APK build with the root Hub dependencies, PyMuPDF, Pillow, Playwright and Chromium. The test checks `web/catalog.json` against the live registry, opens the packaged UI, disconnects the browser and exercises pins, filters, photo, QR and PDF exports. The picker, native bridge and Android page renderer use synthetic fixtures. The integration test opens all 50 paired shortcuts on a running local Hub and checks each dialog title. It does not execute every server job.
+
+For device testing, install over 5.2.3 without uninstalling. Check library retention, Android Back, airplane-mode image selection, a rotated PDF with handwriting, ZIP extraction, Save As cancellation and sharing. Pair on trusted Wi-Fi and open a laptop shortcut before and after pairing.
 
 ## Editor checks
 

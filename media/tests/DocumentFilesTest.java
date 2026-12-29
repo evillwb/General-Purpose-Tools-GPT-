@@ -27,6 +27,28 @@ public class DocumentFilesTest {
       }
       assert names.isEmpty();
     }
+    DocumentFiles.unpack(
+        new ByteArrayInputStream(bytes.toByteArray()),
+        () -> {},
+        (filename, in) -> {
+          names.add(filename);
+          assert Arrays.equals(body, in.readAllBytes());
+        });
+    assert names.size() == 3;
+    bytes.reset();
+    try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
+      DocumentFiles.zipEntry(zip, "../escape", new ByteArrayInputStream(body), () -> {});
+    }
+    try {
+      DocumentFiles.unpack(
+          new ByteArrayInputStream(bytes.toByteArray()),
+          () -> {},
+          (filename, in) -> {
+            throw new AssertionError("Unsafe path");
+          });
+      throw new AssertionError("Accepted path");
+    } catch (IOException expected) {
+    }
     bytes.reset();
     try {
       DocumentFiles.copy(

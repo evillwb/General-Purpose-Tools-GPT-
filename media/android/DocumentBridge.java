@@ -2,6 +2,8 @@ package io.github.evillwb.gpthub.media;
 
 import android.content.*;
 import android.database.Cursor;
+import android.graphics.*;
+import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
 import android.provider.DocumentsContract;
 import android.provider.DocumentsContract.Document;
@@ -35,8 +37,10 @@ public final class DocumentBridge {
   private ZipOutputStream pages;
   private long written;
   private int page;
+  private String entrySuffix = ".pdf";
   private List<Item> pending;
   private String prefix;
+  private boolean extract;
 
   private static final class Item {
     final Uri uri;
@@ -56,7 +60,14 @@ public final class DocumentBridge {
     }
   }
 
+  private final int saveRequest;
+
   DocumentBridge(Main host) {
+    this(host, SAVE);
+  }
+
+  DocumentBridge(Main host, int request) {
+    saveRequest = request;
     this.host = host;
     resolver = host.getContentResolver();
     File[] old = host.getCacheDir().listFiles((dir, n) -> n.startsWith("hub-docs-"));
@@ -86,6 +97,7 @@ public final class DocumentBridge {
           .put("state", state)
           .put("message", message)
           .put("name", name)
+          .put("bytes", temp == null ? 0 : temp.length())
           .put("share", saved != null)
           .toString();
     } catch (JSONException e) {
@@ -129,21 +141,22 @@ public final class DocumentBridge {
     if (!state.equals("picking") || closed) return;
     Uri uri = data == null ? null : data.getData();
     if (data == null || (code != FILES && !content(uri))) {
-      state = code == SAVE ? "ready" : "idle";
+      state = code == saveRequest ? "ready" : "idle";
       message = "Selection canceled.";
       pending = null;
       return;
     }
     canceled = false;
     state = "working";
-    if (code == SAVE) {
+    if (code == saveRequest) {
       state = "saving";
       message = "Saving copy…";
       worker.execute(() -> saveTo(uri));
     } else if (code == COPY) {
       List<Item> files = pending;
       pending = null;
-      worker.execute(() -> process(files, prefix, uri));
+      if (extract) worker.execute(() -> unpack(files.get(0), uri));
+      else worker.execute(() -> process(files, prefix, uri));
     } else {
       message = "Reading selection…";
       worker.execute(() -> collect(code, data));
@@ -276,7 +289,11 @@ public final class DocumentBridge {
       saved = null;
       message = "";
       canceled = false;
-      if (mode.equals("copy")) {
+      extract = mode.equals("extract");
+      if (extract
+          && (files.size() != 1 || !files.get(0).name.toLowerCase(Locale.ROOT).endsWith(".zip")))
+        return "Select a single ZIP file.";
+      if (mode.equals("copy") || extract) {
         pending = files;
         prefix = title.trim();
         picker(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), COPY);
@@ -365,15 +382,33 @@ public final class DocumentBridge {
     return false;
   }
 
-  // Only PDF data produced by the local worker crosses the bridge. Bound each chunk and the batch.
+  // Bound the generated data and allow only the output formats produced by the bundled workers.
   @JavascriptInterface
-  public synchronized boolean begin(String title, boolean split) {
+  public synchronized boolean beginAsset(String title, String ext, boolean archive) {
     if (!idle()) return false;
+    String mime;
+    switch (ext) {
+      case "jpg":
+        mime = "image/jpeg";
+        break;
+      case "png":
+        mime = "image/png";
+        break;
+      case "webp":
+        mime = "image/webp";
+        break;
+      case "pdf":
+        mime = "application/pdf";
+        break;
+      default:
+        return false;
+    }
+    entrySuffix = "." + ext;
     try {
       saved = null;
-      prepare(title, split ? ".zip" : ".pdf", split ? "application/zip" : "application/pdf");
+      prepare(title, archive ? ".zip" : entrySuffix, archive ? "application/zip" : mime);
       output = new BufferedOutputStream(new FileOutputStream(temp));
-      if (split) output = pages = new ZipOutputStream(output);
+      if (archive) output = pages = new ZipOutputStream(output);
       written = 0;
       page = 0;
       state = "building";
@@ -386,6 +421,11 @@ public final class DocumentBridge {
   }
 
   @JavascriptInterface
+  public synchronized boolean begin(String title, boolean split) {
+    return beginAsset(title, "pdf", split);
+  }
+
+  @JavascriptInterface
   public synchronized boolean append(String data, boolean first) {
     if (!state.equals("building")) return false;
     try {
@@ -395,7 +435,8 @@ public final class DocumentBridge {
       if (written > 2 * DocumentFiles.PDF_LIMIT) throw new IOException();
       if (first && pages != null) {
         if (++page > 50) throw new IOException();
-        pages.putNextEntry(new ZipEntry(String.format(Locale.ROOT, "page-%03d.pdf", page)));
+        pages.putNextEntry(
+            new ZipEntry(String.format(Locale.ROOT, "page-%03d" + entrySuffix, page)));
       }
       output.write(bytes);
       return true;
@@ -434,7 +475,7 @@ public final class DocumentBridge {
             .addCategory(Intent.CATEGORY_OPENABLE)
             .setType(type)
             .putExtra(Intent.EXTRA_TITLE, name),
-        SAVE);
+        saveRequest);
   }
 
   private void saveTo(Uri uri) {
@@ -486,5 +527,93 @@ public final class DocumentBridge {
     canceled = true;
     if (!state.equals("saving") && !state.equals("working")) cleanup();
     worker.shutdown();
+  }
+
+  WebResourceResponse raster(String path) throws IOException {
+    String[] parts = path.split("/");
+    if (parts.length != 3) throw new IOException();
+    Item item;
+    synchronized (this) {
+      item = items.get(parts[0]);
+    }
+    if (item == null || !item.pdf() || item.size > DocumentFiles.PDF_LIMIT) throw new IOException();
+    boolean compact = parts[2].equals("compact");
+    int edge = compact || parts[2].equals("compare") ? 1300 : 2200;
+    android.os.ParcelFileDescriptor fd = resolver.openFileDescriptor(item.uri, "r");
+    if (fd == null) throw new IOException();
+    PdfRenderer doc;
+    try {
+      doc = new PdfRenderer(fd);
+    } catch (Exception e) {
+      fd.close();
+      throw new IOException(e);
+    }
+    try (PdfRenderer ignored = doc;
+        PdfRenderer.Page page = doc.openPage(Integer.parseInt(parts[1]))) {
+      double scale = Math.min(3, edge / (double) Math.max(page.getWidth(), page.getHeight()));
+      Bitmap bmp =
+          Bitmap.createBitmap(
+              Math.max(1, (int) (page.getWidth() * scale)),
+              Math.max(1, (int) (page.getHeight() * scale)),
+              Bitmap.Config.ARGB_8888);
+      try {
+        bmp.eraseColor(Color.WHITE);
+        page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT);
+        ByteArrayOutputStream data = new ByteArrayOutputStream();
+        if (!bmp.compress(Bitmap.CompressFormat.JPEG, compact ? 62 : 90, data))
+          throw new IOException();
+        return new WebResourceResponse(
+            "image/jpeg",
+            null,
+            200,
+            "OK",
+            Collections.singletonMap("Cache-Control", "no-store"),
+            new ByteArrayInputStream(data.toByteArray()));
+      } finally {
+        bmp.recycle();
+      }
+    }
+  }
+
+  private void unpack(Item item, Uri tree) {
+    int[] done = {0};
+    try (InputStream input = open(item)) {
+      Uri folder =
+          DocumentsContract.buildDocumentUriUsingTree(
+              tree, DocumentsContract.getTreeDocumentId(tree));
+      DocumentFiles.unpack(
+          input,
+          this::check,
+          (filename, stream) -> {
+            check();
+            synchronized (this) {
+              message = "Extracting " + filename;
+            }
+            Uri target =
+                DocumentsContract.createDocument(
+                    resolver, folder, "application/octet-stream", filename);
+            if (!content(target) || original(target)) throw new IOException();
+            try (OutputStream out = resolver.openOutputStream(target, "wt")) {
+              DocumentFiles.copy(stream, out, this::check);
+            } catch (Exception e) {
+              try {
+                DocumentsContract.deleteDocument(resolver, target);
+              } catch (Exception ignored) {
+              }
+              throw new IOException(e);
+            }
+            done[0]++;
+          });
+      synchronized (this) {
+        state = "idle";
+        message = done[0] + " files extracted.";
+      }
+    } catch (Exception e) {
+      fail(
+          (canceled ? "Canceled." : "Check ZIP format, safety limits and folder access.")
+              + " "
+              + done[0]
+              + " files saved. Check for partial copies.");
+    }
   }
 }
