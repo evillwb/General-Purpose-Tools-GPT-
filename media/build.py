@@ -131,6 +131,19 @@ def android():
     shutil.copy(legacy / "Apache-2.0.txt", ASSETS)
     shutil.copy("android/documents-worker.js", ASSETS)
     shutil.copy("android/creative-worker.js", ASSETS)
+    # The npm distribution of saxes 6.0.0 omits its upstream license.
+    shutil.copy("android/saxes-LICENSE.txt", ASSETS)
+    for module in ("office-worker", "text-reader"):
+        run(
+            "node_modules/.bin/esbuild",
+            "android/" + module + ".js",
+            "--bundle",
+            "--platform=browser",
+            "--target=chrome110",
+            "--format=iife",
+            "--minify",
+            "--outfile=" + str(ASSETS / (module + ".js")),
+        )
     tools = ASSETS / "tools"
     tools.mkdir()
     for name in [
@@ -238,7 +251,7 @@ def android():
             env=env,
         )
         key.chmod(0o600)
-    apk = OUT / "GPT-Hub-5.2.4.apk"
+    apk = OUT / "GPT-Hub-5.2.5.apk"
     run(
         t / "apksigner",
         "sign",

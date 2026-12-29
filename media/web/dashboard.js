@@ -1,3 +1,4 @@
+import { formats } from './office.js';
 import catalog from './catalog.json';
 
 const paths = {
@@ -11,6 +12,7 @@ const paths = {
   laptop: 'M4 5h16v12H4zM2 20h20',
   files: 'M2 6h8l2 2h10v12H2z',
   star: 'M12 3l2.9 5.7 6.3 1-4.6 4.5 1.1 6.3-5.7-3-5.7 3 1.1-6.3-4.6-4.5 6.3-1z',
+  office: 'M5 3h10l4 4v14H5zM14 3v5h5M9 12h6m-6 4h6',
   home: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   search: 'M17 10a7 7 0 1 0 0 .1M15.5 15.5 21 21',
   qr: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h4v4h-4m-3 0v-1',
@@ -75,6 +77,7 @@ const pdfModes = [
   'compress',
 ];
 const descriptions = {
+  ...Object.fromEntries(Object.entries(formats).map(([id, entry]) => [id, entry[2]])),
   compare: 'Highlight visual changes between two PDFs, up to 20 page pairs.',
   forms: 'Fill common text, check and choice fields. Optionally flatten them.',
   sign: 'Draw a visual signature on one PDF page.',
@@ -102,6 +105,7 @@ export function dashboard({
   files,
   studio,
   photos,
+  converter,
   modal,
 }) {
   const home = block('stack hub-home'),
@@ -115,19 +119,21 @@ export function dashboard({
   let filter = 'All',
     scroll = 0;
   const route = (id) =>
-    photoModes[id]
-      ? 'photos'
-      : pdfModes.includes(id)
-        ? 'documents'
-        : ['trim', 'video-compress'].includes(id)
-          ? 'studio'
-          : id === 'download'
-            ? 'internet'
-            : id === 'extract'
-              ? 'files'
-              : personal.some((x) => x[0] === id)
-                ? id
-                : null;
+    converter && formats[id]
+      ? 'office'
+      : photoModes[id]
+        ? 'photos'
+        : pdfModes.includes(id)
+          ? 'documents'
+          : ['trim', 'video-compress'].includes(id)
+            ? 'studio'
+            : id === 'download'
+              ? 'internet'
+              : id === 'extract'
+                ? 'files'
+                : personal.some((x) => x[0] === id)
+                  ? id
+                  : null;
   const fast = [
     ['library', 'Library', 'Audio & video'],
     ['download', 'Downloads', 'Public links'],
@@ -165,6 +171,7 @@ export function dashboard({
       );
     if (remote || !dest) return openLaptop(id);
     if (id === 'legacy') return native.phoneTools();
+    if (dest === 'office') converter.select(id);
     if (dest === 'photos') photos.select(photoModes[id]);
     if (dest === 'documents' || dest === 'files') files.select(id);
     if (dest === 'studio') studio.select(id);
@@ -178,6 +185,14 @@ export function dashboard({
     const button = btn('', () => launch(id), 'hub-fast');
     button.append(symbol(id), block('grow', text('strong', label), text('small', caption)));
     cards.append(button);
+  }
+  if (converter) {
+    const shortcut = btn('', () => go('office'), 'hub-fast hub-office');
+    shortcut.append(
+      symbol('pdf-to-word'),
+      block('grow', text('strong', 'Document converter'), text('small', 'PDF, Office, Markdown & HTML')),
+    );
+    cards.append(shortcut);
   }
   const category = el(
     'select',
@@ -197,7 +212,8 @@ export function dashboard({
       if (filter === 'Offline' && (!route(id) || ['download', 'transfers'].includes(id))) return false;
       if (remote && !catalog.some((x) => x[0] === id) && !['workflow', 'shuttle'].includes(id))
         return false;
-      return [name, group, desc, descriptions[id]].join(' ').toLowerCase().includes(query);
+      const keywords = formats[id] ? ['document converter', 'office', ...formats[id].slice(0, 2)] : [];
+      return [name, group, desc, descriptions[id], ...keywords].join(' ').toLowerCase().includes(query);
     });
     if (!query && filter === 'All') shown.sort(([a], [b]) => Number(pins.has(b)) - Number(pins.has(a)));
     heading.replaceChildren(

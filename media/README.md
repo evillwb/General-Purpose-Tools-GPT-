@@ -1,6 +1,6 @@
 # GPT Hub media and Android build
 
-Android 5.2.4 adds a searchable toolbox, direct paired shortcuts, photo and QR exports, ZIP extraction, PDF comparison, stamps, form filling and drawing. See the [Android guide](ANDROID-5.2.md) for file tools, editing and standalone downloads. The laptop and paired dashboard remain on the 5.1.5 recovery baseline.
+Android 5.2.5 adds eight offline [document conversions](ANDROID-5.2.md#document-converter). See the [Android guide](ANDROID-5.2.md) for file tools, editing and standalone downloads. The laptop and paired dashboard remain on the 5.1.5 recovery baseline.
 
 See the [recovery guide](../RECOVERY.md) for installation and usage. The Android app remains in the 5.1.4 package namespace to preserve library data. Its paired tools view uses local dashboard assets, an isolated renderer without the media JavaScript interface and an in-memory pairing session. The host API is accessed over unencrypted private Wi-Fi.
 
@@ -8,7 +8,7 @@ The original native photo, PDF and QR module is in `android/legacy/classes.dex`.
 
 ## Build and verify
 
-Run commands inside the media folder on Linux. Use Python 3.11+, Pillow, Node 22+, npm and a JDK with java and keytool. Set `MEDIA_TOOLS` to a local directory containing the following components for the requested builds.
+Run commands inside the media folder on Linux. Use Python 3.11+, Pillow, Node 22.13+ or 24.2+, npm and a JDK with java and keytool. Set `MEDIA_TOOLS` to a local directory containing the following components for the requested builds.
 
 - Android SDK Platform 35 in `android-35/` and Android Build Tools 35.0.0 in `android-15/` (the folder name in the Linux archive).
 - A Mono installation under `mono/usr` with `mono/etc` configuration. The build expects mono, mcs and the 4.5 runtime assemblies. Extract the NuGet Microsoft.NETFramework.ReferenceAssemblies.net462 package under `refs/` and save the Microsoft.Web.WebView2 1.0.3405.78 NuGet package as `web.zip`. The build checks its SHA-256 digest.
@@ -26,11 +26,13 @@ Run `python3 tests/browser.py` after a web build with Playwright, FFmpeg, ffprob
 
 Run `python3 build.py hub` after editing web sources to refresh the checked-in static dashboard assets. The integrated Windows launcher is built through the main packaging scripts. The optional Media-only executable is for separate testing. Run `python3 tests/integrated.py` from an environment containing the root dependencies after building the Android package to test the Hub and the paired dashboard together.
 
+The APK bundles the converter as a conversion worker and a separate PDF reader. The conversion worker imports the PDF.js text reader only for selectable-text exports. Office input uses bounded decompression with fflate and event parsing with saxes. HTML uses htmlparser2 without inserting markup into the app. PPTX exports use PptxGenJS and Android-rendered JPEGs. The build reads pinned versions from npm and packages third-party license notices.
+
 ## Toolbox checks
 
-Run `python3 tests/dashboard.py` after the APK build with the root Hub dependencies, PyMuPDF, Pillow, Playwright and Chromium. The test checks `web/catalog.json` against the live registry, opens the packaged UI, disconnects the browser and exercises pins, filters, photo, QR and PDF exports. The picker, native bridge and Android page renderer use synthetic fixtures. The integration test opens all 50 paired shortcuts on a running local Hub and checks each dialog title. It does not execute every server job.
+Run `python3 tests/dashboard.py` after the APK build with the root Hub dependencies, PyMuPDF, Pillow, python-docx, python-pptx, openpyxl, Playwright and Chromium. The test checks `web/catalog.json` against the live registry, opens the packaged UI, disconnects the browser and exercises pins, filters, photo, QR and PDF exports. It opens output from the packaged conversion workers with independent readers, checks missing spreadsheet cells and literal formula text, and exercises page ranges and input limits. The picker, native bridge and Android page renderer use synthetic fixtures. The integration test opens all 50 paired shortcuts on a running local Hub and checks each dialog title. It does not execute every server job.
 
-For device testing, install over 5.2.3 without uninstalling. Check library retention, Android Back, airplane-mode image selection, a rotated PDF with handwriting, ZIP extraction, Save As cancellation and sharing. Pair on trusted Wi-Fi and open a laptop shortcut before and after pairing.
+For device testing, install over 5.2.4 without uninstalling. In airplane mode, convert a local text PDF to DOCX and a scanned PDF to PPTX. Open both saved files in an Office viewer and check page order and readability. Check library retention, Android Back, airplane-mode image selection, a rotated PDF with handwriting, ZIP extraction, Save As cancellation and sharing. Pair on trusted Wi-Fi and open a laptop shortcut before and after pairing.
 
 ## Editor checks
 

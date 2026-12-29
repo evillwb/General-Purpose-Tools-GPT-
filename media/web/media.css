@@ -693,3 +693,10 @@ nav.with-files #studio {
   inset: 0;
   touch-action: none;
 }
+
+.hub-fast.hub-office {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+}

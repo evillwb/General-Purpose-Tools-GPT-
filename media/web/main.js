@@ -1,3 +1,4 @@
+import { office } from './office.js';
 import { dashboard } from './dashboard.js';
 import { creative } from './creative.js';
 import { documents } from './documents.js';
@@ -581,8 +582,23 @@ if (studio) tabs.studio = 'Media editor';
 const files = documents({ $, el, block, btn, text, sizes, visible: () => view === 'documents' });
 if (files) tabs.documents = 'Files & PDF';
 const photos = native?.openTool ? creative({ $, el, block, btn, text, sizes }) : null;
+const converter = window.HubOffice ? office({ $, el, block, text, btn, sizes }) : null;
 const home = native?.openTool
-  ? dashboard({ $, el, block, btn, text, go, native, openLaptop, files, studio, photos, modal })
+  ? dashboard({
+      $,
+      el,
+      block,
+      btn,
+      text,
+      go,
+      native,
+      openLaptop,
+      files,
+      studio,
+      photos,
+      converter,
+      modal,
+    })
   : null;
 let requested = '';
 if (home)
@@ -698,12 +714,16 @@ function render() {
     content = $('content');
   if (listId && !list) listId = null;
   home?.header(view);
-  $('title').textContent = list?.name || tabs[view] || (view === 'home' ? 'Toolbox' : 'Photos & QR');
+  $('title').textContent =
+    list?.name ||
+    tabs[view] ||
+    (view === 'home' ? 'Toolbox' : view === 'office' ? 'Document converter' : 'Photos & QR');
   for (const tab of Object.keys(tabs)) $(tab).setAttribute('aria-pressed', String(view === tab));
   tools.replaceChildren();
   content.replaceChildren();
-  $('add').hidden = ['internet', 'studio', 'documents', 'home', 'photos'].includes(view);
+  $('add').hidden = ['internet', 'studio', 'documents', 'home', 'photos', 'office'].includes(view);
   if (view === 'home') return home.render();
+  if (view === 'office') return converter.render();
   if (view === 'photos') return photos.render();
   if (view === 'documents') return files.render();
   if (view === 'studio') return studio.render();

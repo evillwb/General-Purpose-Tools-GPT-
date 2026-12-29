@@ -7,6 +7,7 @@ from PIL import Image
 from fastapi import FastAPI
 from playwright.sync_api import sync_playwright, expect
 import fitz
+from office_cases import check_office
 
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root.parent))
@@ -34,7 +35,7 @@ field.field_type = fitz.PDF_WIDGET_TYPE_TEXT
 field.rect = fitz.Rect(40, 125, 260, 160)
 source.add_widget(field)
 pdf = doc.tobytes()
-with ZipFile(root / ".build/release/GPT-Hub-5.2.4.apk") as apk, sync_playwright() as p:
+with ZipFile(root / ".build/release/GPT-Hub-5.2.5.apk") as apk, sync_playwright() as p:
     browser = p.chromium.launch(
         executable_path=os.getenv("CHROME", "/usr/bin/chromium"), args=["--no-sandbox"]
     )
@@ -70,7 +71,8 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.4.apk") as apk, sync_playwright(
     function api(){
       let s={state:'idle',items:[]};
       return {status(){return JSON.stringify(s)},
-      pick(){s.items.push({id:s.items.length?'second':'source',size:320,pdf:true,name:'Sample.pdf'})},
+      remove(){s.items=[]},
+      pick(kind){if(kind?.startsWith("office")){s.items=[{id:"local",pdf:extension==="pdf",name:"Example."+extension,size:2000}];return} s.items.push({id:s.items.length?'second':'source',size:320,pdf:true,name:'Sample.pdf'})},
       beginAsset(name,ext,archive){window.chunks=[];s.state='building';s.name=name+'.'+(archive?'zip':ext);return true},
       begin(name,archive){return this.beginAsset(name,'pdf',archive)},
       append(data){chunks.push(data);return true},
@@ -78,7 +80,7 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.4.apk") as apk, sync_playwright(
       cancel(){s.state='idle'}
       }
     }
-    window.HubPhotos=api();window.HubFiles=api();
+    window.HubOffice=api();window.HubPhotos=api();window.HubFiles=api();
     """)
     page.goto(base + "/index.html")
     page.context.set_offline(True)
@@ -96,6 +98,12 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.4.apk") as apk, sync_playwright(
     expect(page.locator(".hub-item")).to_have_count(64)
     assert page.evaluate("document.body.scrollWidth<=innerWidth")
     page.screenshot(path=str(root / ".build/home.png"))
+    page.locator(".hub-office").click()
+    expect(page.get_by_label("Conversion")).to_have_value("pdf-to-word")
+    click("All tools")
+    page.get_by_placeholder("Search all tools").fill("document converter")
+    expect(page.locator(".hub-item")).to_have_count(8)
+    page.evaluate("hubBack()")
     click("Pin Merge PDF")
     click("Pinned")
     expect(page.locator(".hub-item")).to_have_count(1)
@@ -110,8 +118,13 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.4.apk") as apk, sync_playwright(
     launch("ocr")
     assert page.evaluate("opened") == "ocr"
     click("Offline")
-    expect(page.locator(".hub-item")).to_have_count(34)
+    expect(page.locator(".hub-item")).to_have_count(42)
+    offline = set(
+        page.locator(".hub-item").evaluate_all("(items)=>items.map(i=>i.dataset.tool)")
+    )
+    assert len(offline.intersection(registry.tools)) == 30
     click("All")
+    check_office(page, base, sample, click, launch, result)
     search = page.get_by_placeholder("Search all tools")
     search.fill("watermark")
     launch("watermark")

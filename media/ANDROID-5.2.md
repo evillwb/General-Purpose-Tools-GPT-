@@ -1,8 +1,8 @@
-# GPT Hub for Android 5.2.4
+# GPT Hub for Android 5.2.5
 
 ## Update
 
-Install **GPT-Hub-5.2.4.apk** over GPT Hub 5.2.3, GPT Hub 5.2.2, GPT Hub 5.2.1, GPT Hub 5.2.0, GPT Hub 5.1.5 or GPT Hub Media 5.1.4. Keep the existing app installed so Android can preserve its private storage. If Android reports a signing conflict, cancel installation and check which package is installed before clearing anything. The original 5.1.1 phone app has its own identity and can remain installed.
+Install **GPT-Hub-5.2.5.apk** over GPT Hub 5.2.4, GPT Hub 5.2.3, GPT Hub 5.2.2, GPT Hub 5.2.1, GPT Hub 5.2.0, GPT Hub 5.1.5 or GPT Hub Media 5.1.4. Keep the existing app installed so Android can preserve its private storage. If Android reports a signing conflict, cancel installation and check which package is installed before clearing anything. The original 5.1.1 phone app has its own identity and can remain installed.
 
 This release updates Android only. Windows 5.1.5 still works with **Transfers** and **Laptop tools**. The **Downloads** tool works with the laptop switched off. Internet is required for checking links and downloading.
 
@@ -10,13 +10,32 @@ This release updates Android only. Windows 5.1.5 still works with **Transfers** 
 
 Open **All** to search by task or filter by category. Tap the star beside a tool to keep it under **Pinned**. The 64 entries include shortcuts to shared editors. **All tools** returns to your previous search. Android Back on the home screen clears the filters.
 
-- **Offline** lists 34 shortcuts for locally stored files. This includes the library, playlists, file manager, photo and QR tools, and local versions of 22 registered laptop tools.
+- **Offline** lists 42 shortcuts for locally stored files. This includes the library, playlists, file manager, photo and QR tools, and local versions of 30 registered laptop tools.
 - **Internet** marks Universal Downloader. It runs on Android without pairing and supports the public sources listed below.
 - **Laptop** opens the full laptop versions of all 48 registered tools, plus Workflow and Clipboard & file shelf. In **All** and **Pinned**, tools with a phone version default to it. Use the **Laptop** filter to choose the desktop version explicitly.
 - **Pair laptop** opens Transfers. Enable Phone sharing on the Windows Hub, then enter the displayed address and 12-digit PIN on the phone. Use a trusted private network. Pairing traffic uses HTTP. A pending shortcut opens after pairing. The laptop must stay awake and have the required software installed. Paired operations send input to the laptop and some tools use external services.
 - **Screen recorder** explains how to start Android’s own Quick Settings recorder on supported devices. Return to Media editor to trim the saved file.
 
-The other 25 registered tools require the laptop. These include Office and HTML conversion, OCR, AI, subtitles, stem separation, Anime Downloader, PDF repair, protection and redaction, encrypted archives and receipt tools. Android also supports fewer formats and editing options for several local tools.
+The other 17 registered tools require the laptop. These include OCR, AI, subtitles, stem separation, Anime Downloader, PDF repair, protection and redaction, encrypted archives and receipt tools. Android also supports fewer formats and editing options for several local tools.
+
+## Document converter
+
+Open **Document converter** on the home screen, or search for a conversion such as **PDF to Word**. Pick the conversion and choose one local file. For PDF inputs, leave **Pages** blank for all pages or enter a range like `1, 3-5`. Choose a name, tap **Convert on phone**, then **Save As**. You can share the saved copy. **Remove** clears the selection and keeps the original file.
+
+| Input | Phone output | What to check |
+| --- | --- | --- |
+| PDF | Word (.docx) | Editable text with page breaks. Complex layout and images are omitted. |
+| PDF | Excel (.xlsx) | One sheet per selected page. Columns are inferred from spacing and values are stored as text. Verify missing cells, dates and amounts. |
+| PDF | PowerPoint (.pptx) | One page image per slide. Works with scanned pages. Slide text stays part of the image. |
+| PDF | Markdown (.md) | Page headings and selectable text. The converter escapes formatting characters. |
+| Word (.docx) | PDF | Reflowed paragraphs. Pictures, headers and original styling are omitted. |
+| Excel (.xlsx) | PDF | Sheet names and rows of labeled values. Dates may appear as numbers. Formulas use saved results, which can be missing or out of date. |
+| PowerPoint (.pptx) | PDF | Text from visible slides, starting each slide on a new page. Images and speaker notes are omitted. Image-only slides have no text to export. |
+| Saved HTML (.html or .htm) | PDF | UTF-8 text from a local file. Hub skips scripts and styles and does not fetch linked resources. |
+
+**Review before sharing.** Text extraction can change reading order or reveal text that was hidden by formatting. PDF text exports require selectable text. Use paired OCR first for scans. PDF output pages that require additional character sets are rendered as images with the phone’s available fonts. Check these for missing characters. For older Office formats, web addresses or more complete layout conversion, use **Laptop**.
+
+Keep Android System WebView current. The converter accepts PDFs up to 32 MiB, with up to 100 pages for text exports or 30 image slides totaling up to 40 MiB of JPEG data. Office and HTML inputs are limited to 16 MiB and up to 100 PDF output pages. Large expanded XML or text content can reach a limit sooner. Use unencrypted files. Conversion runs on the phone and needs no account. A cloud document provider may need a connection to open or save a file.
 
 ## Photo tools and QR codes
 
@@ -69,7 +88,7 @@ The editor works on the phone without a network connection. Choose files stored 
 
 ## Download a file
 
-1. Open **Downloads** and paste up to ten public HTTPS links, one per line. Alternatively, use a browser's **Share** command and choose **GPT Hub 5.2.4**. Shared links wait for your review.
+1. Open **Downloads** and paste up to ten public HTTPS links, one per line. Alternatively, use a browser's **Share** command and choose **GPT Hub 5.2.5**. Shared links wait for your review.
 2. Enable **Wi-Fi only** if you want to avoid mobile downloads. Choose **Check links**. Hub contacts the source and may check multiple media variants to identify file types and sizes. This uses some data even before saving.
 3. Review the available choices and select one per link. Uncheck any you want to skip. Original preserves the source. On compatible files you can extract an AAC track into M4A or repackage H.264 and AAC into MP4 without re-encoding. These options depend on the codecs present. Try Original if conversion fails.
 4. Choose **Offline library** for supported audio or video, or **Selected folder** for files such as PDFs and ZIPs. Use Android's folder picker to grant access to a folder you control. The folder is remembered for later jobs.
@@ -102,4 +121,4 @@ The editor works on the phone without a network connection. Choose files stored 
 
 See the media README for the build toolchain. Run `python3 build.py android` in the media directory after installing npm dependencies. The build fetches checksum-pinned networking and editing libraries from Maven Central and Google Maven. Release signing keys are excluded from the source archive. A rebuild with another signing certificate cannot update this installation in place.
 
-Run `python3 tests/dashboard.py` for catalog coverage and offline photo, QR and PDF checks. Run `python3 tests/documents.py` for offline PDF and file checks. Run `python3 tests/editor.py` for the Java export settings and the packaged editor UI with a simulated Android bridge. Run `python3 tests/network.py` for synthetic HTTP tests of the Java resolver, playlist parsing and byte-range logic. Run `python3 tests/downloader.py` for the packaged UI, playlist paging and offline library persistence using Chromium and a simulated Android bridge. The existing browser, host and integrated tests cover offline playback, pairing and transfers. No live media service or physical Android phone was used in these checks. Verify notification behavior, native codecs, folder access, network switching and update retention on a device.
+Run `python3 tests/dashboard.py` for catalog coverage, all eight document conversions and offline photo, QR and PDF checks. Run `python3 tests/documents.py` for offline PDF and file checks. Run `python3 tests/editor.py` for the Java export settings and the packaged editor UI with a simulated Android bridge. Run `python3 tests/network.py` for synthetic HTTP tests of the Java resolver, playlist parsing and byte-range logic. Run `python3 tests/downloader.py` for the packaged UI, playlist paging and offline library persistence using Chromium and a simulated Android bridge. The existing browser, host and integrated tests cover offline playback, pairing and transfers. No live media service or physical Android phone was used in these checks. Verify notification behavior, native codecs, folder access, network switching and update retention on a device.

@@ -17,6 +17,7 @@ import org.json.*;
 
 /** Short-lived picker grants. The bundled UI receives handles, never raw paths or grant URIs. */
 public final class DocumentBridge {
+  static final int OFFICE = 14;
   private static final int FILES = 8, FOLDER = 9, SAVE = 10, COPY = 11;
   private static final String[] COLUMNS = {
     Document.COLUMN_DOCUMENT_ID,
@@ -123,7 +124,13 @@ public final class DocumentBridge {
     if (!idle()) return;
     message = "";
     saved = null;
-    if (kind.equals("folder")) picker(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), FOLDER);
+    if (kind.equals("office") || kind.equals("office-pdf"))
+      picker(
+          new Intent(Intent.ACTION_OPEN_DOCUMENT)
+              .addCategory(Intent.CATEGORY_OPENABLE)
+              .setType(kind.equals("office-pdf") ? "application/pdf" : "*/*"),
+          OFFICE);
+    else if (kind.equals("folder")) picker(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), FOLDER);
     else
       picker(
           new Intent(Intent.ACTION_OPEN_DOCUMENT)
@@ -148,6 +155,7 @@ public final class DocumentBridge {
     }
     canceled = false;
     state = "working";
+    if (code == OFFICE) items.clear();
     if (code == saveRequest) {
       state = "saving";
       message = "Saving copy…";
@@ -218,12 +226,13 @@ public final class DocumentBridge {
     }
   }
 
-  WebResourceResponse pdf(String id) throws IOException {
+  WebResourceResponse source(String id) throws IOException {
     Item item;
     synchronized (this) {
       item = items.get(id);
     }
-    if (item == null || !item.pdf() || item.size > DocumentFiles.PDF_LIMIT) throw new IOException();
+    if (item == null || (saveRequest == SAVE && !item.pdf()) || item.size > DocumentFiles.PDF_LIMIT)
+      throw new IOException();
     Map<String, String> headers = new HashMap<>();
     headers.put("Cache-Control", "no-store");
     headers.put("X-Content-Type-Options", "nosniff");
@@ -388,6 +397,18 @@ public final class DocumentBridge {
     if (!idle()) return false;
     String mime;
     switch (ext) {
+      case "md":
+        mime = "text/markdown";
+        break;
+      case "docx":
+        mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+        break;
+      case "xlsx":
+        mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+        break;
+      case "pptx":
+        mime = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+        break;
       case "jpg":
         mime = "image/jpeg";
         break;
