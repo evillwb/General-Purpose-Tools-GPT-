@@ -1,6 +1,7 @@
 """Run against the built bundle using locally generated silent media."""
 
 import json
+from zipfile import ZipFile
 import os
 import shutil
 import subprocess
@@ -222,7 +223,107 @@ with sync_playwright() as p:
     click("Library")
     show("#content", "Queued")
     layout()
+    page.get_by_placeholder("Search title, artist, album or file").fill("láb new")
+    expect(page.locator(".track")).to_have_count(1)
+    click("Favorite New title")
+    expect(page.get_by_role("button", name="Favorite New title")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    page.reload()
+    page.get_by_label("Filter library").select_option("favorites")
+    expect(page.locator(".track")).to_have_count(1)
+    show("#content", "New title")
+    page.get_by_label("Filter library").select_option("unlisted")
+    expect(page.locator(".track")).to_have_count(1)
+    show("#content", "Queued")
+    page.get_by_label("Filter library").select_option("all")
+    page.get_by_label("Sort library").select_option("size")
+    expect(page.locator(".track").first).to_contain_text("Queued")
     page.screenshot(path=str(root / ".build/phone.png"))
+    click("Select")
+    page.locator(".track").first.locator("input").check()
+    page.get_by_placeholder("Search title, artist, album or file").fill("lab")
+    click("Select visible")
+    show(".selection", "2 selected")
+    layout()
+    with page.expect_download() as archive:
+        click("Save ZIP")
+    with ZipFile(archive.value.path()) as contents:
+        assert contents.testzip() is None
+        assert contents.read("001 - Queued.wav") == data
+        lines = contents.read("Playlist.m3u8").decode().splitlines()
+        assert [x[2:] for x in lines if x.startswith("./")] == contents.namelist()[1:]
+    subprocess.run(
+        [
+            "java",
+            "-m",
+            "jdk.compiler/com.sun.tools.javac.Main",
+            "-d",
+            folder,
+            "android/DocumentFiles.java",
+            "tests/DocumentFilesTest.java",
+        ],
+        check=True,
+    )
+    subprocess.run(
+        [
+            "java",
+            "-ea",
+            "-cp",
+            folder,
+            "io.github.evillwb.gpthub.media.DocumentFilesTest",
+            archive.value.path(),
+        ],
+        check=True,
+    )
+    click("Add to playlist")
+    click("+ New playlist")
+    page.get_by_placeholder("Playlist name").fill("Travel")
+    click("Create")
+    expect(page.locator(".track").first).to_contain_text("Queued")
+    with page.expect_download() as playlist:
+        click("Export M3U8")
+    click("All playlists")
+    page.get_by_placeholder("Search playlists or tracks").fill("Queued")
+    expect(page.locator(".list")).to_have_count(1)
+    with page.expect_download() as backup:
+        click("Back up playlists")
+    picker = page.locator("#tools input[type=file]")
+    picker.set_input_files(
+        dict(
+            name="lists.json",
+            mimeType="application/json",
+            buffer=backup.value.path().read_bytes(),
+        )
+    )
+    show("#editor", "2 new playlists")
+    click("Import playlists")
+    show("#content", "Travel (2)")
+    picker.set_input_files(
+        dict(
+            name="Trip.m3u8",
+            mimeType="text/plain",
+            buffer=playlist.value.path().read_bytes()
+            + b"https://example.invalid/Queued.wav\nmissing.wav\n",
+        )
+    )
+    show("#editor", "2 skipped entries")
+    click("Import playlists")
+    page.locator(".list").filter(has_text="Trip").get_by_role(
+        "button", name="Open"
+    ).click()
+    expect(page.locator(".track")).to_have_count(2)
+    expect(page.locator(".track").first).to_contain_text("Queued")
+    click("Select")
+    click("Select visible")
+    page.once("dialog", lambda d: d.accept())
+    click("Remove from playlist")
+    expect(page.locator(".track")).to_have_count(0)
+    click("Library")
+    expect(page.locator(".track")).to_have_count(3)
+    print(
+        "Favorites, search, ZIP contents, playlist round trips and safe batch removal passed"
+    )
     phone = browser.new_page(viewport={"width": 360, "height": 740})
     phone.on("pageerror", lambda e: errors.append(str(e)))
     # Emulate the Android bridge being suspended after it queued a file.

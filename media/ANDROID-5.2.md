@@ -1,10 +1,20 @@
-# GPT Hub 5.2.7 preview for Android and Windows
+# GPT Hub 5.2.8 preview for Android and Windows
 
 ## Update
 
-Install **GPT-Hub-5.2.7.apk** on an ARM64 phone over GPT Hub 5.2.6, GPT Hub 5.2.5, GPT Hub 5.2.4, GPT Hub 5.2.3, GPT Hub 5.2.2, GPT Hub 5.2.1, GPT Hub 5.2.0, GPT Hub 5.1.5 or GPT Hub Media 5.1.4. Keep the existing app installed so Android can preserve its private storage. If Android reports a signing conflict, cancel installation and check which package is installed before clearing anything. The original 5.1.1 phone app has its own identity and can remain installed.
+Install **GPT-Hub-5.2.8.apk** on an ARM64 phone over GPT Hub 5.2.7, GPT Hub 5.2.6, GPT Hub 5.2.5, GPT Hub 5.2.4, GPT Hub 5.2.3, GPT Hub 5.2.2, GPT Hub 5.2.1, GPT Hub 5.2.0, GPT Hub 5.1.5 or GPT Hub Media 5.1.4. Keep the existing app installed so Android can preserve its private storage. If Android reports a signing conflict, cancel installation and check which package is installed before clearing anything. The original 5.1.1 phone app has its own identity and can remain installed.
 
-Close the previous Windows app before launching **GPT-Hub-5.2.7.exe** on Windows x64. Both apps keep separate libraries. Existing Windows 5.1.5 installations still work with **Transfers** and **Laptop tools**. The **Downloads** tool works with the laptop switched off. Internet is required for checking links and downloading.
+Close the previous Windows app before launching **GPT-Hub-5.2.8.exe** on Windows x64. Both apps keep separate libraries. Existing Windows 5.1.5 installations still work with **Transfers** and **Laptop tools**. The **Downloads** tool works with the laptop switched off. Internet is required for checking links and downloading.
+
+## Library and playlists
+
+Android and Windows store files independently. Open **Library** on your phone or **Media library** in Windows. Search by title, filename, artist or album. You can enter words in any order and omit accents. Tap the star on a track to favorite it, choose **Favorites** to find it later, or choose **No playlist** to find unorganized files. Sort by **Largest first** to see what takes up space.
+
+- **Select** starts a group. Choose tracks in the order you want, or use **Select visible** for the current results. Changing the search keeps checked files. Check the selected count and size before saving. **Clear** resets the group and **Done** exits selection.
+- **Add to playlist** appends new entries once. In a playlist, **Remove from playlist** keeps your offline files. **Edit → Remove offline copy** deletes the library copy and its playlist entries after confirmation. It leaves your original file intact.
+- **Save ZIP** bundles selected original files and Playlist.m3u8 in selection order. Choose up to 199 files with a total limit of 512 MB including the playlist. Allow space for both temporary and final copies. Close the progress dialog to cancel packing. Extract the entire ZIP before opening it in another player.
+- **Export M3U8** saves just the open playlist, in its saved order. Keep the list alongside the original filenames for use with other players. **Back up playlists** saves all playlist names and track order to a JSON file. Neither format includes media, favorite flags, artwork or library edits.
+- To restore on another device, add the same media files to its library first, then choose **Playlists → Import playlist** and review the counts. Hub matches its own lists by file contents even after a rename. External M3U and M3U8 files use unique local filenames. Links are never fetched. Unmatched entries are skipped and conflicting playlist names get a numbered suffix. Import accepts UTF-8 files up to 8 MB and backups of up to 2,000 playlists.
 
 ## Toolbox
 
@@ -111,7 +121,7 @@ On **Windows**, paste one link in Universal Downloader and click **Download** to
 
 On **Android**, the first video page job unpacks tools to private storage. Allow extra free space for the engine, separate streams and the finished file. Internet is required. Public video pages use MP4 up to 1080p by default. Choose a lower resolution, 1440p, 2160p, original quality, MP3 or M4A under **Options**. These are requests. The site determines availability when the job runs. Original quality can merge separate tracks into MKV. Playback depends on the phone's codecs.
 
-1. In **Downloads**, paste a public HTTPS link or share it to **GPT Hub 5.2.7**. Tap **Download** for the displayed video preset and destination, or **Options** to review them. Direct files retain their original format by default. Shared links never start automatically.
+1. In **Downloads**, paste a public HTTPS link or share it to **GPT Hub 5.2.8**. Tap **Download** for the displayed video preset and destination, or **Options** to review them. Direct files retain their original format by default. Shared links never start automatically.
 2. Enable **Wi-Fi only** if you want to avoid mobile downloads. Choose **Check links**. Hub contacts the source and may check multiple media variants to identify file types and sizes. This uses some data even before saving.
 3. Review the available choices and select one per link. Uncheck any you want to skip. Original preserves the source. On compatible files you can extract an AAC track into M4A or repackage H.264 and AAC into MP4 without re-encoding. These options depend on the codecs present. Try Original if conversion fails.
 4. Choose **Offline library** for supported audio or video, or **Selected folder** for files such as PDFs and ZIPs. Use Android's folder picker to grant access to a folder you control. The folder is remembered for later jobs.
@@ -121,7 +131,7 @@ On **Android**, the first video page job unpacks tools to private storage. Allow
 
 1. In **Downloads**, paste one public YouTube playlist, podcast feed or playlist URL, or paste multiple HTTPS links on separate lines. **Open list file** fills the box from a selected UTF-8 M3U, M3U8, PLS or TXT file. Use absolute HTTPS links in local files. You can edit the text before continuing.
 2. Choose **Load playlist**. Hub reads the index and shows up to 200 unique entries, ten at a time. Invalid links, duplicates and unsupported entries may be skipped. Pasted or local text is limited to 83,000 characters. Remote indexes are limited to 2 MiB per response.
-3. Use **Clear page** or uncheck individual items, then tap **Check selected**. The app checks only those links. Review formats and file sizes before choosing **Download selected**. Use **Check links** for a single direct file.
+3. For supported video pages, set a common format during review or change individual choices. Use **Clear page** or uncheck individual items, then tap **Check selected**. The app checks only those links. Review formats and file sizes before choosing **Download selected**. Use **Check links** for a single direct file.
 4. To build a playlist as you download, choose **Offline library** and select a playlist, or tap **+ New playlist**. You can also leave **Library only** selected. A folder destination saves separate files outside the library.
 5. Submitted items are marked on this page. Use **Next 10** for more. The review is temporary and resets when you replace the input or close the app. Submitted jobs keep their destination. Completed items join the chosen playlist as they import. Deleting the playlist leaves the files in the library.
 6. In **Playlists**, open a list to rename or duplicate it. Both copies share the same local media and can be edited independently.
@@ -136,6 +146,7 @@ On **Android**, the first video page job unpacks tools to private storage. Allow
 
 ## Recovery and privacy
 
+- Search Android downloads by filename, destination or format. Choose **Needs attention** for paused or failed jobs.
 - Check **Queue & history** for speed, time remaining when known, errors and saved files. Connection errors retry up to three times. Android can stop long-running jobs. Resume interrupted tasks after reopening.
 - Partial downloads can resume when servers supply a stable validator and support byte ranges. Otherwise the file starts over. Use **Restart** if a range is invalid. For expired URLs, remove the task and check a fresh link.
 - Duplicate links for the same output are rejected while in history. The library also checks identical file contents. Removing a task discards any pending copy and leaves exported files and imported media intact.

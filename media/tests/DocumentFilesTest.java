@@ -6,6 +6,20 @@ import java.util.zip.*;
 
 public class DocumentFilesTest {
   public static void main(String[] args) throws Exception {
+    if (args.length == 1) {
+      List<String> entries = new ArrayList<>();
+      try (InputStream file = new FileInputStream(args[0])) {
+        DocumentFiles.unpack(
+            file,
+            () -> {},
+            (name, input) -> {
+              entries.add(name);
+              assert input.readAllBytes().length > 0;
+            });
+      }
+      assert entries.size() == 3 && entries.get(0).equals("Playlist.m3u8");
+      System.out.println("Library ZIP opened by Android file manager");
+    }
     Set<String> names = new HashSet<>();
     assert DocumentFiles.unique("test.txt", "", 1, names).equals("test.txt");
     assert DocumentFiles.unique("TEST.txt", "", 2, names).equals("TEST (2).txt");

@@ -37,7 +37,7 @@ field.field_type = fitz.PDF_WIDGET_TYPE_TEXT
 field.rect = fitz.Rect(40, 125, 260, 160)
 source.add_widget(field)
 pdf = doc.tobytes()
-with ZipFile(root / ".build/release/GPT-Hub-5.2.7.apk") as apk, sync_playwright() as p:
+with ZipFile(root / ".build/release/GPT-Hub-5.2.8.apk") as apk, sync_playwright() as p:
     browser = p.chromium.launch(
         executable_path=os.getenv("CHROME", "/usr/bin/chromium"), args=["--no-sandbox"]
     )

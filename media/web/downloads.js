@@ -30,6 +30,45 @@ export function downloader({
   const wifi = el('input', { type: 'checkbox' });
   const review = block('stack');
   const history = block('stack');
+  let jobs = [];
+  const find = el('input', {
+    type: 'search',
+    className: 'grow',
+    placeholder: 'Find a download',
+    oninput: drawHistory,
+  });
+  const scope = el(
+    'select',
+    { ariaLabel: 'Download status', onchange: drawHistory },
+    ...Object.entries({
+      all: 'All tasks',
+      active: 'Active',
+      attention: 'Needs attention',
+      done: 'Completed',
+    }).map(([value, label]) => el('option', { value }, label)),
+  );
+  const filters = block('row', find, scope);
+  function drawHistory() {
+    filters.hidden = !jobs.length;
+    const term = find.value.trim().toLowerCase();
+    const shown = jobs.filter((j) => {
+      const group =
+        j.state === 'done'
+          ? 'done'
+          : ['failed', 'paused'].includes(j.state) || failed.has(j.id)
+            ? 'attention'
+            : 'active';
+      return (
+        (scope.value === 'all' || scope.value === group) &&
+        [j.name, j.destination, j.quality, lists().find((l) => l.id === j.listId)?.name]
+          .join(' ')
+          .toLowerCase()
+          .includes(term)
+      );
+    });
+    history.replaceChildren(...shown.reverse().map(task));
+    if (jobs.length && !shown.length) history.append(text('small', 'No downloads match these filters.'));
+  }
   const destination = el(
     'select',
     {},
@@ -263,6 +302,7 @@ export function downloader({
     waiting = false;
     inspect.textContent = 'Check again';
     review.replaceChildren();
+    const pages = [];
     for (const [i, row] of rows.entries()) {
       const item = reviewing[i];
       const title = (item?.title || i + 1) + ' · ' + row.host;
@@ -300,6 +340,7 @@ export function downloader({
         }
         output.hidden = output.options.length === 1;
       };
+      if (row.choices[0].engine) pages.push({ variants, choices: row.choices, details });
       variants.onchange = details;
       details();
       review.append(
@@ -325,6 +366,26 @@ export function downloader({
       });
     }
     if (!selected.length) return;
+    if (pages.length > 1) {
+      const formats = el(
+        'select',
+        {
+          onchange: () => {
+            if (!formats.value) return;
+            for (const page of pages) {
+              const i = page.choices.findIndex((c) => c.engine === formats.value);
+              if (i >= 0) {
+                page.variants.selectedIndex = i;
+                page.details();
+              }
+            }
+          },
+        },
+        el('option', { value: '' }, 'Keep individual choices'),
+        ...pages[0].choices.map((c) => el('option', { value: c.engine }, c.quality)),
+      );
+      review.prepend(el('label', {}, 'Set format for all ' + pages.length + ' video pages', formats));
+    }
     if (
       rows.some(
         (r) =>
@@ -422,8 +483,10 @@ export function downloader({
     }
     if (running && !j.saving) controls.append(btn('Pause', () => action(j, 'pause')));
     if (['failed', 'paused'].includes(j.state)) {
-      controls.append(btn(j.bytes ? 'Resume' : 'Retry', () => action(j, 'resume')));
-      if (j.bytes) controls.append(btn('Restart', () => action(j, 'restart')));
+      controls.append(
+        btn(j.engine ? 'Retry from start' : j.bytes ? 'Resume' : 'Retry', () => action(j, 'resume')),
+      );
+      if (j.bytes && !j.engine) controls.append(btn('Restart', () => action(j, 'restart')));
     }
     if (j.state === 'ready' && failed.has(j.id))
       controls.append(
@@ -479,7 +542,7 @@ export function downloader({
     wifi.checked = state.wifi;
     selectedFolder.textContent = state.folder || 'No folder chosen';
     summary();
-    const jobs = state.jobs;
+    jobs = state.jobs;
     const next = jobs.find((j) => j.state === 'ready' && !failed.has(j.id));
     if (next && !importing) finish(next);
     status.textContent =
@@ -487,7 +550,7 @@ export function downloader({
       ' active · ' +
       jobs.length +
       ' total';
-    history.replaceChildren(...jobs.slice().reverse().map(task));
+    drawHistory();
   }
   function receive() {
     const incoming = api.shared();
@@ -516,6 +579,7 @@ export function downloader({
         collection,
         review,
         block('row', text('h2', 'Queue & history'), status),
+        filters,
         history,
       );
       last = '';

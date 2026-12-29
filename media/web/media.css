@@ -735,3 +735,44 @@ nav.with-files #studio {
   width: 100%;
   height: auto;
 }
+
+.track .star {
+  font-size: 24px;
+  line-height: 1;
+  background: transparent;
+  border-color: transparent;
+  padding: 0;
+  width: 44px;
+  color: var(--muted);
+}
+.track .star[aria-pressed='true'] {
+  color: #ffda87;
+}
+.track.marked, .selection {
+  background: #192f34;
+  border: 1px solid #3c817b;
+}
+.selection {
+  padding: 12px;
+  border-radius: 14px;
+}
+.selection strong {
+  color: var(--mint);
+  margin-right: auto;
+}
+.track input[type='checkbox'] {
+  width: 24px;
+  accent-color: var(--mint);
+}
+.library-options {
+  width: 100%;
+}
+@media (max-width: 580px) {
+  .library-options {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .library-options input {
+    grid-column: 1 / -1;
+  }
+}

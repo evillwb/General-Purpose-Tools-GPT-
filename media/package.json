@@ -13,6 +13,6 @@
     "tesseract.js-core": "6.1.2"
   },
   "name": "gpt-hub-media",
-  "version": "5.2.7",
+  "version": "5.2.8",
   "private": true
 }

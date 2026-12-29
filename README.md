@@ -2,7 +2,9 @@
 
 One private toolbox for a Windows laptop and Android Chrome. The Pi is an independent installation. The Windows setup has 48 registered server tools, a workflow builder, a shared shelf, five offline phone tools and local screen recording on supported desktops. The interface uses only local assets.
 
-## Android and Windows 5.2.7 preview
+## Android and Windows 5.2.8 preview
+
+The [offline library](media/ANDROID-5.2.md#library-and-playlists) adds favorites, search across playlists, selection across filters, file size and duration sorting, and ZIP export with a playable M3U8 index. Back up and restore playlists independently of media files. Android also adds queue filters and a common video format selector for reviewed batches.
 
 Universal Downloader adds **Download** and **Options**, a 1080p MP4 default for video pages, playlist review in groups of ten and local playlist or folder export. The ARM64 APK bundles its own extractor and media runtime. Public video page support is experimental pending native device tests. See the [download guide](media/ANDROID-5.2.md#download-a-file).
 

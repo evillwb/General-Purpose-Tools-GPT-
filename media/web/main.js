@@ -1,3 +1,4 @@
+import { normalize, matches, exportList, exportZip, previewImport, backup } from './library-files.js';
 import { scans } from './scans.js';
 import { office } from './office.js';
 import { dashboard } from './dashboard.js';
@@ -124,6 +125,7 @@ function write(...changes) {
 }
 async function refresh() {
   [songs, lists] = await Promise.all([read('songs'), read('lists')]);
+  songIndex = new Map(songs.map((s) => [s.id, s]));
   render();
 }
 async function fingerprint(file) {
@@ -285,7 +287,7 @@ document.ondrop = (e) => {
   addFiles(Array.from(e.dataTransfer.files)).catch(fail);
 };
 
-function newList(first, { initial = '', created, rename, copy } = {}) {
+function newList(first, { group, initial = '', created, rename, copy } = {}) {
   const input = el('input', {
     placeholder: 'Playlist name',
     maxLength: 70,
@@ -301,15 +303,11 @@ function newList(first, { initial = '', created, rename, copy } = {}) {
         if (!name) return input.focus();
         if (lists.some((x) => x.id !== rename?.id && x.name.toLowerCase() === name.toLowerCase()))
           throw Error('Choose another playlist name.');
-        const id =
-          rename?.id ||
-          Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
-            b.toString(16).padStart(2, '0'),
-          ).join('');
+        const id = rename?.id || randomId();
         const template = rename || copy;
         const list = template && (await read('lists', template.id));
         if (template && !list) throw Error('Playlist no longer available.');
-        await write(['lists', id, { id, name, ids: list?.ids || (first ? [first] : []) }]);
+        await write(['lists', id, { id, name, ids: list?.ids || group || (first ? [first] : []) }]);
         dialog.close();
         await refresh();
         if (created) created(id);
@@ -469,7 +467,8 @@ let current = null,
   order = [],
   url = '',
   ticket = 0;
-const songById = (id) => songs.find((x) => x.id === id);
+let songIndex = new Map();
+const songById = (id) => songIndex.get(id);
 function labelPlayer() {
   const s = songById(current);
   $('playing').textContent = s?.title || '';
@@ -545,6 +544,7 @@ function go(tab, id = null) {
   if (view === 'studio') studio.pause();
   if (tab === 'studio') stop();
   if (tab !== 'transfers') requested = '';
+  resetSelection();
   view = tab;
   listId = id;
   search = '';
@@ -606,6 +606,11 @@ const home = native?.openTool
 let requested = '';
 if (home)
   window.hubBack = () => {
+    if (picking) {
+      resetSelection();
+      render();
+      return true;
+    }
     if (view === 'home') return home.clear();
     if (view === 'lists' && listId) go('lists');
     else go('home');
@@ -616,6 +621,7 @@ function select(options, value, fn) {
   return el(
     'select',
     {
+      ariaLabel: options.all ? 'Filter library' : 'Sort library',
       onchange: (e) => {
         fn(e.target.value);
         tracks();
@@ -626,14 +632,254 @@ function select(options, value, fn) {
     ),
   );
 }
+let picking = false;
+const picked = new Set();
+function resetSelection() {
+  picking = false;
+  picked.clear();
+}
+function trackIds() {
+  return [...picked].filter((id) => songById(id));
+}
+async function finishSelection(message) {
+  resetSelection();
+  dialog.close();
+  await refresh();
+  note(message);
+}
+function addGroup(ids) {
+  modal(
+    text('h2', 'Add ' + ids.length + ' to playlist'),
+    text('small', 'Existing tracks stay in place. New tracks follow selection order.'),
+    btn('+ New playlist', () => newList(null, { group: ids }), 'primary'),
+    lists.map((list) =>
+      btn(list.name, async () => {
+        const target = await read('lists', list.id);
+        if (!target) throw Error('Playlist no longer available.');
+        const combined = [...new Set([...target.ids, ...ids])];
+        await write(['lists', list.id, { ...target, ids: combined }]);
+        await finishSelection(combined.length - target.ids.length + ' added to ' + target.name);
+      }),
+    ),
+  );
+}
+function selectionBar(items) {
+  const ids = trackIds(),
+    group = ids.map(songById),
+    list = selected();
+  const total = group.reduce((n, s) => n + s.size, 0);
+  const allStars = group.every((s) => s.favorite);
+  return block(
+    'stack selection',
+    block(
+      'row',
+      text('strong', ids.length + ' selected · ' + sizes(total)),
+      btn('Select visible', () => {
+        for (const s of items) picked.add(s.id);
+        tracks();
+      }),
+      btn('Clear', () => {
+        picked.clear();
+        tracks();
+      }),
+    ),
+    ids.length
+      ? block(
+          'row',
+          btn('Add to playlist', () => addGroup(ids), 'primary'),
+          btn(allStars ? 'Unfavorite' : 'Favorite', async () => {
+            await write(...group.map((s) => ['songs', s.id, { ...s, favorite: !allStars }]));
+            await finishSelection('Updated ' + ids.length + ' files.');
+          }),
+          btn('Save ZIP', async () => {
+            const controller = new AbortController();
+            const label = text('small', 'Preparing ZIP…');
+            modal(text('h2', 'Save ZIP'), label);
+            const abort = () => controller.abort();
+            dialog.addEventListener('close', abort, { once: true });
+            try {
+              await exportZip(
+                list?.name || 'Selection',
+                group,
+                read,
+                (message) => (label.textContent = message),
+                controller.signal,
+              );
+              note('ZIP prepared. Choose where to save it.');
+            } catch (e) {
+              if (controller.signal.aborted) note('Export cancelled.');
+              else fail(e);
+            } finally {
+              dialog.removeEventListener('close', abort);
+              if (dialog.contains(label)) dialog.close();
+            }
+          }),
+          list
+            ? btn(
+                'Remove from playlist',
+                async () => {
+                  if (
+                    !confirm(
+                      'Remove ' +
+                        ids.length +
+                        ' entries from ' +
+                        list.name +
+                        '? Files stay in your library.',
+                    )
+                  )
+                    return;
+                  const target = await read('lists', list.id);
+                  if (!target) throw Error('Playlist no longer available.');
+                  const removed = new Set(ids);
+                  await write([
+                    'lists',
+                    list.id,
+                    { ...target, ids: target.ids.filter((id) => !removed.has(id)) },
+                  ]);
+                  await finishSelection('Removed from playlist. Files remain offline.');
+                },
+                'bad',
+              )
+            : null,
+        )
+      : text('small', 'Choose tracks in order. Selections stay checked while searching.'),
+    ids.length
+      ? text('small', 'ZIP includes original files and a playlist. Up to 199 files and 512 MB total.')
+      : null,
+  );
+}
+function randomId() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+    b.toString(16).padStart(2, '0'),
+  ).join('');
+}
+async function restore(file) {
+  const { ready, skipped } = await previewImport(file, songs);
+  const names = new Set(lists.map((x) => x.name.toLowerCase()));
+  const additions = ready.map(({ name, ids }) => {
+    let unique = name;
+    for (let n = 2; names.has(unique.toLowerCase()); n++) {
+      const suffix = ' (' + n + ')';
+      unique = name.slice(0, 70 - suffix.length) + suffix;
+    }
+    names.add(unique.toLowerCase());
+    return { id: randomId(), name: unique, ids };
+  });
+  modal(
+    text('h2', 'Review playlists'),
+    text('p', additions.length + ' new playlists · ' + skipped + ' skipped entries'),
+    text(
+      'small',
+      'Missing, ambiguous, duplicate and remote entries are skipped. Add the matching media files to this device first. Existing playlists stay unchanged.',
+    ),
+    additions.slice(0, 30).map((l) => text('strong', l.name + ' · ' + l.ids.length + ' files')),
+    additions.length > 30 ? text('small', 'And ' + (additions.length - 30) + ' more') : null,
+    additions.length
+      ? btn(
+          'Import playlists',
+          async () => {
+            await write(...additions.map((l) => ['lists', l.id, l]));
+            dialog.close();
+            await refresh();
+            go('lists');
+            note(additions.length + ' imported · ' + skipped + ' entries skipped.');
+          },
+          'primary',
+        )
+      : null,
+  );
+}
+function playlistBrowser(tools, content) {
+  const picker = el('input', {
+    type: 'file',
+    hidden: true,
+    accept: 'text/plain,application/json,.json,.m3u,.m3u8,audio/x-mpegurl',
+    onchange: () => {
+      const file = picker.files[0];
+      picker.value = '';
+      if (file) restore(file).catch(fail);
+    },
+  });
+  const field = el('input', {
+    type: 'search',
+    placeholder: 'Search playlists or tracks',
+    value: search,
+    oninput: () => {
+      search = field.value;
+      draw();
+    },
+  });
+  tools.append(
+    btn('+ New playlist', () => newList(), 'primary'),
+    picker,
+    btn('Import playlist', () => picker.click()),
+  );
+  if (lists.length) tools.append(btn('Back up playlists', () => backup(lists)));
+  if (lists.length) tools.append(field);
+  function draw() {
+    const rows = [];
+    for (const l of lists.slice().sort((a, b) => a.name.localeCompare(b.name))) {
+      const files = l.ids.map(songById).filter(Boolean);
+      if (
+        search &&
+        !normalize(l.name).includes(normalize(search)) &&
+        !files.some((s) => matches(s, search))
+      )
+        continue;
+      rows.push(
+        block(
+          'list row',
+          artwork(files[0]),
+          block(
+            'grow',
+            text('strong', l.name),
+            text('small', files.length + ' files · ' + sizes(files.reduce((n, s) => n + s.size, 0))),
+          ),
+          btn('Open', () => go('lists', l.id)),
+        ),
+      );
+    }
+    $('stats').textContent = rows.length + ' of ' + lists.length + ' offline playlists';
+    content.replaceChildren(
+      text(
+        'small',
+        'Backups contain playlist names and track order. Keep media separately or use Select → Save ZIP.',
+      ),
+      ...(rows.length
+        ? rows
+        : [
+            block(
+              'box stack',
+              text('h2', search ? 'No matching playlists' : 'Build a playlist'),
+              text(
+                'p',
+                search
+                  ? 'Try another name or track.'
+                  : 'Add tracks from your library or import an M3U, M3U8 or Hub JSON backup.',
+              ),
+            ),
+          ]),
+    );
+  }
+  draw();
+}
+
 function filtered() {
   const list = selected();
   const items = list ? list.ids.map(songById).filter(Boolean) : songs.slice();
+  const assigned = kind === 'unlisted' ? new Set(lists.flatMap((l) => l.ids)) : null;
   const result = items.filter(
     (s) =>
-      (kind === 'all' || s.video === (kind === 'video')) &&
-      [s.title, s.artist, s.album, s.name].join(' ').toLowerCase().includes(search),
+      (kind === 'all' ||
+        (kind === 'favorites'
+          ? s.favorite
+          : kind === 'unlisted'
+            ? !assigned.has(s.id)
+            : s.video === (kind === 'video'))) &&
+      (!search || matches(s, search)),
   );
+  if (sort === 'size') result.sort((a, b) => b.size - a.size);
+  if (sort === 'length') result.sort((a, b) => b.seconds - a.seconds);
   if (sort === 'recent') result.sort((a, b) => b.added - a.added);
   if (sort === 'album')
     result.sort(
@@ -654,25 +900,52 @@ function tracks() {
   $('stats').textContent =
     items.length + ' files · ' + sizes(items.reduce((n, s) => n + s.size, 0)) + ' offline';
   const rows = items.map((s) => {
+    const toggle = () => {
+      if (picked.has(s.id)) picked.delete(s.id);
+      else picked.add(s.id);
+      tracks();
+    };
+    const star = btn(
+      s.favorite ? '★' : '☆',
+      async () => {
+        await write(['songs', s.id, { ...s, favorite: !s.favorite }]);
+        songs = await read('songs');
+        songIndex = new Map(songs.map((s) => [s.id, s]));
+        if (view === 'library' || selected()) tracks();
+      },
+      'star',
+    );
+    star.setAttribute('aria-label', 'Favorite ' + s.title);
+    star.setAttribute('aria-pressed', String(!!s.favorite));
     const t = block(
       'track' + (current === s.id ? ' active' : ''),
-      artwork(s),
+      picking
+        ? el('input', {
+            type: 'checkbox',
+            checked: picked.has(s.id),
+            ariaLabel: 'Select ' + s.title,
+            onchange: toggle,
+          })
+        : artwork(s),
       block(
         'grow',
-        btn('▶︎  ' + s.title, () => play(s.id, ids), 'name'),
+        btn((picking ? '' : '▶︎  ') + s.title, picking ? toggle : () => play(s.id, ids), 'name'),
         text(
           'small',
-          [s.artist, s.album, duration(s.seconds), s.video ? 'Video' : 'Audio']
+          [s.artist, s.album, duration(s.seconds), s.video ? 'Video' : 'Audio', sizes(s.size)]
             .filter(Boolean)
             .join(' · '),
         ),
       ),
-      btn('Edit', () => edit(s)),
+      picking ? text('small', s.name.split('.').pop().toUpperCase()) : star,
+      picking ? null : btn('Edit', () => edit(s)),
     );
+    if (picking && picked.has(s.id)) t.classList.add('marked');
     t.dataset.id = s.id;
     return t;
   });
   $('content').replaceChildren(
+    ...(picking ? [selectionBar(items)] : []),
     ...(rows.length
       ? rows
       : [
@@ -695,15 +968,45 @@ function chooseSongs(list) {
     .filter((s) => !list.ids.includes(s.id))
     .map((s) => [s, el('input', { type: 'checkbox' })]);
   if (!choices.length) return note('No more files to add from the library.');
+  const results = block('stack');
+  const searchBox = el('input', { type: 'search', placeholder: 'Find tracks to add', oninput: draw });
+  const visible = () => choices.filter(([s]) => matches(s, searchBox.value));
+  const selectAll = btn('Select all', () => visible().forEach(([, box]) => (box.checked = true)));
+  function draw() {
+    const shown = visible();
+    selectAll.textContent = searchBox.value ? 'Select matches' : 'Select all';
+    results.replaceChildren(
+      ...shown.map(([s, box]) =>
+        el(
+          'label',
+          { className: 'row' },
+          box,
+          block('grow', s.title, text('small', s.artist || s.name)),
+        ),
+      ),
+    );
+    if (!shown.length) results.append(text('small', 'No matching tracks.'));
+  }
+  draw();
   modal(
     text('h2', 'Add to ' + list.name),
-    btn('Select all', () => choices.forEach(([, box]) => (box.checked = true))),
-    choices.map(([s, box]) => block('row', box, block('grow', s.title, text('small', s.artist)))),
+    searchBox,
+    block(
+      'row',
+      selectAll,
+      btn('Clear', () => {
+        for (const [, box] of choices) box.checked = false;
+      }),
+    ),
+    results,
     btn(
       'Add selected',
       async () => {
-        const ids = list.ids.concat(choices.filter(([, box]) => box.checked).map(([s]) => s.id));
-        await write(['lists', list.id, { ...list, ids }]);
+        const updated = await read('lists', list.id);
+        if (!updated) throw Error('Playlist no longer available.');
+        const additions = choices.filter(([, box]) => box.checked).map(([s]) => s.id);
+        const ids = [...new Set([...updated.ids, ...additions])];
+        await write(['lists', list.id, { ...updated, ids }]);
         dialog.close();
         await refresh();
       },
@@ -741,32 +1044,14 @@ function render() {
   if (view === 'studio') return studio.render();
   if (view === 'internet') return direct.render();
   if (view === 'transfers') return transfers();
-  if (view === 'lists' && !list) {
-    $('stats').textContent = lists.length + ' offline playlists';
-    tools.append(btn('+ New playlist', () => newList(), 'primary'));
-    if (!lists.length)
-      content.append(
-        block(
-          'box stack',
-          text('h2', 'Build a playlist'),
-          text('p', 'Pick tracks from your library or import files directly into a playlist.'),
-        ),
-      );
-    for (const l of lists)
-      content.append(
-        block(
-          'list row',
-          artwork(songById(l.ids[0])),
-          block('grow', text('strong', l.name), text('small', l.ids.length + ' files')),
-          btn('Open', () => go('lists', l.id)),
-        ),
-      );
-    return;
-  }
+  if (view === 'lists' && !list) return playlistBrowser(tools, content);
   if (list)
     tools.append(
       btn('All playlists', () => go('lists')),
       btn('Add from library', () => chooseSongs(list)),
+      ...(list.ids.length
+        ? [btn('Export M3U8', () => exportList(list.name, list.ids.map(songById).filter(Boolean)))]
+        : []),
       btn('Rename', () => newList(null, { initial: list.name, rename: list })),
       btn('Duplicate', () => newList(null, { initial: list.name.slice(0, 63) + ' (copy)', copy: list })),
       btn(
@@ -781,35 +1066,59 @@ function render() {
       ),
     );
   tools.append(
-    el('input', {
-      type: 'search',
-      placeholder: 'Search titles, artists or albums',
-      value: search,
-      oninput: (e) => {
-        search = e.target.value.toLowerCase().trim();
-        tracks();
-      },
-    }),
-    select({ all: 'All media', audio: 'Music', video: 'Video' }, kind, (v) => (kind = v)),
-    select(
-      {
-        ...(list ? { custom: 'Playlist order' } : {}),
-        recent: 'Newest first',
-        title: 'Title',
-        artist: 'Artist',
-        album: 'Album order',
-      },
-      sort,
-      (v) => (sort = v),
+    block(
+      'row library-options',
+      el('input', {
+        type: 'search',
+        placeholder: 'Search title, artist, album or file',
+        value: search,
+        oninput: (e) => {
+          search = e.target.value.toLowerCase().trim();
+          tracks();
+        },
+      }),
+      select(
+        {
+          all: 'All media',
+          audio: 'Music',
+          video: 'Video',
+          favorites: 'Favorites',
+          ...(!list ? { unlisted: 'No playlist' } : {}),
+        },
+        kind,
+        (v) => (kind = v),
+      ),
+      select(
+        {
+          ...(list ? { custom: 'Playlist order' } : {}),
+          recent: 'Newest first',
+          size: 'Largest first',
+          length: 'Longest first',
+          title: 'Title',
+          artist: 'Artist',
+          album: 'Album order',
+        },
+        sort,
+        (v) => (sort = v),
+      ),
+      btn(
+        picking ? 'Done' : 'Select',
+        () => {
+          if (picking) resetSelection();
+          else picking = true;
+          render();
+        },
+        picking ? 'primary' : '',
+      ),
+      btn('Shuffle', () => {
+        const ids = filtered().map((x) => x.id);
+        for (let i = ids.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [ids[i], ids[j]] = [ids[j], ids[i]];
+        }
+        if (ids.length) return play(ids[0], ids);
+      }),
     ),
-    btn('Shuffle', () => {
-      const ids = filtered().map((x) => x.id);
-      for (let i = ids.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [ids[i], ids[j]] = [ids[j], ids[i]];
-      }
-      if (ids.length) return play(ids[0], ids);
-    }),
   );
   tracks();
 }

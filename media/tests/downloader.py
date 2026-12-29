@@ -1,7 +1,7 @@
 """Inspect built APK in Chromium with Android's bridge simulated, no live media."""
 
 from pathlib import Path
-import io, os, wave
+import base64, io, os, wave
 from zipfile import ZipFile
 from playwright.sync_api import sync_playwright, expect
 
@@ -12,7 +12,7 @@ with wave.open(buf, "wb") as sample:
     sample.setparams((1, 2, 8000, 0, "NONE", "NONE"))
     sample.writeframes(bytes(32000))
 data = buf.getvalue()
-with ZipFile(root / ".build/release/GPT-Hub-5.2.7.apk") as apk, sync_playwright() as p:
+with ZipFile(root / ".build/release/GPT-Hub-5.2.8.apk") as apk, sync_playwright() as p:
 
     def serve(route):
         path = route.request.url[len(base) :]
@@ -75,6 +75,11 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.7.apk") as apk, sync_playwright(
     click("Download selected")
     assert page.evaluate("chosen") == [dict(token="2", mode="original", toFolder=False)]
     click("Pause")
+    page.get_by_label("Download status").select_option("active")
+    expect(page.get_by_text("No downloads match these filters.")).to_be_visible()
+    page.get_by_label("Download status").select_option("attention")
+    expect(page.get_by_role("button", name="Resume")).to_be_visible()
+    page.get_by_label("Download status").select_option("all")
     click("Resume")
     expect(page.locator("#notice")).to_contain_text("Saved to library")
     click("Library")
@@ -147,6 +152,22 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.7.apk") as apk, sync_playwright(
     print(
         "Playlist paging, batch selection, offline import, rename and duplication passed."
     )
+    page.evaluate("""() => Object.assign(HubMedia,{
+      startExport(name){window.exported={name,chunks:[]};return true},
+      appendExport(chunk){exported.chunks.push(chunk);return chunk.length<=32768},
+      finishExport(){return true},
+      cancelExport(){window.exported=null}
+    })""")
+    click("Export M3U8")
+    assert page.evaluate("exported.name.endsWith('.m3u8')")
+    click("Select")
+    click("Select visible")
+    click("Save ZIP")
+    expect(page.locator("#notice")).to_contain_text("ZIP prepared")
+    chunks = page.evaluate("exported.chunks")
+    with ZipFile(io.BytesIO(b"".join(base64.b64decode(c) for c in chunks))) as saved:
+        assert saved.read("001 - silent.wav") == data
+    click("Done")
     page.locator(".track .name").click()
     expect(page.locator("#player")).to_be_visible()
     click("Downloads")
@@ -165,6 +186,18 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.7.apk") as apk, sync_playwright(
     click("Download")
     expect(page.locator("textarea")).to_have_value("")
     assert page.evaluate("chosen[0].token") == "mp3"
+    page.evaluate("""() => {
+      let response;
+      HubDownloads.reviewed=()=>response;
+      HubDownloads.preview=()=>{response=JSON.stringify([1,2].map(n=>({host:'youtube.com',choices:['1080','mp3'].map(engine=>({engine,quality:engine,type:'Video',size:-1,name:'video.mp4',token:n+'-'+engine}))})));return ''};
+    }""")
+    page.locator("textarea").fill(
+        "https://youtube.com/shorts/abcdefghijk\nhttps://youtube.com/shorts/abcdefghijl"
+    )
+    click("Check links")
+    page.get_by_label("Set format for all 2 video pages").select_option("1080")
+    click("Download selected")
+    assert page.evaluate("chosen.map(c=>c.token)") == ["1-1080", "2-1080"]
     assert not errors, errors
     browser.close()
     print(

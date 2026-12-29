@@ -219,17 +219,17 @@ public class Main extends Activity {
             if(!Transfers.active.contains(key))Transfers.file(Main.this,key,false).delete();
         }
         @JavascriptInterface public boolean startExport(String name){
-            if(choosing)return false;
+            if(choosing||stream!=null)return false;
             cleanup();
             try{
-                output=File.createTempFile("media-",".mp3",getCacheDir());
+                output=File.createTempFile("media-",".tmp",getCacheDir());
                 stream=new FileOutputStream(output);title=name;
                 return true;
             }catch(Exception e){cleanup();return false;}
         }
         @JavascriptInterface public boolean appendExport(String chunk){
             try{
-                if(chunk.length()>32768||output.length()>105*1024*1024)return false;
+                if(chunk.length()>32768||output.length()>520L*1024*1024)return false;
                 stream.write(Base64.decode(chunk,Base64.NO_WRAP));return true;
             }catch(Exception e){return false;}
         }
@@ -240,11 +240,17 @@ public class Main extends Activity {
             runOnUiThread(()->{
                 try{
                     startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
-                        .addCategory(Intent.CATEGORY_OPENABLE).setType("audio/mpeg").putExtra(Intent.EXTRA_TITLE,title),2);
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType(exportType(title)).putExtra(Intent.EXTRA_TITLE,title),2);
                 }catch(Exception e){cleanup();message("No document picker available.");}
             });
             return true;
         }
+    }
+    private static String exportType(String name){
+        if(name.endsWith(".zip"))return "application/zip";
+        if(name.endsWith(".json"))return "application/json";
+        if(name.endsWith(".m3u8"))return "audio/x-mpegurl";
+        return "audio/mpeg";
     }
     private boolean content(Uri uri){return uri!=null&&"content".equals(uri.getScheme());}
     @Override protected void onActivityResult(int request,int result,Intent data){
@@ -284,7 +290,7 @@ public class Main extends Activity {
                     OutputStream out=getContentResolver().openOutputStream(data.getData(),"wt")){
                     byte[] buf=new byte[65536];int n;
                     while((n=in.read(buf))!=-1)out.write(buf,0,n);
-                    out.flush();message("Tagged copy saved.");
+                    out.flush();message("Copy saved.");
                 }catch(Exception e){message("Could not save the copy.");}
                 finally{saved.delete();choosing=false;}
             }).start();
