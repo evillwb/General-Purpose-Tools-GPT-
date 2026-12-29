@@ -2,6 +2,10 @@
 
 One private toolbox for a Windows laptop and Android Chrome. The Pi is an independent installation. The Windows setup has 48 registered server tools, a workflow builder, a shared shelf, five offline phone tools and local screen recording on supported desktops. The interface uses only local assets.
 
+## Android 5.2.0
+
+The [standalone Android downloader](media/ANDROID-5.2.md) checks and saves supported public HTTPS links directly on the phone. The Windows version remains at 5.1.5.
+
 ## 5.1.5 recovery build
 
 Read the [installation and recovery guide](RECOVERY.md) for the integrated Windows and Android packages. The dashboard now includes **Media library** and a **Save offline** action on available downloads. The Android app combines the offline library, the supplied 5.1.1 phone utilities and a paired laptop dashboard.

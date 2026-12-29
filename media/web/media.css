@@ -325,3 +325,51 @@ progress {
 .shortcuts button {
   flex: 1;
 }
+.net-form textarea {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--line);
+  background: #121522;
+  color: inherit;
+  border-radius: 12px;
+  padding: 12px;
+  resize: vertical;
+  font:
+    16px/1.45 system-ui,
+    sans-serif;
+}
+.net-form {
+  border-top: 2px solid var(--mint);
+}
+.net-form .row {
+  justify-content: space-between;
+}
+label.net-toggle {
+  display: flex;
+  align-items: center;
+  flex-direction: row;
+  min-height: 44px;
+  color: inherit;
+}
+label.net-toggle input[type='checkbox'] {
+  flex: none !important;
+  min-height: 20px;
+  height: 20px;
+  width: 20px;
+  accent-color: var(--mint);
+}
+.net-warning {
+  color: #ffb4bd;
+}
+.net-warning:empty {
+  display: none;
+}
+.with-downloads #internet:not([aria-pressed='true']) {
+  color: var(--mint);
+}
+@media (max-width: 580px) {
+  nav.with-downloads {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+}

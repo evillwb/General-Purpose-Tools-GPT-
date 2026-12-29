@@ -16,6 +16,13 @@ import java.util.*;
 public class Main extends Activity {
     private static final String ORIGIN="https://media.gpt-hub.invalid";
     private WebView web;
+    private DownloadBridge internet;
+    @Override protected void onNewIntent(Intent intent){
+        super.onNewIntent(intent);
+        internet.accept(intent);
+        if(tools!=null)closeTools("library");
+        web.evaluateJavascript("window.receiveDownload?.()",null);
+    }
     private android.widget.FrameLayout container;
     private WebChromeClient chooser;
     private Tools tools;
@@ -44,6 +51,9 @@ public class Main extends Activity {
         settings.setAllowContentAccess(false);
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        internet=new DownloadBridge(this);
+        if(state==null)internet.accept(getIntent());
+        web.addJavascriptInterface(internet,"HubDownloads");
         web.addJavascriptInterface(new Bridge(),"HubMedia");
         web.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest req){return true;}
@@ -51,6 +61,11 @@ public class Main extends Activity {
                 if(!req.getMethod().equals("GET")||!req.getUrl().toString().startsWith(ORIGIN+"/"))return error(403);
                 String path=req.getUrl().getPath();
                 try{
+                    if(path.matches("/internet/[a-f0-9-]{36}")){
+                        String id=path.substring(10);
+                        if(!"ready".equals(Downloads.read(Main.this,id).optString("state")))return error(404);
+                        return response("application/octet-stream",new FileInputStream(Downloads.path(Main.this,id,".ready")));
+                    }
                     if(path.equals(Transfers.API))return history();
                     if(path.matches("/saved/"+Transfers.KEY)){
                         return response("application/octet-stream",new FileInputStream(Transfers.file(Main.this,path.substring(7),true)));
@@ -199,7 +214,9 @@ public class Main extends Activity {
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
         boolean ok=result==RESULT_OK&&data!=null;
-        if(request==4&&tools!=null){
+        if(request==5&&ok&&content(data.getData())){
+            internet.selected(data);
+        }else if(request==4&&tools!=null){
             tools.destination(ok&&content(data.getData())?data.getData():null);
         }else if(request==1&&picker!=null){
             List<Uri> files=new ArrayList<>();
@@ -235,5 +252,5 @@ public class Main extends Activity {
         web.evaluateJavascript("(()=>{let d=document.querySelector('dialog');if(d?.open){d.close();return true}return false})()",
             result->{if(!"true".equals(result))moveTaskToBack(true);});
     }
-    @Override protected void onDestroy(){if(tools!=null)tools.dispose();cleanup();web.destroy();super.onDestroy();}
+    @Override protected void onDestroy(){internet.close();if(tools!=null)tools.dispose();cleanup();web.destroy();super.onDestroy();}
 }

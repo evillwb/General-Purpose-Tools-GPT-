@@ -1,3 +1,4 @@
+import { downloader } from './downloads.js';
 import { parseBlob } from 'music-metadata';
 import { sha256 } from '@noble/hashes/sha256';
 import { ID3Writer } from 'browser-id3-writer';
@@ -528,6 +529,24 @@ function go(tab, id = null) {
   render();
 }
 const tabs = { library: 'Library', lists: 'Playlists', transfers: 'Transfers' };
+const direct = downloader({
+  $,
+  el,
+  block,
+  btn,
+  text,
+  note,
+  sizes,
+  duration,
+  go,
+  visible: () => view === 'internet',
+  add: async (blob, name) => {
+    const added = await importFile(blob, name, null);
+    await refresh();
+    return added;
+  },
+});
+if (direct) tabs.internet = 'Universal Downloader';
 for (const tab of Object.keys(tabs)) $(tab).onclick = () => go(tab);
 function select(options, value, fn) {
   return el(
@@ -637,6 +656,8 @@ function render() {
   for (const tab of Object.keys(tabs)) $(tab).setAttribute('aria-pressed', String(view === tab));
   tools.replaceChildren();
   content.replaceChildren();
+  $('add').hidden = view === 'internet';
+  if (view === 'internet') return direct.render();
   if (view === 'transfers') return transfers();
   if (view === 'lists' && !list) {
     $('stats').textContent = lists.length + ' offline playlists';
@@ -1085,6 +1106,7 @@ async function start() {
     });
     parent.postMessage({ action: 'ready' }, location.origin);
   }
+  direct?.start();
   if (pending.length) note('Open Transfers to resume unfinished downloads.');
 }
 start().catch(fail);

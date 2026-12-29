@@ -1,4 +1,6 @@
-# GPT Hub 5.1.5 media and Android build
+# GPT Hub media and Android build
+
+Android 5.2.0 adds the [standalone downloader](ANDROID-5.2.md). The laptop and paired dashboard remain on the 5.1.5 recovery baseline.
 
 See the [recovery guide](../RECOVERY.md) for installation and usage. The Android app remains in the 5.1.4 package namespace to preserve library data. Its paired tools view uses local dashboard assets, an isolated renderer without the media JavaScript interface and an in-memory pairing session. The host API is accessed over unencrypted private Wi-Fi.
 

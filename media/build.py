@@ -60,12 +60,41 @@ def hub():
     target = ROOT.parent / "static"
     for name in ("media.js", "media.css"):
         shutil.copy(ASSETS / name, target / name)
-    (target / "MEDIA-LICENSE.txt").write_text((ASSETS / "NOTICE.txt").read_text().rstrip() + "\n")
+    (target / "MEDIA-LICENSE.txt").write_text(
+        (ASSETS / "NOTICE.txt").read_text().rstrip() + "\n"
+    )
     page = (ASSETS / "index.html").read_text().replace("icon.png", "/icon-192.png")
     (target / "media.html").write_text(page)
 
 
+def jars():
+    import urllib.request
+
+    artifacts = {
+        "com/squareup/okhttp3/okhttp/3.14.9/okhttp-3.14.9.jar": "2570fab55515cbf881d7a4ceef49fc515490bc027057e666776a2832465aeca0",
+        "com/squareup/okio/okio/1.17.5/okio-1.17.5.jar": "19a7ff48d86d3cf4497f7f250fbf295f430c13a528dd5b7b203f821802b886ad",
+        "org/jsoup/jsoup/1.18.3/jsoup-1.18.3.jar": "5be1ccd3228ae5fd6eed1bd6d827bac2bc65b91c20e9957d16ea65f739f15302",
+    }
+    folder = BUILD / "libs"
+    folder.mkdir(exist_ok=True)
+    for artifact, digest in artifacts.items():
+        jar = folder / Path(artifact).name
+        if not jar.exists():
+            urllib.request.urlretrieve(
+                "https://repo.maven.apache.org/maven2/" + artifact, jar
+            )
+        if hashlib.sha256(jar.read_bytes()).hexdigest() != digest:
+            raise ValueError("Unexpected download checksum: " + jar.name)
+        yield jar
+
+
 def android():
+    libraries = list(jars())
+    with ZipFile(libraries[-1]) as jsoup:
+        (ASSETS / "jsoup-LICENSE.txt").write_bytes(jsoup.read("META-INF/LICENSE"))
+    (ASSETS / "network-NOTICE.txt").write_text(
+        "OkHttp and Okio, Copyright Square, Inc. Apache License 2.0, see Apache-2.0.txt"
+    )
     legacy = ROOT / "android/legacy"
     dex = legacy / "classes.dex"
     if (
@@ -130,6 +159,8 @@ def android():
         "8",
         "-bootclasspath",
         f"{sdk}:{t}/core-lambda-stubs.jar",
+        "-classpath",
+        os.pathsep.join(map(str, libraries)),
         "-d",
         classes,
         *Path("android").glob("*.java"),
@@ -145,6 +176,7 @@ def android():
         "--output",
         stage,
         stage / "classes.jar",
+        *libraries,
     )
     with ZipFile(base, "a", ZIP_DEFLATED) as z:
         z.write(stage / "classes.dex", "classes.dex")
@@ -180,7 +212,7 @@ def android():
             env=env,
         )
         key.chmod(0o600)
-    apk = OUT / "GPT-Hub-5.1.5.apk"
+    apk = OUT / "GPT-Hub-5.2.0.apk"
     run(
         t / "apksigner",
         "sign",
