@@ -129,6 +129,7 @@ def android():
             "Unexpected phone module. Use the supplied GPT Hub 5.1.1 module."
         )
     shutil.copy(legacy / "Apache-2.0.txt", ASSETS)
+    shutil.copy("android/documents-worker.js", ASSETS)
     tools = ASSETS / "tools"
     tools.mkdir()
     for name in [
@@ -236,7 +237,7 @@ def android():
             env=env,
         )
         key.chmod(0o600)
-    apk = OUT / "GPT-Hub-5.2.2.apk"
+    apk = OUT / "GPT-Hub-5.2.3.apk"
     run(
         t / "apksigner",
         "sign",

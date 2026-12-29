@@ -1,3 +1,4 @@
+import { documents } from './documents.js';
 import { editor } from './editor.js';
 import { downloader } from './downloads.js';
 import { parseBlob } from 'music-metadata';
@@ -570,6 +571,8 @@ const direct = downloader({
 if (direct) tabs.internet = 'Universal Downloader';
 const studio = editor({ $, el, block, btn, text, sizes, read, go, visible: () => view === 'studio' });
 if (studio) tabs.studio = 'Media editor';
+const files = documents({ $, el, block, btn, text, sizes, visible: () => view === 'documents' });
+if (files) tabs.documents = 'Files & PDF';
 for (const tab of Object.keys(tabs)) $(tab).onclick = () => go(tab);
 function select(options, value, fn) {
   return el(
@@ -679,7 +682,8 @@ function render() {
   for (const tab of Object.keys(tabs)) $(tab).setAttribute('aria-pressed', String(view === tab));
   tools.replaceChildren();
   content.replaceChildren();
-  $('add').hidden = view === 'internet' || view === 'studio';
+  $('add').hidden = ['internet', 'studio', 'documents'].includes(view);
+  if (view === 'documents') return files.render();
   if (view === 'studio') return studio.render();
   if (view === 'internet') return direct.render();
   if (view === 'transfers') return transfers();

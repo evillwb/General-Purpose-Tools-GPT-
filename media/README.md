@@ -1,6 +1,6 @@
 # GPT Hub media and Android build
 
-Android 5.2.2 adds an offline media editor for selected files and library tracks. See the [Android guide](ANDROID-5.2.md) for editing and standalone downloads. The laptop and paired dashboard remain on the 5.1.5 recovery baseline.
+Android 5.2.3 adds offline PDF page tools, file copies and ZIP creation. See the [Android guide](ANDROID-5.2.md) for file tools, editing and standalone downloads. The laptop and paired dashboard remain on the 5.1.5 recovery baseline.
 
 See the [recovery guide](../RECOVERY.md) for installation and usage. The Android app remains in the 5.1.4 package namespace to preserve library data. Its paired tools view uses local dashboard assets, an isolated renderer without the media JavaScript interface and an in-memory pairing session. The host API is accessed over unencrypted private Wi-Fi.
 
@@ -31,3 +31,9 @@ Run `python3 build.py hub` after editing web sources to refresh the checked-in s
 The Android build packages DeepMedia Transcoder, Egloo, Kotlin and AndroidX annotations with pinned SHA-256 digests and third-party notices. The editor uses Android MediaCodec and MediaMuxer on the device. No extra storage permissions or server components are required.
 
 Run `python3 tests/editor.py` after building the APK. This checks the Java edit plan and exercises the packaged UI in Chromium with synthetic media and a simulated Android bridge. For device verification, import a short landscape and portrait video, a silent video and an audio file. In airplane mode, trim each one, try compression and audio extraction where available, cancel an export, save separate copies, reopen the copies, and check their orientation, duration, sound and readability. Test sharing from a locally saved copy.
+
+## Document checks
+
+The Files & PDF tab loads the existing bundled pdf-lib in a dedicated worker. The Android bridge limits file access to picker results, streams file copies and ZIP entries, and stages PDF output in private cache for Save As. No persistent storage grants are taken by this tab.
+
+Run `python3 tests/documents.py` after building the APK with PyMuPDF, Chromium, Playwright and the JDK installed. The test exercises the packaged worker with generated inputs, independently reads its output with PyMuPDF, and tests Java ZIP handling and safe output names. The Android document picker and share actions use a simulated bridge. On a device, verify selection, saving, sharing, cancellation and denied folder access with local files.

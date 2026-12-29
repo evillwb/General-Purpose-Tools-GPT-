@@ -18,6 +18,7 @@ public class Main extends Activity {
     private WebView web;
     private DownloadBridge internet;
     private Editor editor;
+    private DocumentBridge documents;
     private boolean editPicker;
     void keepAwake(boolean value){runOnUiThread(()->web.setKeepScreenOn(value));}
     @Override protected void onNewIntent(Intent intent){
@@ -56,6 +57,8 @@ public class Main extends Activity {
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         internet=new DownloadBridge(this);
         if(state==null)internet.accept(getIntent());
+        documents=new DocumentBridge(this);
+        web.addJavascriptInterface(documents,"HubFiles");
         editor=new Editor(this);
         web.addJavascriptInterface(editor,"HubEditor");
         web.addJavascriptInterface(internet,"HubDownloads");
@@ -71,6 +74,7 @@ public class Main extends Activity {
                         if(!"ready".equals(Downloads.read(Main.this,id).optString("state")))return error(404);
                         return response("application/octet-stream",new FileInputStream(Downloads.path(Main.this,id,".ready")));
                     }
+                    if(path.startsWith("/document/"))return documents.pdf(path.substring(10));
                     if(path.equals(Transfers.API))return history();
                     if(path.matches("/saved/"+Transfers.KEY)){
                         return response("application/octet-stream",new FileInputStream(Transfers.file(Main.this,path.substring(7),true)));
@@ -78,6 +82,8 @@ public class Main extends Activity {
                     String type;
                     switch(path){
                         case "/index.html":type="text/html";break;
+                        case "/documents-worker.js":
+                        case "/tools/pdf.js":
                         case "/media.js":type="application/javascript";break;
                         case "/media.css":type="text/css";break;
                         case "/icon.png":type="image/png";break;
@@ -221,7 +227,9 @@ public class Main extends Activity {
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
         boolean ok=result==RESULT_OK&&data!=null;
-        if(request==7){
+        if(request>=8&&request<=11){
+            documents.result(request,ok?data:null);
+        }else if(request==7){
             editor.destination(ok&&content(data.getData())?data.getData():null);
         }else if(request==5&&ok&&content(data.getData())){
             internet.selected(data);
@@ -263,5 +271,5 @@ public class Main extends Activity {
         web.evaluateJavascript("(()=>{let d=document.querySelector('dialog');if(d?.open){d.close();return true}return false})()",
             result->{if(!"true".equals(result))moveTaskToBack(true);});
     }
-    @Override protected void onDestroy(){editor.close();internet.close();if(tools!=null)tools.dispose();cleanup();web.destroy();super.onDestroy();}
+    @Override protected void onDestroy(){documents.close();editor.close();internet.close();if(tools!=null)tools.dispose();cleanup();web.destroy();super.onDestroy();}
 }

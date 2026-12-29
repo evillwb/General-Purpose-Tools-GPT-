@@ -438,3 +438,35 @@ label.net-toggle input[type='checkbox'] {
 .studio-actions button {
   flex: 1;
 }
+nav.with-files #studio {
+  grid-column: auto;
+}
+#documents {
+  color: var(--mint);
+}
+.docs {
+  max-width: 660px;
+  width: 100%;
+  margin: auto;
+}
+.docs-source {
+  border-top: 2px solid var(--mint);
+}
+.docs [role='status']:empty {
+  display: none;
+}
+.docs [role='status'] {
+  color: var(--mint);
+}
+.doc-switch button,
+.doc-actions button {
+  flex: 1 1 auto;
+}
+.docs label {
+  grid-template-columns: minmax(0, 1fr);
+}
+.doc-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 100px;
+  gap: 10px;
+}

@@ -2,7 +2,9 @@
 
 One private toolbox for a Windows laptop and Android Chrome. The Pi is an independent installation. The Windows setup has 48 registered server tools, a workflow builder, a shared shelf, five offline phone tools and local screen recording on supported desktops. The interface uses only local assets.
 
-## Android 5.2.2
+## Android 5.2.3
+
+[Files & PDF](media/ANDROID-5.2.md#organize-pdf-pages) merges, splits, reorders and rotates PDF pages on the phone. Select files or a folder to create ZIPs, save individual copies, or make numbered copies in a destination you choose.
 
 The [offline media editor](media/ANDROID-5.2.md#edit-audio-and-video-offline) trims audio and video, extracts sound to M4A, and compresses or mutes MP4 output. Start with a selected phone file or a track in the offline library. Use Save As to keep a copy and share it from Android.
 
