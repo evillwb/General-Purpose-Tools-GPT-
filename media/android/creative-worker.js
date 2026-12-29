@@ -1,3 +1,4 @@
+import { paint } from '../web/photo-pixels.js';
 importScripts('/tools/qr.js', '/tools/pdf.js');
 function qr(value) {
   qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
@@ -15,7 +16,13 @@ function qr(value) {
     for (let x = 0; x < n; x++) if (code.isDark(y, x)) ctx.fillRect((x + 4) * 8, (y + 4) * 8, 8, 8);
   return canvas.convertToBlob();
 }
-async function encode(bitmap, { width, height, mode, type, budget, turn }) {
+async function encode(bitmap, { width, height, mode, type, budget, turn, adjustments }) {
+  if (adjustments) {
+    if (bitmap.width * bitmap.height > 48000000) throw Error('Use a smaller image.');
+    const canvas = new OffscreenCanvas(1, 1);
+    paint(canvas, bitmap, adjustments, Infinity);
+    return canvas.convertToBlob({ type, quality: 0.94 });
+  }
   const bound =
     mode === 'resize' ? [width, height] : mode === 'scan' ? [2400, 2400] : [Infinity, Infinity];
   const rotated = turn % 180 !== 0;

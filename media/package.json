@@ -1,6 +1,7 @@
 {
   "dependencies": {
     "@noble/hashes": "^1.8.0",
+    "@tesseract.js-data/eng": "1.0.0",
     "browser-id3-writer": "^6.3.1",
     "esbuild": "^0.25.10",
     "fflate": "0.8.4",
@@ -8,9 +9,10 @@
     "music-metadata": "^11.12.1",
     "pdfjs-dist": "6.5.438",
     "pptxgenjs": "4.0.1",
-    "saxes": "6.0.0"
+    "saxes": "6.0.0",
+    "tesseract.js-core": "6.1.2"
   },
   "name": "gpt-hub-media",
-  "version": "5.2.5",
+  "version": "5.2.6",
   "private": true
 }

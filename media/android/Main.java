@@ -18,7 +18,7 @@ public class Main extends Activity {
     private WebView web;
     private DownloadBridge internet;
     private Editor editor;
-    private DocumentBridge documents, photos, office;
+    private DocumentBridge documents, photos, office, scans;
     private boolean editPicker;
     void keepAwake(boolean value){runOnUiThread(()->web.setKeepScreenOn(value));}
     @Override protected void onNewIntent(Intent intent){
@@ -63,6 +63,8 @@ public class Main extends Activity {
         web.addJavascriptInterface(photos,"HubPhotos");
         office=new DocumentBridge(this,13);
         web.addJavascriptInterface(office,"HubOffice");
+        scans=new DocumentBridge(this,DocumentBridge.SCAN_SAVE);
+        web.addJavascriptInterface(scans,"HubScans");
         editor=new Editor(this);
         web.addJavascriptInterface(editor,"HubEditor");
         web.addJavascriptInterface(internet,"HubDownloads");
@@ -78,6 +80,8 @@ public class Main extends Activity {
                         if(!"ready".equals(Downloads.read(Main.this,id).optString("state")))return error(404);
                         return response("application/octet-stream",new FileInputStream(Downloads.path(Main.this,id,".ready")));
                     }
+                    if(path.startsWith("/scan/"))return scans.source(path.substring(6));
+                    if(path.startsWith("/scan-page/"))return scans.raster(path.substring(11));
                     if(path.startsWith("/office/"))return office.source(path.substring(8));
                     if(path.startsWith("/slide/"))return office.raster(path.substring(7));
                     if(path.startsWith("/raster/"))return documents.raster(path.substring(8));
@@ -89,8 +93,12 @@ public class Main extends Activity {
                     String type;
                     switch(path){
                         case "/index.html":type="text/html";break;
+                        case "/ocr-core.wasm":
+                        case "/eng.traineddata":type="application/octet-stream";break;
                         case "/documents-worker.js":
                         case "/creative-worker.js":
+                        case "/scan-worker.js":
+                        case "/ocr-core.js":
                         case "/office-worker.js":
                         case "/text-reader.js":
                         case "/tools/qr.js":
@@ -242,7 +250,9 @@ public class Main extends Activity {
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
         boolean ok=result==RESULT_OK&&data!=null;
-        if(request==13||request==DocumentBridge.OFFICE){
+        if(request==DocumentBridge.SCAN_SAVE||request==DocumentBridge.SCAN_PICK){
+            scans.result(request,ok?data:null);
+        }else if(request==13||request==DocumentBridge.OFFICE){
             office.result(request,ok?data:null);
         }else if(request==12){
             photos.result(request,ok?data:null);
@@ -290,5 +300,5 @@ public class Main extends Activity {
         web.evaluateJavascript("(()=>{let d=document.querySelector('dialog');if(d?.open){d.close();return true}return window.hubBack?.()||false})()",
             result->{if(!"true".equals(result))moveTaskToBack(true);});
     }
-    @Override protected void onDestroy(){office.close();photos.close();documents.close();editor.close();internet.close();if(tools!=null)tools.dispose();cleanup();web.destroy();super.onDestroy();}
+    @Override protected void onDestroy(){scans.close();office.close();photos.close();documents.close();editor.close();internet.close();if(tools!=null)tools.dispose();cleanup();web.destroy();super.onDestroy();}
 }

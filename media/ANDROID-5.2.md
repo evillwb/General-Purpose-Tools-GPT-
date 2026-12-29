@@ -1,8 +1,8 @@
-# GPT Hub for Android 5.2.5
+# GPT Hub for Android 5.2.6
 
 ## Update
 
-Install **GPT-Hub-5.2.5.apk** over GPT Hub 5.2.4, GPT Hub 5.2.3, GPT Hub 5.2.2, GPT Hub 5.2.1, GPT Hub 5.2.0, GPT Hub 5.1.5 or GPT Hub Media 5.1.4. Keep the existing app installed so Android can preserve its private storage. If Android reports a signing conflict, cancel installation and check which package is installed before clearing anything. The original 5.1.1 phone app has its own identity and can remain installed.
+Install **GPT-Hub-5.2.6.apk** over GPT Hub 5.2.5, GPT Hub 5.2.4, GPT Hub 5.2.3, GPT Hub 5.2.2, GPT Hub 5.2.1, GPT Hub 5.2.0, GPT Hub 5.1.5 or GPT Hub Media 5.1.4. Keep the existing app installed so Android can preserve its private storage. If Android reports a signing conflict, cancel installation and check which package is installed before clearing anything. The original 5.1.1 phone app has its own identity and can remain installed.
 
 This release updates Android only. Windows 5.1.5 still works with **Transfers** and **Laptop tools**. The **Downloads** tool works with the laptop switched off. Internet is required for checking links and downloading.
 
@@ -10,13 +10,29 @@ This release updates Android only. Windows 5.1.5 still works with **Transfers** 
 
 Open **All** to search by task or filter by category. Tap the star beside a tool to keep it under **Pinned**. The 64 entries include shortcuts to shared editors. **All tools** returns to your previous search. Android Back on the home screen clears the filters.
 
-- **Offline** lists 42 shortcuts for locally stored files. This includes the library, playlists, file manager, photo and QR tools, and local versions of 30 registered laptop tools.
+- **Offline** lists 45 shortcuts for locally stored files. This includes the library, playlists, file manager, photo and QR tools, and local versions of 33 registered laptop tools.
 - **Internet** marks Universal Downloader. It runs on Android without pairing and supports the public sources listed below.
 - **Laptop** opens the full laptop versions of all 48 registered tools, plus Workflow and Clipboard & file shelf. In **All** and **Pinned**, tools with a phone version default to it. Use the **Laptop** filter to choose the desktop version explicitly.
 - **Pair laptop** opens Transfers. Enable Phone sharing on the Windows Hub, then enter the displayed address and 12-digit PIN on the phone. Use a trusted private network. Pairing traffic uses HTTP. A pending shortcut opens after pairing. The laptop must stay awake and have the required software installed. Paired operations send input to the laptop and some tools use external services.
 - **Screen recorder** explains how to start Android’s own Quick Settings recorder on supported devices. Return to Media editor to trim the saved file.
 
-The other 17 registered tools require the laptop. These include OCR, AI, subtitles, stem separation, Anime Downloader, PDF repair, protection and redaction, encrypted archives and receipt tools. Android also supports fewer formats and editing options for several local tools.
+The other 14 registered tools require the laptop. These include AI, subtitles, stem separation, Anime Downloader, PDF repair, protection and redaction, encrypted archives and sending reviewed receipts to Google Sheets. Android also supports fewer formats and editing options for several local tools.
+
+## Scan and read
+
+**Scan & read** recognizes printed English from a selected PDF, JPG, PNG or WebP. The OCR engine and English model are bundled in the app, including on first use. Store the source on the phone for airplane mode. Clear, evenly lit pages give the best results. Handwriting, other languages and complex layouts may produce errors.
+
+1. Tap **Choose scan** and select one file up to 32 MiB. Use an unencrypted PDF or an image up to 48 megapixels. For a PDF, select up to ten pages per run, for example `1, 3-5`.
+2. Select **Auto** for documents or **Single block** for simpler layouts. Adjust **Rotation** to orient the text upright. Tap **Read text** and keep Hub open. Use **Cancel** to stop a long job.
+3. Review the recognized text, including names and numbers. Confidence counts are estimates. If the result is poor, use **Rescan** to try a different layout or rotation.
+4. **Prepare searchable PDF** creates a copy with an invisible text layer positioned over page images. This flattens forms and removes links. The PDF uses the original recognition results. Edits in the text box apply only to **Prepare TXT**.
+5. Use **Save As** to choose the destination, then share the saved copy if needed. **Back to review** discards the prepared output. **Clear scan** releases the selection and review without deleting the original. Unsaved review data does not survive a restart.
+
+For a long document, export smaller ranges and join the results with **Merge PDF**. Each run supports up to 30,000 detected words and 24 MiB of generated page images. OCR can make sensitive text searchable. Check the saved copy before sharing.
+
+## Receipts
+
+Open **Receipts**, choose an image or one PDF page and tap **Read text**. Compare the merchant, date, total and currency against the displayed receipt. Hub uses simple text patterns to suggest fields. Check the decimal separator and currency yourself. **Prepare CSV** saves one reviewed row with those four fields. **Prepare TXT** saves the text box separately. Android does not send the receipt to an online service.
 
 ## Document converter
 
@@ -33,13 +49,16 @@ Open **Document converter** on the home screen, or search for a conversion such 
 | PowerPoint (.pptx) | PDF | Text from visible slides, starting each slide on a new page. Images and speaker notes are omitted. Image-only slides have no text to export. |
 | Saved HTML (.html or .htm) | PDF | UTF-8 text from a local file. Hub skips scripts and styles and does not fetch linked resources. |
 
-**Review before sharing.** Text extraction can change reading order or reveal text that was hidden by formatting. PDF text exports require selectable text. Use paired OCR first for scans. PDF output pages that require additional character sets are rendered as images with the phone’s available fonts. Check these for missing characters. For older Office formats, web addresses or more complete layout conversion, use **Laptop**.
+**Review before sharing.** Text extraction can change reading order or reveal text that was hidden by formatting. PDF text exports require selectable text. For scanned pages, save a searchable PDF with **Scan & read** first. PDF output pages that require additional character sets are rendered as images with the phone’s available fonts. Check these for missing characters. For older Office formats, web addresses or more complete layout conversion, use **Laptop**.
 
 Keep Android System WebView current. The converter accepts PDFs up to 32 MiB, with up to 100 pages for text exports or 30 image slides totaling up to 40 MiB of JPEG data. Office and HTML inputs are limited to 16 MiB and up to 100 PDF output pages. Large expanded XML or text content can reach a limit sooner. Use unencrypted files. Conversion runs on the phone and needs no account. A cloud document provider may need a connection to open or save a file.
 
 ## Photo tools and QR codes
 
-- Select up to 50 still images, each up to 48 megapixels, with up to 128 MiB of input in total. Rotate, fit within a box, convert to JPEG, PNG or WebP, or remove source metadata by re-encoding. JPEG fills transparent areas with white. For a target size in KiB, compression can lower both quality and resolution.
+- **Photo tools → Edit photo** opens a live preview. Drag a rectangle and tap **Apply crop**. **Full frame** restores the uncropped view. Rotate, mirror or adjust brightness, contrast and saturation. Set saturation to zero for grayscale. Tap **Create copy** to review, then **Edit again** or **Save As**.
+- **Remove background** works best for a subject on a plain background. Tap the color to clear and adjust **Color tolerance**. The checkerboard shows transparency. Similar pixels connected to the edges or the tapped area are cleared. The laptop version supports more complex scenes.
+- Both interactive tools work with one JPG, PNG or WebP up to 64 MiB and 48 megapixels. Output is limited to approximately 12 megapixels. Check fine edges in the exported file since the preview is scaled down.
+- For batch operations, select up to 50 still images, each up to 48 megapixels, with up to 128 MiB of input in total. Rotate, fit within a box, convert to JPEG, PNG or WebP, or remove source metadata by re-encoding. JPEG fills transparent areas with white. For a target size in KiB, compression can lower both quality and resolution.
 - **Photos to PDF** puts one picture per page in picker order. Other multi-image outputs use a ZIP. Check the first-image preview, then use **Save As** and **Share saved copy**. The combined generated data limit is 128 MiB. Try smaller batches for large images.
 - **QR code** creates a PNG for text, a link or a WPA/WPA2 network. Anyone with a Wi-Fi code can read its credentials. Share it carefully.
 - Use an up-to-date Android System WebView. **Phone tools** still opens the classic Android utilities.
@@ -88,7 +107,7 @@ The editor works on the phone without a network connection. Choose files stored 
 
 ## Download a file
 
-1. Open **Downloads** and paste up to ten public HTTPS links, one per line. Alternatively, use a browser's **Share** command and choose **GPT Hub 5.2.5**. Shared links wait for your review.
+1. Open **Downloads** and paste up to ten public HTTPS links, one per line. Alternatively, use a browser's **Share** command and choose **GPT Hub 5.2.6**. Shared links wait for your review.
 2. Enable **Wi-Fi only** if you want to avoid mobile downloads. Choose **Check links**. Hub contacts the source and may check multiple media variants to identify file types and sizes. This uses some data even before saving.
 3. Review the available choices and select one per link. Uncheck any you want to skip. Original preserves the source. On compatible files you can extract an AAC track into M4A or repackage H.264 and AAC into MP4 without re-encoding. These options depend on the codecs present. Try Original if conversion fails.
 4. Choose **Offline library** for supported audio or video, or **Selected folder** for files such as PDFs and ZIPs. Use Android's folder picker to grant access to a folder you control. The folder is remembered for later jobs.

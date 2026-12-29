@@ -1,3 +1,4 @@
+import { scans } from './scans.js';
 import { office } from './office.js';
 import { dashboard } from './dashboard.js';
 import { creative } from './creative.js';
@@ -582,6 +583,7 @@ if (studio) tabs.studio = 'Media editor';
 const files = documents({ $, el, block, btn, text, sizes, visible: () => view === 'documents' });
 if (files) tabs.documents = 'Files & PDF';
 const photos = native?.openTool ? creative({ $, el, block, btn, text, sizes }) : null;
+const scanner = window.HubScans ? scans({ $, el, block, text, btn, sizes }) : null;
 const converter = window.HubOffice ? office({ $, el, block, text, btn, sizes }) : null;
 const home = native?.openTool
   ? dashboard({
@@ -597,6 +599,7 @@ const home = native?.openTool
       studio,
       photos,
       converter,
+      scanner,
       modal,
     })
   : null;
@@ -717,12 +720,21 @@ function render() {
   $('title').textContent =
     list?.name ||
     tabs[view] ||
-    (view === 'home' ? 'Toolbox' : view === 'office' ? 'Document converter' : 'Photos & QR');
+    (view === 'home'
+      ? 'Toolbox'
+      : view === 'scans'
+        ? 'Scan & read'
+        : view === 'office'
+          ? 'Document converter'
+          : 'Photos & QR');
   for (const tab of Object.keys(tabs)) $(tab).setAttribute('aria-pressed', String(view === tab));
   tools.replaceChildren();
   content.replaceChildren();
-  $('add').hidden = ['internet', 'studio', 'documents', 'home', 'photos', 'office'].includes(view);
+  $('add').hidden = ['internet', 'studio', 'documents', 'home', 'photos', 'office', 'scans'].includes(
+    view,
+  );
   if (view === 'home') return home.render();
+  if (view === 'scans') return scanner.render();
   if (view === 'office') return converter.render();
   if (view === 'photos') return photos.render();
   if (view === 'documents') return files.render();

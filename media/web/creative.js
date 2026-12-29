@@ -1,3 +1,4 @@
+import { photoEditor } from './photo-editor.js';
 export function creative({ $, el, block, btn, text, sizes }) {
   const api = window.HubPhotos;
   const panel = block('stack studio');
@@ -5,6 +6,8 @@ export function creative({ $, el, block, btn, text, sizes }) {
     'select',
     {},
     Object.entries({
+      edit: 'Edit photo',
+      cutout: 'Remove background',
       resize: 'Resize photos',
       convert: 'Convert photos',
       clean: 'Remove photo metadata',
@@ -29,6 +32,7 @@ export function creative({ $, el, block, btn, text, sizes }) {
     {},
     ['jpeg', 'webp', 'png'].map((x) => el('option', { value: 'image/' + x }, x.toUpperCase())),
   );
+  const adjust = photoEditor({ el, block, text, btn, field, type });
   const wifi = el('input', { type: 'checkbox' });
   const value = el('input', { type: 'text', maxLength: 1000, autocomplete: 'off' });
   const password = el('input', { type: 'password', maxLength: 128, autocomplete: 'off' });
@@ -45,7 +49,9 @@ export function creative({ $, el, block, btn, text, sizes }) {
     const m = mode.value;
     type.options[2].disabled = m === 'compress';
     if (type.selectedOptions[0]?.disabled) type.value = 'image/jpeg';
-    if (m === 'qr') {
+    if (m === 'edit' || m === 'cutout') {
+      settings.replaceChildren(adjust.show(m === 'cutout'));
+    } else if (m === 'qr') {
       settings.replaceChildren(
         el('label', { className: 'row net-toggle' }, wifi, 'Wi-Fi network (WPA/WPA2)'),
         field(wifi.checked ? 'Network name' : 'Link or text', value),
@@ -78,6 +84,7 @@ export function creative({ $, el, block, btn, text, sizes }) {
     password.value = '';
     value.value = '';
     input.value = '';
+    adjust.clear();
   }
   function edit(msg = '') {
     clearTimeout(poll);
@@ -112,6 +119,18 @@ export function creative({ $, el, block, btn, text, sizes }) {
         },
         'primary',
       ),
+      ...(['edit', 'cutout'].includes(mode.value)
+        ? [
+            btn('Edit again', () => {
+              api.cancel();
+              if (url) URL.revokeObjectURL(url);
+              url = '';
+              preview.hidden = true;
+              preview.removeAttribute('src');
+              edit();
+            }),
+          ]
+        : []),
       btn('Discard', () => {
         api.cancel();
         clear();
@@ -121,10 +140,13 @@ export function creative({ $, el, block, btn, text, sizes }) {
   }
   function start() {
     const m = mode.value,
-      files = m === 'qr' ? [] : Array.from(input.files);
+      tuning = m === 'edit' || m === 'cutout',
+      files = tuning ? [adjust.file()] : m === 'qr' ? [] : Array.from(input.files);
     const bad = (msg) => {
       status.textContent = msg;
     };
+    if (tuning && !files[0]) return bad('Choose an image and wait for its preview.');
+    if (tuning && adjust.pending()) return bad('Tap Apply crop or Full frame before exporting.');
     if (
       m !== 'qr' &&
       (!files.length || files.length > 50 || files.reduce((n, f) => n + f.size, 0) > 128 * 1024 * 1024)
@@ -143,7 +165,13 @@ export function creative({ $, el, block, btn, text, sizes }) {
         : wifi.checked
           ? 'WIFI:T:WPA;S:' + escape(value.value) + ';P:' + escape(password.value) + ';;'
           : value.value;
-    const mime = m === 'scan' ? 'image/jpeg' : m === 'qr' ? 'image/png' : type.value;
+    const mime = tuning
+      ? adjust.settings().type
+      : m === 'scan'
+        ? 'image/jpeg'
+        : m === 'qr'
+          ? 'image/png'
+          : type.value;
     const ext = m === 'scan' ? 'pdf' : mime === 'image/jpeg' ? 'jpg' : mime.split('/')[1];
     if (!api.beginAsset(m === 'qr' ? 'QR code' : 'Photos', ext, files.length > 1 && m !== 'scan'))
       return bad('Check free space and try again.');
@@ -184,6 +212,7 @@ export function creative({ $, el, block, btn, text, sizes }) {
       worker.postMessage({
         files,
         mode: m,
+        adjustments: tuning ? adjust.settings() : null,
         type: mime,
         turn: +turn.value,
         width: +width.value,

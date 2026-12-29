@@ -12,6 +12,7 @@ const paths = {
   laptop: 'M4 5h16v12H4zM2 20h20',
   files: 'M2 6h8l2 2h10v12H2z',
   star: 'M12 3l2.9 5.7 6.3 1-4.6 4.5 1.1 6.3-5.7-3-5.7 3 1.1-6.3-4.6-4.5 6.3-1z',
+  scans: 'M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4M8 9h8m-8 3h8m-8 3h5',
   office: 'M5 3h10l4 4v14H5zM14 3v5h5M9 12h6m-6 4h6',
   home: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   search: 'M17 10a7 7 0 1 0 0 .1M15.5 15.5 21 21',
@@ -43,7 +44,12 @@ const personal = [
   ['studio', 'Media editor', 'Media', 'Trim, compress or mute video and extract M4A audio.'],
   ['documents', 'Files & PDF', 'Files', 'Organize documents and create archives.'],
   ['files', 'File manager', 'Files', 'Copy, number, archive or unpack files.'],
-  ['photos', 'Photo tools', 'Photos', 'Resize, convert or compress images.'],
+  [
+    'photos',
+    'Photo tools',
+    'Photos',
+    'Crop, rotate, mirror, adjust brightness, contrast and saturation.',
+  ],
   ['transfers', 'Transfers', 'Laptop', 'Pair and import from download history.'],
   ['legacy', 'Phone tools', 'Utilities', 'Open the classic photo, scan and QR utilities.'],
 ];
@@ -59,7 +65,8 @@ const photoModes = {
   'photo-size': 'compress',
   scrub: 'clean',
   'file-converter': 'convert',
-  photos: 'resize',
+  photos: 'edit',
+  cutout: 'cutout',
 };
 const pdfModes = [
   'compare',
@@ -77,6 +84,9 @@ const pdfModes = [
   'compress',
 ];
 const descriptions = {
+  cutout: 'Tap a plain background to remove it and export a transparent PNG.',
+  ocr: 'Read printed English in PDFs or images. Save searchable PDFs or corrected text.',
+  receipt: 'Read a receipt offline, check suggested fields and export CSV.',
   ...Object.fromEntries(Object.entries(formats).map(([id, entry]) => [id, entry[2]])),
   compare: 'Highlight visual changes between two PDFs, up to 20 page pairs.',
   forms: 'Fill common text, check and choice fields. Optionally flatten them.',
@@ -106,6 +116,7 @@ export function dashboard({
   studio,
   photos,
   converter,
+  scanner,
   modal,
 }) {
   const home = block('stack hub-home'),
@@ -119,27 +130,29 @@ export function dashboard({
   let filter = 'All',
     scroll = 0;
   const route = (id) =>
-    converter && formats[id]
-      ? 'office'
-      : photoModes[id]
-        ? 'photos'
-        : pdfModes.includes(id)
-          ? 'documents'
-          : ['trim', 'video-compress'].includes(id)
-            ? 'studio'
-            : id === 'download'
-              ? 'internet'
-              : id === 'extract'
-                ? 'files'
-                : personal.some((x) => x[0] === id)
-                  ? id
-                  : null;
+    scanner && ['ocr', 'receipt'].includes(id)
+      ? 'scans'
+      : converter && formats[id]
+        ? 'office'
+        : photoModes[id]
+          ? 'photos'
+          : pdfModes.includes(id)
+            ? 'documents'
+            : ['trim', 'video-compress'].includes(id)
+              ? 'studio'
+              : id === 'download'
+                ? 'internet'
+                : id === 'extract'
+                  ? 'files'
+                  : personal.some((x) => x[0] === id)
+                    ? id
+                    : null;
   const fast = [
     ['library', 'Library', 'Audio & video'],
     ['download', 'Downloads', 'Public links'],
     ['studio', 'Media editor', 'Trim & compress'],
     ['documents', 'Files & PDF', 'Pages & ZIPs'],
-    ['photos', 'Photo tools', 'Resize & convert'],
+    ['photos', 'Photo tools', 'Edit & convert'],
     ['local-qr', 'QR code', 'Web & Wi-Fi'],
   ];
   const brand = btn('', () => go('home'), 'brand');
@@ -171,6 +184,7 @@ export function dashboard({
       );
     if (remote || !dest) return openLaptop(id);
     if (id === 'legacy') return native.phoneTools();
+    if (dest === 'scans' && scanner.select(id) === false) return;
     if (dest === 'office') converter.select(id);
     if (dest === 'photos') photos.select(photoModes[id]);
     if (dest === 'documents' || dest === 'files') files.select(id);
@@ -181,6 +195,8 @@ export function dashboard({
     const dest = id === 'local-qr' ? 'qr' : route(id) || 'laptop';
     return block('hub-icon ' + dest, icon(dest));
   }
+  if (scanner)
+    fast.push(['ocr', 'Scan & read', 'Searchable PDFs'], ['receipt', 'Receipts', 'Review & save CSV']);
   for (const [id, label, caption] of fast) {
     const button = btn('', () => launch(id), 'hub-fast');
     button.append(symbol(id), block('grow', text('strong', label), text('small', caption)));

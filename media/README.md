@@ -1,6 +1,6 @@
 # GPT Hub media and Android build
 
-Android 5.2.5 adds eight offline [document conversions](ANDROID-5.2.md#document-converter). See the [Android guide](ANDROID-5.2.md) for file tools, editing and standalone downloads. The laptop and paired dashboard remain on the 5.1.5 recovery baseline.
+Android 5.2.6 adds [offline English OCR](ANDROID-5.2.md#scan-and-read), receipt review, live photo edits and plain background removal. See the [Android guide](ANDROID-5.2.md) for file tools, editing and standalone downloads. The laptop and paired dashboard remain on the 5.1.5 recovery baseline.
 
 See the [recovery guide](../RECOVERY.md) for installation and usage. The Android app remains in the 5.1.4 package namespace to preserve library data. Its paired tools view uses local dashboard assets, an isolated renderer without the media JavaScript interface and an in-memory pairing session. The host API is accessed over unencrypted private Wi-Fi.
 
@@ -28,11 +28,13 @@ Run `python3 build.py hub` after editing web sources to refresh the checked-in s
 
 The APK bundles the converter as a conversion worker and a separate PDF reader. The conversion worker imports the PDF.js text reader only for selectable-text exports. Office input uses bounded decompression with fflate and event parsing with saxes. HTML uses htmlparser2 without inserting markup into the app. PPTX exports use PptxGenJS and Android-rendered JPEGs. The build reads pinned versions from npm and packages third-party license notices.
 
+The APK includes the Tesseract.js Core LSTM WebAssembly build and English trained data from the npm lockfile. A dedicated worker reads local asset URLs and processes one page at a time. OCR does not require an Android system language pack. Photo preview and export use the same pixel transformations.
+
 ## Toolbox checks
 
-Run `python3 tests/dashboard.py` after the APK build with the root Hub dependencies, PyMuPDF, Pillow, python-docx, python-pptx, openpyxl, Playwright and Chromium. The test checks `web/catalog.json` against the live registry, opens the packaged UI, disconnects the browser and exercises pins, filters, photo, QR and PDF exports. It opens output from the packaged conversion workers with independent readers, checks missing spreadsheet cells and literal formula text, and exercises page ranges and input limits. The picker, native bridge and Android page renderer use synthetic fixtures. The integration test opens all 50 paired shortcuts on a running local Hub and checks each dialog title. It does not execute every server job.
+Run `python3 tests/dashboard.py` after the APK build with the root Hub dependencies, PyMuPDF, Pillow, python-docx, python-pptx, openpyxl, Playwright, Chromium and the DejaVu Sans font. The test checks `web/catalog.json` against the live registry, opens the packaged UI, disconnects the browser and exercises pins, filters, photo, QR and PDF exports. It opens output from the packaged conversion workers with independent readers, checks missing spreadsheet cells and literal formula text, and exercises page ranges and input limits. The scan tests use the packaged English OCR engine on generated receipt and document images, then check text extraction, PDF rendering mode and CSV cell values. Photo tests inspect output dimensions, color and transparency. The picker, native bridge and Android page renderer use synthetic fixtures. The integration test opens all 50 paired shortcuts on a running local Hub and checks each dialog title. It does not execute every server job.
 
-For device testing, install over 5.2.4 without uninstalling. In airplane mode, convert a local text PDF to DOCX and a scanned PDF to PPTX. Open both saved files in an Office viewer and check page order and readability. Check library retention, Android Back, airplane-mode image selection, a rotated PDF with handwriting, ZIP extraction, Save As cancellation and sharing. Pair on trusted Wi-Fi and open a laptop shortcut before and after pairing.
+For device testing, install over 5.2.5 without uninstalling. With network access disabled, recognize a photo and a scanned PDF, search the result in another app, save a reviewed receipt and try cropping and background removal on a camera photo. In airplane mode, convert a local text PDF to DOCX and a scanned PDF to PPTX. Open both saved files in an Office viewer and check page order and readability. Check library retention, Android Back, airplane-mode image selection, a rotated PDF with handwriting, ZIP extraction, Save As cancellation and sharing. Pair on trusted Wi-Fi and open a laptop shortcut before and after pairing.
 
 ## Editor checks
 

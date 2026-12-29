@@ -8,6 +8,8 @@ from fastapi import FastAPI
 from playwright.sync_api import sync_playwright, expect
 import fitz
 from office_cases import check_office
+from scan_cases import check_scans
+from photo_cases import check_photos
 
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root.parent))
@@ -35,7 +37,7 @@ field.field_type = fitz.PDF_WIDGET_TYPE_TEXT
 field.rect = fitz.Rect(40, 125, 260, 160)
 source.add_widget(field)
 pdf = doc.tobytes()
-with ZipFile(root / ".build/release/GPT-Hub-5.2.5.apk") as apk, sync_playwright() as p:
+with ZipFile(root / ".build/release/GPT-Hub-5.2.6.apk") as apk, sync_playwright() as p:
     browser = p.chromium.launch(
         executable_path=os.getenv("CHROME", "/usr/bin/chromium"), args=["--no-sandbox"]
     )
@@ -56,6 +58,8 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.5.apk") as apk, sync_playwright(
         else:
             mime = {
                 "js": "text/javascript",
+                "wasm": "application/octet-stream",
+                "traineddata": "application/octet-stream",
                 "css": "text/css",
                 "html": "text/html",
                 "png": "image/png",
@@ -72,7 +76,7 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.5.apk") as apk, sync_playwright(
       let s={state:'idle',items:[]};
       return {status(){return JSON.stringify(s)},
       remove(){s.items=[]},
-      pick(kind){if(kind?.startsWith("office")){s.items=[{id:"local",pdf:extension==="pdf",name:"Example."+extension,size:2000}];return} s.items.push({id:s.items.length?'second':'source',size:320,pdf:true,name:'Sample.pdf'})},
+      pick(kind){if(kind==="scan"||kind?.startsWith("office")){s.items=[{id:"local",pdf:extension==="pdf",name:"Example."+extension,size:2000}];return} s.items.push({id:s.items.length?'second':'source',size:320,pdf:true,name:'Sample.pdf'})},
       beginAsset(name,ext,archive){window.chunks=[];s.state='building';s.name=name+'.'+(archive?'zip':ext);return true},
       begin(name,archive){return this.beginAsset(name,'pdf',archive)},
       append(data){chunks.push(data);return true},
@@ -80,7 +84,7 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.5.apk") as apk, sync_playwright(
       cancel(){s.state='idle'}
       }
     }
-    window.HubOffice=api();window.HubPhotos=api();window.HubFiles=api();
+    window.HubScans=api();window.HubOffice=api();window.HubPhotos=api();window.HubFiles=api();
     """)
     page.goto(base + "/index.html")
     page.context.set_offline(True)
@@ -118,12 +122,14 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.5.apk") as apk, sync_playwright(
     launch("ocr")
     assert page.evaluate("opened") == "ocr"
     click("Offline")
-    expect(page.locator(".hub-item")).to_have_count(42)
+    expect(page.locator(".hub-item")).to_have_count(45)
     offline = set(
         page.locator(".hub-item").evaluate_all("(items)=>items.map(i=>i.dataset.tool)")
     )
-    assert len(offline.intersection(registry.tools)) == 30
+    assert len(offline.intersection(registry.tools)) == 33
     click("All")
+    check_photos(page, click, launch, result)
+    check_scans(page, base, click, launch, result)
     check_office(page, base, sample, click, launch, result)
     search = page.get_by_placeholder("Search all tools")
     search.fill("watermark")

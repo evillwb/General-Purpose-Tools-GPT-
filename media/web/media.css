@@ -700,3 +700,38 @@ nav.with-files #studio {
   align-items: center;
   gap: 12px;
 }
+
+.scan-panel textarea {
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+  font: inherit;
+  color: inherit;
+  background: #121522;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  padding: 12px;
+}
+.scan-panel strong {
+  overflow-wrap: anywhere;
+}
+.photo-live {
+  max-width: 100%;
+  max-height: 37vh;
+  justify-self: center;
+  border-radius: 10px;
+  touch-action: none;
+  cursor: crosshair;
+  background: repeating-conic-gradient(#454959 0 25%, #2a3041 0 50%) 0 0/20px 20px;
+}
+
+.receipt-source {
+  max-height: 35vh;
+  overflow: auto;
+  border-radius: 10px;
+}
+.receipt-source img {
+  display: block;
+  width: 100%;
+  height: auto;
+}

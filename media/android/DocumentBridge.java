@@ -17,7 +17,7 @@ import org.json.*;
 
 /** Short-lived picker grants. The bundled UI receives handles, never raw paths or grant URIs. */
 public final class DocumentBridge {
-  static final int OFFICE = 14;
+  static final int OFFICE = 14, SCAN_SAVE = 15, SCAN_PICK = 16;
   private static final int FILES = 8, FOLDER = 9, SAVE = 10, COPY = 11;
   private static final String[] COLUMNS = {
     Document.COLUMN_DOCUMENT_ID,
@@ -124,7 +124,16 @@ public final class DocumentBridge {
     if (!idle()) return;
     message = "";
     saved = null;
-    if (kind.equals("office") || kind.equals("office-pdf"))
+    if (saveRequest == SCAN_SAVE)
+      picker(
+          new Intent(Intent.ACTION_OPEN_DOCUMENT)
+              .addCategory(Intent.CATEGORY_OPENABLE)
+              .setType("*/*")
+              .putExtra(
+                  Intent.EXTRA_MIME_TYPES,
+                  new String[] {"application/pdf", "image/png", "image/jpeg", "image/webp"}),
+          SCAN_PICK);
+    else if (kind.equals("office") || kind.equals("office-pdf"))
       picker(
           new Intent(Intent.ACTION_OPEN_DOCUMENT)
               .addCategory(Intent.CATEGORY_OPENABLE)
@@ -155,7 +164,7 @@ public final class DocumentBridge {
     }
     canceled = false;
     state = "working";
-    if (code == OFFICE) items.clear();
+    if (code == OFFICE || code == SCAN_PICK) items.clear();
     if (code == saveRequest) {
       state = "saving";
       message = "Saving copy…";
@@ -397,6 +406,12 @@ public final class DocumentBridge {
     if (!idle()) return false;
     String mime;
     switch (ext) {
+      case "txt":
+        mime = "text/plain";
+        break;
+      case "csv":
+        mime = "text/csv";
+        break;
       case "md":
         mime = "text/markdown";
         break;

@@ -1,20 +1,7 @@
+import { pages } from './local-files.js';
 import { zipSync, strToU8 } from 'fflate';
 import PptxGenJS from 'pptxgenjs';
 
-function pages(range, n, limit) {
-  const picks = [];
-  for (const token of (range.trim() || '1-' + n).split(',')) {
-    const match = token.trim().match(/^(\d+)(?:\s*-\s*(\d+))?$/);
-    if (!match) throw Error('Enter pages like 1, 3-5.');
-    const first = Number(match[1]),
-      last = Number(match[2] || first);
-    if (first < 1 || last < first || last > n)
-      throw Error('Choose increasing ranges within pages 1 to ' + n + '.');
-    if (picks.length + last - first + 1 > limit) throw Error('Choose up to ' + limit + ' pages.');
-    for (let i = first; i <= last; i++) picks.push(i);
-  }
-  return picks;
-}
 const xml = (s) =>
   s
     .replace(/[^\u0009\u000A\u000D\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, '')

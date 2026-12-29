@@ -38,7 +38,7 @@ def fixture(*args):
 fixture("testsrc2=s=640x360:r=10", "-t", "4", "-c:v", "libvpx", "sample.webm")
 fixture("anullsrc=r=44100:cl=stereo", "-t", "4", "silent.wav")
 base = "https://media.gpt-hub.invalid"
-with ZipFile(root / ".build/release/GPT-Hub-5.2.5.apk") as apk, sync_playwright() as p:
+with ZipFile(root / ".build/release/GPT-Hub-5.2.6.apk") as apk, sync_playwright() as p:
     browser = p.chromium.launch(
         executable_path=os.getenv("CHROME", "/usr/bin/chromium"), args=["--no-sandbox"]
     )

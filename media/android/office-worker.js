@@ -1,25 +1,8 @@
+import { readFile } from './local-files.js';
 import { fromPDF } from './office-export.js';
 import { readText } from './office-import.js';
 importScripts('/tools/pdf.js');
 
-async function read({ id, kind }) {
-  const res = await fetch('/office/' + id, { cache: 'no-store' });
-  if (!res.ok || !res.body) throw Error('Choose a readable file from device storage.');
-  const reader = res.body.getReader(),
-    chunks = [];
-  const limit = (kind === 'PDF' ? 32 : 16) * 1048576;
-  let size = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if ((size += value.length) > limit) {
-      await reader.cancel();
-      throw Error('File too large. Choose a smaller document.');
-    }
-    chunks.push(value);
-  }
-  return new Uint8Array(await new Blob(chunks).arrayBuffer());
-}
 async function toPDF(lines) {
   const doc = await PDFLib.PDFDocument.create();
   const font = await doc.embedFont(PDFLib.StandardFonts.Helvetica);
@@ -91,7 +74,7 @@ async function emit(bytes) {
 }
 self.onmessage = async ({ data }) => {
   try {
-    const input = await read(data);
+    const input = await readFile('/office/' + data.id, (data.kind === 'PDF' ? 32 : 16) * 1048576);
     postMessage({ progress: 'Converting on this phone…' });
     const [bytes, summary] =
       data.kind === 'PDF' ? await fromPDF(input, data) : await toPDF(readText(input, data.kind));

@@ -2,11 +2,13 @@
 
 One private toolbox for a Windows laptop and Android Chrome. The Pi is an independent installation. The Windows setup has 48 registered server tools, a workflow builder, a shared shelf, five offline phone tools and local screen recording on supported desktops. The interface uses only local assets.
 
-## Android 5.2.5
+## Android 5.2.6
+
+[Scan & read](media/ANDROID-5.2.md#scan-and-read) turns printed English in photos and scanned PDFs into searchable PDF copies or editable text. [Receipts](media/ANDROID-5.2.md#receipts) lets you check suggested values before saving CSV. The photo editor adds drag-to-crop, mirroring, color adjustments and transparent PNG export for plain backgrounds. These features work offline.
 
 The [offline document converter](media/ANDROID-5.2.md#document-converter) exports selectable PDF text to Word, Excel or Markdown and turns PDF pages into PowerPoint image slides. It can also reflow text from DOCX, XLSX, PPTX and saved HTML into a PDF. Use the paired versions when document layout matters.
 
-The [Android toolbox](media/ANDROID-5.2.md#toolbox) adds search, pinned shortcuts and filters for offline and paired tools. Android has local versions of 30 registered tools plus a standalone internet downloader. Pairing opens all 48 laptop tools, Workflow and the clipboard shelf.
+The [Android toolbox](media/ANDROID-5.2.md#toolbox) adds search, pinned shortcuts and filters for offline and paired tools. Android has local versions of 33 registered tools plus a standalone internet downloader. Pairing opens all 48 laptop tools, Workflow and the clipboard shelf.
 
 [Photo tools](media/ANDROID-5.2.md#photo-tools-and-qr-codes) resize, rotate, convert and compress images, create PDFs and generate QR codes. [PDF tools](media/ANDROID-5.2.md#more-pdf-tools) add cropping, watermarks, numbering, JPG export, image-only compression, visual comparison, form filling and handwritten marks. The file manager can also extract ZIPs.
 

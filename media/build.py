@@ -3,6 +3,7 @@
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 import argparse
+import gzip
 import hashlib
 import os
 import secrets
@@ -130,10 +131,16 @@ def android():
         )
     shutil.copy(legacy / "Apache-2.0.txt", ASSETS)
     shutil.copy("android/documents-worker.js", ASSETS)
-    shutil.copy("android/creative-worker.js", ASSETS)
     # The npm distribution of saxes 6.0.0 omits its upstream license.
     shutil.copy("android/saxes-LICENSE.txt", ASSETS)
-    for module in ("office-worker", "text-reader"):
+    # Package a single baseline LSTM engine and English model for offline first use.
+    engine = Path("node_modules/tesseract.js-core/tesseract-core-lstm.js")
+    shutil.copy(engine, ASSETS / "ocr-core.js")
+    shutil.copy(engine.with_suffix(".wasm"), ASSETS / "ocr-core.wasm")
+    model = Path("node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz")
+    (ASSETS / "eng.traineddata").write_bytes(gzip.decompress(model.read_bytes()))
+    shutil.copy("android/ocr-NOTICE.txt", ASSETS)
+    for module in ("office-worker", "text-reader", "scan-worker", "creative-worker"):
         run(
             "node_modules/.bin/esbuild",
             "android/" + module + ".js",
@@ -251,7 +258,7 @@ def android():
             env=env,
         )
         key.chmod(0o600)
-    apk = OUT / "GPT-Hub-5.2.5.apk"
+    apk = OUT / "GPT-Hub-5.2.6.apk"
     run(
         t / "apksigner",
         "sign",
