@@ -93,8 +93,10 @@ public class Main extends Activity {
                     String type;
                     switch(path){
                         case "/index.html":type="text/html";break;
+                        case "/qpdf.wasm":type="application/wasm";break;
                         case "/ocr-core.wasm":
                         case "/eng.traineddata":type="application/octet-stream";break;
+                        case "/qpdf.js":
                         case "/documents-worker.js":
                         case "/creative-worker.js":
                         case "/scan-worker.js":
@@ -133,7 +135,7 @@ public class Main extends Activity {
         web.loadUrl(ORIGIN+"/index.html");
     }
     private WebResourceResponse response(String mime,InputStream data){
-        return new WebResourceResponse(mime,mime.startsWith("image")||mime.endsWith("stream")?null:"UTF-8",
+        return new WebResourceResponse(mime,mime.startsWith("image")||mime.endsWith("stream")||mime.equals("application/wasm")?null:"UTF-8",
             200,"OK",Collections.singletonMap("Cache-Control","no-store"),data);
     }
     private WebResourceResponse error(int status){

@@ -69,6 +69,8 @@ const photoModes = {
   cutout: 'cutout',
 };
 const pdfModes = [
+  'protect',
+  'redact',
   'repair',
   'compare',
   'forms',
@@ -105,7 +107,10 @@ const descriptions = {
   watermark: 'Add a text watermark to the selected pages.',
   crop: 'Trim equal margins from each edge.',
   compress: 'Flatten pages to smaller JPEG images. Text will no longer be searchable.',
-  extract: 'Extract a standard ZIP to a folder you choose.',
+  extract: 'Extract a standard or AES-encrypted ZIP to a folder you choose.',
+  pack: 'Create a password-protected AES-256 ZIP. Filenames stay visible.',
+  protect: 'Require a password to open a new AES-256 PDF copy.',
+  redact: 'Drag over private details and export a permanently masked image-only PDF.',
 };
 export function dashboard({
   $,
@@ -146,7 +151,7 @@ export function dashboard({
               ? 'studio'
               : id === 'download'
                 ? 'internet'
-                : id === 'extract'
+                : ['extract', 'pack'].includes(id)
                   ? 'files'
                   : personal.some((x) => x[0] === id)
                     ? id

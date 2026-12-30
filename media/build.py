@@ -122,6 +122,18 @@ def android():
         "OkHttp and Okio, Copyright Square, Inc. Apache License 2.0, see Apache-2.0.txt"
     )
     libraries.extend(editor_jars())
+    libraries.extend(
+        dependencies(
+            {
+                "net/lingala/zip4j/zip4j/2.12.0/zip4j-2.12.0.jar": "952cb751cd8ea7ec0397edc598ba8c9c772bdb4ab8caf4aa36f32653f0ce8cfa"
+            }
+        )
+    )
+    qpdf = Path("node_modules/@neslinesli93/qpdf-wasm")
+    for name in ("qpdf.js", "qpdf.wasm"):
+        shutil.copy(qpdf / "dist" / name, ASSETS)
+    shutil.copy(qpdf / "LICENSE", ASSETS / "qpdf-wasm-LICENSE.txt")
+    shutil.copy("android/privacy-NOTICE.txt", ASSETS)
     shutil.copy("android/editor-NOTICE.txt", ASSETS)
     shutil.copy("android/engine-NOTICE.txt", ASSETS)
     legacy = ROOT / "android/legacy"
@@ -267,7 +279,7 @@ def android():
             env=env,
         )
         key.chmod(0o600)
-    apk = OUT / "GPT-Hub-5.2.9.apk"
+    apk = OUT / "GPT-Hub-5.2.10.apk"
     run(
         t / "apksigner",
         "sign",

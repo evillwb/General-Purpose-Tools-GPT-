@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 from unittest.mock import patch
 
-apk = Path(__file__).resolve().parents[1] / ".build/release/GPT-Hub-5.2.9.apk"
+apk = Path(__file__).resolve().parents[1] / ".build/release/GPT-Hub-5.2.10.apk"
 with TemporaryDirectory() as directory, ZipFile(apk) as package:
     os.chdir(directory)
     root = Path(directory)

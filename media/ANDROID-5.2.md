@@ -1,8 +1,8 @@
-# GPT Hub 5.2.9 preview for Android and Windows
+# GPT Hub preview for Android 5.2.10 and Windows 5.2.9
 
 ## Update
 
-Install **GPT-Hub-5.2.9.apk** on an ARM64 phone over GPT Hub 5.2.8, GPT Hub 5.2.7, GPT Hub 5.2.6, GPT Hub 5.2.5, GPT Hub 5.2.4, GPT Hub 5.2.3, GPT Hub 5.2.2, GPT Hub 5.2.1, GPT Hub 5.2.0, GPT Hub 5.1.5 or GPT Hub Media 5.1.4. Keep the existing app installed so Android can preserve its private storage. If Android reports a signing conflict, cancel installation and check which package is installed before clearing anything. The original 5.1.1 phone app has its own identity and can remain installed.
+Install **GPT-Hub-5.2.10.apk** on an ARM64 phone over GPT Hub 5.2.9, GPT Hub 5.2.8, GPT Hub 5.2.7, GPT Hub 5.2.6, GPT Hub 5.2.5, GPT Hub 5.2.4, GPT Hub 5.2.3, GPT Hub 5.2.2, GPT Hub 5.2.1, GPT Hub 5.2.0, GPT Hub 5.1.5 or GPT Hub Media 5.1.4. Keep the existing app installed so Android can preserve its private storage. If Android reports a signing conflict, cancel installation and check which package is installed before clearing anything. The original 5.1.1 phone app has its own identity and can remain installed.
 
 Close the previous Windows app before launching **GPT-Hub-5.2.9.exe** on Windows x64. Both apps keep separate libraries. Existing Windows 5.1.5 installations still work with **Transfers** and **Laptop tools**. The **Downloads** tool works with the laptop switched off. Internet is required for checking links and downloading.
 
@@ -20,13 +20,13 @@ Android and Windows store files independently. Open **Library** on your phone or
 
 Open **All** to search by task or filter by category. Tap the star beside a tool to keep it under **Pinned**. The 64 entries include shortcuts to shared editors. **All tools** returns to your previous search. Android Back on the home screen clears the filters.
 
-- **Offline** lists 48 shortcuts for locally stored files. This includes the library, playlists, file manager, photo and QR tools, and local versions of 36 registered laptop tools.
+- **Offline** lists 51 shortcuts for locally stored files. This includes the library, playlists, file manager, photo and QR tools, and local versions of 39 registered laptop tools.
 - **Internet** marks Universal Downloader. It runs on Android without pairing and supports the public sources listed below.
 - **Laptop** opens the full laptop versions of all 48 registered tools, plus Workflow and Clipboard & file shelf. In **All** and **Pinned**, tools with a phone version default to it. Use the **Laptop** filter to choose the desktop version explicitly.
 - **Pair laptop** opens Transfers. Enable Phone sharing on the Windows Hub, then enter the displayed address and 12-digit PIN on the phone. Use a trusted private network. Pairing traffic uses HTTP. A pending shortcut opens after pairing. The laptop must stay awake and have the required software installed. Paired operations send input to the laptop and some tools use external services.
 - **Screen recorder** explains how to start Android’s own Quick Settings recorder on supported devices. Return to Media editor to trim the saved file.
 
-The other 11 registered tools require the laptop. These include AI, subtitles, stem separation, Anime Downloader, PDF protection and redaction, encrypted archives and sending reviewed receipts to Google Sheets. Android also supports fewer formats and editing options for several local tools.
+The other eight registered tools require the laptop. These include AI, subtitles, stem separation, Anime Downloader, Unlock PDF and sending reviewed receipts to Google Sheets. Android also supports fewer formats and editing options for several local tools.
 
 ## Scan and read
 
@@ -81,7 +81,15 @@ Keep Android System WebView current. The converter accepts PDFs up to 32 MiB, wi
 4. Select **One PDF** to combine the pages or **One PDF per page** to create a ZIP of individual PDFs numbered in output order. Enter a name and tap **Create PDF output**.
 5. Choose **Save As** and select a new file location with Android. You can then **Share saved copy**. If you cancel the Android save picker, the prepared output remains available until you save or discard it.
 
-Use up to 64 MiB of input PDFs per operation. The combined output supports up to 500 pages. Split mode supports 50 pages. The total generated PDF data is limited to 128 MiB. If a file exceeds a limit, work in smaller batches. Password-protected PDFs are unsupported. Keep signed and interactive originals. Forms, bookmarks and signatures may lose functionality. Page extraction is unsuitable for secure redaction.
+Use up to 64 MiB of input PDFs per operation. The combined output supports up to 500 pages. Split mode supports 50 pages. The total generated PDF data is limited to 128 MiB. If a file exceeds a limit, work in smaller batches. Start with an unencrypted PDF. To read a protected copy, open it in a PDF viewer that supports AES-256. Keep signed and interactive originals. Forms, bookmarks and signatures may lose functionality. Page extraction is unsuitable for secure redaction.
+
+## Protect or redact a PDF
+
+In **Files & PDF → PDF tools**, select one unencrypted PDF and choose **Export as**. Both options use every page in its original order. Leave the original in a safe place.
+
+- **Protect PDF · AES-256** asks for a new password twice. Use a long, unique password. Hub requires at least eight characters, accepts up to 127 UTF-8 bytes and cannot recover a forgotten password. Tap **Create PDF output → Save As**. Reopen the saved file in an independent viewer and verify that it asks for the password. Anyone who knows the password can read and copy the contents.
+- **Redact PDF · permanent** accepts up to 50 pages. Enter a page number and tap **Load page**. Drag solid black rectangles over private details, allowing a little extra space. Use **Undo last box** or **Clear this page** to correct mistakes. Load another page to add more boxes. Check the **Marked pages** list, then tap **Create PDF output → Save As**. If a marked page changes during the edit, load it again and review the boxes.
+- Redaction rebuilds every page from an image after replacing the selected pixels. The copy loses searchable text, links, forms and signatures. It does not automatically find repeated details. Review every saved page at high zoom and check the filename before sharing. Drawing with **Edit PDF** and cropping leave original content in the document.
 
 ## More PDF tools
 
@@ -98,7 +106,8 @@ Choose a shortcut from the toolbox, then tap **Add PDFs**. Review which files ar
 
 - Under **Files & PDF → Files**, choose **Add files** or **Add folder**. Folder selection includes only the top level. Both tools share a temporary selection of up to 200 files. **Clear list** removes the selection and settings from the tools.
 - Filter by name, sort or uncheck items. Only checked files matching the visible filter are included. **Save As** appears for one file. **Create ZIP** makes a flat archive. Duplicate names in the archive receive numeric suffixes.
-- **Extract archive** filters the list for ZIPs. Select a single unencrypted ZIP, tap **Extract ZIP to folder** and choose a destination. Extraction flattens folders and renames duplicates. The limits are 200 entries and 512 MiB of expanded data. Completed copies remain after a cancellation or error.
+- **Encrypted archive** opens Files with **Encrypt ZIP with AES-256** enabled. Choose files totaling up to 512 MiB, enter the new password twice, then tap **Create encrypted ZIP → Save As**. WinZip AES protects file contents. Filenames and sizes remain visible. Choose neutral filenames when necessary. Keep the password somewhere safe and share it through a separate channel.
+- **Extract archive** filters the list for ZIPs. Select one ZIP, enter its password for an AES archive or leave the field blank for a standard ZIP, then tap **Extract ZIP to folder**. Encrypted extraction needs temporary space for the archive, up to 520 MiB. Hub checks all encrypted files before writing plaintext to the folder. Mixed, split and legacy ZipCrypto archives are unsupported. Extraction flattens folders and renames duplicates. The limits are 200 entries and 512 MiB of expanded data. Completed copies remain after a cancellation or error.
 - **Copy to folder** opens the destination folder picker. Leave the prefix blank to keep names, or enter a prefix like `Trip` for `Trip-001.jpg`, `Trip-002.jpg` and so on. Android providers can adjust filenames. Canceling a batch leaves completed copies in the destination.
 - These tools run locally with the laptop off. Use device storage in airplane mode. Cloud storage providers and sharing destinations may require a connection. Keep the app open until saving finishes and allow space for temporary output. File selections do not persist across restarts.
 
@@ -126,7 +135,7 @@ On **Windows**, paste one link in Universal Downloader and click **Download** to
 
 On **Android**, the first video page job unpacks tools to private storage. Allow extra free space for the engine, separate streams and the finished file. Internet is required. Public video pages use MP4 up to 1080p by default. Choose a lower resolution, 1440p, 2160p, original quality, MP3 or M4A under **Options**. These are requests. The site determines availability when the job runs. Original quality can merge separate tracks into MKV. Playback depends on the phone's codecs.
 
-1. In **Downloads**, paste a public HTTPS link or share it to **GPT Hub 5.2.9**. Tap **Download** for the displayed video preset and destination, or **Options** to review them. Direct files retain their original format by default. Shared links never start automatically.
+1. In **Downloads**, paste a public HTTPS link or share it to **GPT Hub 5.2.10**. Tap **Download** for the displayed video preset and destination, or **Options** to review them. Direct files retain their original format by default. Shared links never start automatically.
 2. Enable **Wi-Fi only** if you want to avoid mobile downloads. Choose **Check links**. Hub contacts the source and may check multiple media variants to identify file types and sizes. This uses some data even before saving.
 3. Review the available choices and select one per link. Uncheck any you want to skip. Original preserves the source. On compatible files you can extract an AAC track into M4A or repackage H.264 and AAC into MP4 without re-encoding. These options depend on the codecs present. Try Original if conversion fails.
 4. Choose **Offline library** for supported audio or video, or **Selected folder** for files such as PDFs and ZIPs. Use Android's folder picker to grant access to a folder you control. The folder is remembered for later jobs.

@@ -42,6 +42,11 @@ public final class DocumentBridge {
   private List<Item> pending;
   private String prefix;
   private boolean extract;
+  private char[] pendingPassword;
+
+  private static void wipe(char[] password) {
+    if (password != null) Arrays.fill(password, (char) 0);
+  }
 
   private static final class Item {
     final Uri uri;
@@ -160,6 +165,8 @@ public final class DocumentBridge {
       state = code == saveRequest ? "ready" : "idle";
       message = "Selection canceled.";
       pending = null;
+      wipe(pendingPassword);
+      pendingPassword = null;
       return;
     }
     canceled = false;
@@ -172,8 +179,10 @@ public final class DocumentBridge {
     } else if (code == COPY) {
       List<Item> files = pending;
       pending = null;
-      if (extract) worker.execute(() -> unpack(files.get(0), uri));
-      else worker.execute(() -> process(files, prefix, uri));
+      char[] password = pendingPassword;
+      pendingPassword = null;
+      if (extract) worker.execute(() -> unpack(files.get(0), uri, password));
+      else worker.execute(() -> process(files, prefix, uri, null));
     } else {
       message = "Reading selection…";
       worker.execute(() -> collect(code, data));
@@ -294,6 +303,19 @@ public final class DocumentBridge {
 
   @JavascriptInterface
   public synchronized String files(String mode, String ids, String title) {
+    return operate(mode, ids, title, null);
+  }
+
+  @JavascriptInterface
+  public synchronized String secureFiles(String mode, String ids, String title, String password) {
+    if (!mode.equals("zip") && !mode.equals("extract")) return "Choose a ZIP action.";
+    if (password.isEmpty()
+        || password.length() > 128
+        || (mode.equals("zip") && password.trim().length() < 8)) return "Check your ZIP password.";
+    return operate(mode, ids, title, password);
+  }
+
+  private String operate(String mode, String ids, String title, String password) {
     if (!idle()) return "Finish the current task first.";
     try {
       JSONArray selected = new JSONArray(ids);
@@ -303,6 +325,7 @@ public final class DocumentBridge {
         if (item == null || files.contains(item)) return "Refresh the selection.";
         files.add(item);
       }
+      if (files.size() > DocumentFiles.MAX_FILES) return "Select up to 200 files.";
       if (files.isEmpty()) return "Select at least one file.";
       saved = null;
       message = "";
@@ -312,13 +335,15 @@ public final class DocumentBridge {
           && (files.size() != 1 || !files.get(0).name.toLowerCase(Locale.ROOT).endsWith(".zip")))
         return "Select a single ZIP file.";
       if (mode.equals("copy") || extract) {
+        pendingPassword = password == null ? null : password.toCharArray();
         pending = files;
         prefix = title.trim();
         picker(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), COPY);
       } else if (mode.equals("zip")) {
         prepare(title, ".zip", "application/zip");
         state = "working";
-        worker.execute(() -> process(files, "", null));
+        char[] secret = password == null ? null : password.toCharArray();
+        worker.execute(() -> process(files, "", null, secret));
       } else if (mode.equals("save") && files.size() == 1) {
         single = files.get(0);
         name = single.name;
@@ -333,7 +358,7 @@ public final class DocumentBridge {
     }
   }
 
-  private void process(List<Item> files, String prefix, Uri tree) {
+  private void process(List<Item> files, String prefix, Uri tree, char[] password) {
     int done = 0;
     boolean archive = tree == null;
     Uri partial = null;
@@ -344,10 +369,10 @@ public final class DocumentBridge {
               : DocumentsContract.buildDocumentUriUsingTree(
                   tree, DocumentsContract.getTreeDocumentId(tree));
       Set<String> names = new HashSet<>();
-      try (ZipOutputStream zip =
-          archive
-              ? new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(temp)))
-              : null) {
+      try (OutputStream stream =
+              archive ? new BufferedOutputStream(new FileOutputStream(temp)) : null;
+          ZipOutputStream zip = archive && password == null ? new ZipOutputStream(stream) : null;
+          SecureZip secure = password == null ? null : new SecureZip(stream, password)) {
         for (Item item : files) {
           check();
           String filename = DocumentFiles.unique(item.name, prefix, done + 1, names);
@@ -361,7 +386,8 @@ public final class DocumentBridge {
                     + filename;
           }
           try (InputStream in = open(item)) {
-            if (archive) DocumentFiles.zipEntry(zip, filename, in, this::check);
+            if (secure != null) secure.add(filename, in, this::check);
+            else if (archive) DocumentFiles.zipEntry(zip, filename, in, this::check);
             else {
               Uri target = DocumentsContract.createDocument(resolver, parent, item.mime, filename);
               if (!content(target) || original(target)) throw new IOException();
@@ -378,7 +404,10 @@ public final class DocumentBridge {
       synchronized (this) {
         if (closed || canceled) throw new IOException();
         state = archive ? "ready" : "idle";
-        message = archive ? "ZIP ready to save." : done + " copies saved.";
+        message =
+            password != null
+                ? "AES-256 ZIP ready to save."
+                : archive ? "ZIP ready to save." : done + " copies saved.";
       }
     } catch (Exception e) {
       boolean left = false;
@@ -392,6 +421,8 @@ public final class DocumentBridge {
           (canceled ? "Canceled." : "Check storage and access to the selected files.")
               + (archive ? "" : " " + done + " copies saved.")
               + (left ? " Check the folder for a partial copy." : ""));
+    } finally {
+      wipe(password);
     }
   }
 
@@ -559,6 +590,8 @@ public final class DocumentBridge {
   }
 
   synchronized void close() {
+    wipe(pendingPassword);
+    pendingPassword = null;
     closed = true;
     canceled = true;
     if (!state.equals("saving") && !state.equals("working")) cleanup();
@@ -596,10 +629,13 @@ public final class DocumentBridge {
         bmp.eraseColor(Color.WHITE);
         page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT);
         ByteArrayOutputStream data = new ByteArrayOutputStream();
-        if (!bmp.compress(Bitmap.CompressFormat.JPEG, compact ? 62 : 90, data))
-          throw new IOException();
+        boolean lossless = parts[2].equals("redact");
+        if (!bmp.compress(
+            lossless ? Bitmap.CompressFormat.PNG : Bitmap.CompressFormat.JPEG,
+            compact ? 62 : 90,
+            data)) throw new IOException();
         return new WebResourceResponse(
-            "image/jpeg",
+            lossless ? "image/png" : "image/jpeg",
             null,
             200,
             "OK",
@@ -611,15 +647,13 @@ public final class DocumentBridge {
     }
   }
 
-  private void unpack(Item item, Uri tree) {
+  private void unpack(Item item, Uri tree, char[] password) {
     int[] done = {0};
     try (InputStream input = open(item)) {
       Uri folder =
           DocumentsContract.buildDocumentUriUsingTree(
               tree, DocumentsContract.getTreeDocumentId(tree));
-      DocumentFiles.unpack(
-          input,
-          this::check,
+      DocumentFiles.EntryWriter writer =
           (filename, stream) -> {
             check();
             synchronized (this) {
@@ -639,17 +673,30 @@ public final class DocumentBridge {
               throw new IOException(e);
             }
             done[0]++;
-          });
+          };
+      if (password == null) DocumentFiles.unpack(input, this::check, writer);
+      else {
+        synchronized (this) {
+          message = "Verifying encrypted ZIP…";
+        }
+        SecureZip.unpack(input, host.getCacheDir(), password, this::check, writer);
+      }
       synchronized (this) {
         state = "idle";
         message = done[0] + " files extracted.";
       }
     } catch (Exception e) {
       fail(
-          (canceled ? "Canceled." : "Check ZIP format, safety limits and folder access.")
+          (canceled
+                  ? "Canceled."
+                  : password != null
+                      ? "Check the password, AES ZIP format, space and folder access."
+                      : "Check ZIP format, safety limits and folder access.")
               + " "
               + done[0]
               + " files saved. Check for partial copies.");
+    } finally {
+      wipe(password);
     }
   }
 }

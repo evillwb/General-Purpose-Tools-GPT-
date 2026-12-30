@@ -28,6 +28,8 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
     'select',
     {},
     el('option', { value: 'pdf' }, 'One PDF'),
+    el('option', { value: 'protect' }, 'Protect PDF · AES-256'),
+    el('option', { value: 'redact' }, 'Redact PDF · permanent'),
     el('option', { value: 'repair' }, 'Repair PDF · rebuild copy'),
     el('option', { value: 'zip' }, 'One PDF per page · ZIP'),
     el('option', { value: 'jpg' }, 'PDF to JPG · ZIP'),
@@ -37,7 +39,45 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
     el('option', { value: 'ink' }, 'Sign or draw on a PDF'),
   );
   const repairing = () => format.value === 'repair';
-  const editing = () => ['ink', 'forms'].includes(format.value);
+  const protecting = () => format.value === 'protect';
+  const editing = () => ['ink', 'forms', 'redact'].includes(format.value);
+  const fixed = () => repairing() || protecting() || editing();
+  const secret = (autocomplete = 'new-password') =>
+    el('input', {
+      type: 'password',
+      autocomplete,
+      maxLength: 128,
+      spellcheck: false,
+      autocapitalize: 'none',
+    });
+  const password = secret(),
+    repeat = secret(),
+    unlock = secret('off');
+  const credentials = block(
+    'stack',
+    el('label', {}, 'New password', password),
+    el('label', {}, 'Confirm password', repeat),
+    text('small', 'Use a long, unique password of at least 8 characters. Hub cannot recover it.'),
+  );
+  const encrypted = el('input', { type: 'checkbox' });
+  function forget() {
+    password.value = repeat.value = unlock.value = '';
+  }
+  function validSecret() {
+    if (password.value.trim().length < 8 || new TextEncoder().encode(password.value).length > 127) {
+      problem('Use at least 8 characters and at most 127 UTF-8 bytes.');
+      return false;
+    }
+    if (password.value !== repeat.value) {
+      problem('The two passwords must match.');
+      return false;
+    }
+    return true;
+  }
+  encrypted.onchange = () => {
+    forget();
+    outputs();
+  };
   const draft = markup({ el, btn, block, text });
   const margin = el('input', { type: 'number', min: 0, max: 40, value: 0 });
   const mark = el('input', { maxLength: 80, placeholder: 'Optional text' });
@@ -56,13 +96,24 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
   );
   const raster = () => ['jpg', 'compact', 'compare'].includes(format.value);
   const warning = text('small', '');
+  const limits = text('small', '');
   function refreshOptions() {
-    title.placeholder = repairing() ? 'Repaired copy' : 'Combined';
-    extras.hidden = !api.beginAsset || raster() || editing() || repairing();
+    title.placeholder = protecting()
+      ? 'Protected copy'
+      : format.value === 'redact'
+        ? 'Redacted copy'
+        : repairing()
+          ? 'Repaired copy'
+          : 'Combined';
+    limits.textContent =
+      format.value === 'redact'
+        ? 'Up to 64 MB. Keep your original PDF.'
+        : 'Up to 64 MB and 500 pages, or 50 separate pages. Forms and signatures may lose functionality.';
+    credentials.hidden = mode === 'pdf' ? !protecting() : !encrypted.checked;
+    extras.hidden = !api.beginAsset || raster() || fixed();
     if (mode === 'pdf') draft.show(checked(), format.value);
-    for (const range of root.querySelectorAll('.doc-options input'))
-      range.disabled = editing() || repairing();
-    warning.hidden = !raster() && !editing() && !repairing();
+    for (const range of root.querySelectorAll('.doc-options input')) range.disabled = fixed();
+    warning.hidden = !raster() && !fixed();
     warning.textContent =
       format.value === 'compact'
         ? 'Creates an image-only PDF. Searchable text, links and forms are lost. File size can increase.'
@@ -75,10 +126,22 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
         'Select two PDFs with the same number of pages or matching ranges, up to 20 pairs. Changed pixels appear in red over a faded copy of the second page. Small shifts may highlight whole lines. This does not compare text.';
     if (editing())
       warning.textContent = 'This exports the entire file. Ranges and rotation are ignored.';
+    if (protecting())
+      warning.textContent =
+        'Choose one unencrypted PDF. A password will be required to open the entire copy. Keep the original.';
+    if (format.value === 'redact')
+      warning.textContent =
+        'Load each page you need to mark. The entire PDF becomes images with the marked pixels removed. Text search, forms and links are lost. Review all pages before sharing. Maximum 50 pages.';
     for (const angle of root.querySelectorAll('.doc-options select'))
-      angle.disabled = raster() || editing() || repairing();
+      angle.disabled = raster() || fixed();
   }
-  format.onchange = refreshOptions;
+  root.addEventListener('input', () => {
+    if (error) prompt.textContent = error = '';
+  });
+  format.onchange = () => {
+    forget();
+    refreshOptions();
+  };
   const filtered = () =>
     items.filter((x) =>
       mode === 'pdf' ? x.pdf : x.name.toLowerCase().includes(query.value.trim().toLowerCase()),
@@ -168,6 +231,7 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
     return card;
   }
   function outputs() {
+    forget();
     const selection = checked();
     const count = selection.length;
     const size = selection.reduce((total, x) => total + Math.max(0, x.size), 0);
@@ -180,7 +244,12 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
       return;
     }
     function operate(kind, name) {
-      run(() => api.files(kind, JSON.stringify(selection.map((x) => x.id)), name));
+      const ids = JSON.stringify(selection.map((x) => x.id));
+      if (kind === 'zip' && encrypted.checked && !validSecret()) return;
+      const key =
+        kind === 'zip' && encrypted.checked ? password.value : kind === 'extract' ? unlock.value : '';
+      forget();
+      run(() => (key ? api.secureFiles(kind, ids, name, key) : api.files(kind, ids, name)));
       toolbar.scrollIntoView({ block: 'start' });
     }
     const summary = text('strong', stats);
@@ -192,13 +261,11 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
           summary,
           el('label', {}, 'Export as', format),
           warning,
+          credentials,
           draft.panel,
           extras,
           el('label', {}, 'Output name', title),
-          text(
-            'small',
-            'Up to 64 MB and 500 pages, or 50 separate pages. Forms and signatures may lose functionality.',
-          ),
+          limits,
           btn('Create PDF output', () => create(selection, size), 'primary'),
         ),
       );
@@ -209,10 +276,26 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
           summary,
           count === 1 ? btn('Save As', () => operate('save', '')) : null,
           count === 1 && /\.zip$/i.test(selection[0].name)
-            ? btn('Extract ZIP to folder', () => operate('extract', ''))
+            ? block(
+                'stack',
+                el('label', {}, 'ZIP password (if encrypted)', unlock),
+                btn('Extract ZIP to folder', () => operate('extract', '')),
+              )
             : null,
           el('label', {}, 'ZIP name', zipTitle),
-          btn('Create ZIP', () => operate('zip', zipTitle.value.trim() || 'Files'), 'primary'),
+          el('label', { className: 'row net-toggle' }, encrypted, 'Encrypt ZIP with AES-256'),
+          encrypted.checked
+            ? text(
+                'small',
+                'Filenames remain visible. Up to 512 MiB of files. Use an AES-compatible ZIP reader.',
+              )
+            : null,
+          credentials,
+          btn(
+            encrypted.checked ? 'Create encrypted ZIP' : 'Create ZIP',
+            () => operate('zip', zipTitle.value.trim() || 'Files'),
+            'primary',
+          ),
           el('label', {}, 'Copy name prefix (optional)', prefix),
           text(
             'small',
@@ -302,11 +385,11 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
     const pdf = mode === 'pdf';
     toolbar.prepend(
       tabs,
-      text('h2', pdf ? 'Organize PDF pages' : 'Organize files'),
+      text('h2', pdf ? 'Work with PDFs' : 'Organize files'),
       text(
         'small',
         pdf
-          ? 'Merge or extract pages in list order. Enter ranges like 1, 3-5 or 5-2 for reverse order.'
+          ? 'Choose PDFs, then select an export below. For page ranges, enter 1, 3-5 or 5-2 for reverse order.'
           : 'Choose files or a folder’s top level. Only checked, visible files are included. Select one ZIP to extract it.',
       ),
     );
@@ -335,6 +418,7 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
             )
           ) {
             query.value = prefix.value = title.value = zipTitle.value = '';
+            forget();
             format.value = 'pdf';
             mark.value = '';
             margin.value = 0;
@@ -358,24 +442,27 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
     if (size > 64 * 1024 * 1024) return problem('Select up to 64 MB of PDFs.');
     if (!countOnly && repairing() && selection.length !== 1)
       return problem('Choose exactly one PDF to repair.');
+    if (!countOnly && protecting() && selection.length !== 1)
+      return problem('Choose exactly one PDF to protect.');
+    if (!countOnly && protecting() && !validSecret()) return;
     const split = ['zip', 'jpg'].includes(format.value);
     if (!countOnly && format.value === 'compare' && selection.length !== 2)
       return problem('Choose exactly two PDFs to compare.');
-    if (
-      !countOnly &&
-      !repairing() &&
-      !editing() &&
-      !raster() &&
-      (!margin.validity.valid || !margin.value)
-    )
+    if (!countOnly && !fixed() && !raster() && (!margin.validity.valid || !margin.value))
       return problem('Enter a crop from 0 to 40 percent.');
-    if (!countOnly && !repairing() && !editing() && !raster() && /[^ -~]/.test(mark.value))
+    if (!countOnly && !fixed() && !raster() && /[^ -~]/.test(mark.value))
       return problem('Use basic Latin letters, numbers and punctuation for the watermark.');
     const edit = !countOnly && editing() ? draft.data() : null;
     if (!countOnly && editing() && (!edit || selection.length !== 1))
-      return problem('Select a single PDF and load fields or draw first.');
+      return problem(
+        format.value === 'redact'
+          ? 'Select one PDF, load a page and drag over an area to remove.'
+          : 'Select a single PDF and load fields or draw first.',
+      );
     const settings = {
       edit,
+      protect: !countOnly && protecting(),
+      password: !countOnly && protecting() ? password.value : undefined,
       repair: repairing(),
       compare: format.value === 'compare',
       raster: raster(),
@@ -383,6 +470,7 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
       numbers: numbers.checked,
       margin: +margin.value,
     };
+    forget();
     const fail = (msg) => {
       stopWorker();
       api.cancel();
@@ -393,7 +481,11 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
       error = '';
       const name =
         title.value.trim() ||
-        (repairing() ? selection[0].name.replace(/\.pdf$/i, '') + '-repaired' : 'Combined');
+        (['protect', 'redact', 'repair'].includes(format.value)
+          ? selection[0].name.replace(/\.pdf$/i, '') +
+            '-' +
+            { protect: 'protected', redact: 'redacted', repair: 'repaired' }[format.value]
+          : 'Combined');
       if (
         !countOnly &&
         !(format.value === 'jpg' ? api.beginAsset(name, 'jpg', true) : api.begin(name, split))
@@ -429,16 +521,20 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
     if (state.state !== 'idle') update();
   }, 500);
   return {
+    forget,
     select(id) {
       if (worker || (state.state && state.state !== 'idle')) return;
-      mode = ['files', 'extract'].includes(id) ? 'files' : 'pdf';
+      mode = ['files', 'pack', 'extract'].includes(id) ? 'files' : 'pdf';
       if (mode === 'files') {
+        encrypted.checked = id === 'pack';
         query.value = id === 'extract' ? '.zip' : '';
         return;
       }
       if (id === 'documents') return;
       format.value =
         {
+          protect: 'protect',
+          redact: 'redact',
           repair: 'repair',
           compare: 'compare',
           forms: 'forms',

@@ -37,7 +37,7 @@ field.field_type = fitz.PDF_WIDGET_TYPE_TEXT
 field.rect = fitz.Rect(40, 125, 260, 160)
 source.add_widget(field)
 pdf = doc.tobytes()
-with ZipFile(root / ".build/release/GPT-Hub-5.2.9.apk") as apk, sync_playwright() as p:
+with ZipFile(root / ".build/release/GPT-Hub-5.2.10.apk") as apk, sync_playwright() as p:
     browser = p.chromium.launch(
         executable_path=os.getenv("CHROME", "/usr/bin/chromium"), args=["--no-sandbox"]
     )
@@ -122,13 +122,23 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.9.apk") as apk, sync_playwright(
     launch("ocr")
     assert page.evaluate("opened") == "ocr"
     click("Offline")
-    expect(page.locator(".hub-item")).to_have_count(48)
+    expect(page.locator(".hub-item")).to_have_count(51)
     offline = set(
         page.locator(".hub-item").evaluate_all("(items)=>items.map(i=>i.dataset.tool)")
     )
-    assert len(offline.intersection(registry.tools)) == 36
-    assert {"normalize", "animation", "repair"} <= offline
+    assert len(offline.intersection(registry.tools)) == 39
+    assert {"normalize", "animation", "repair", "pack", "protect", "redact"} <= offline
     click("All")
+    for shortcut in ("protect", "redact", "pack"):
+        launch(shortcut)
+        click("Add files" if shortcut == "pack" else "Add PDFs")
+        if shortcut == "pack":
+            expect(page.get_by_label("Encrypt ZIP with AES-256")).to_be_checked()
+        else:
+            expect(page.get_by_label("Export as")).to_have_value(shortcut)
+        page.once("dialog", lambda dialog: dialog.accept())
+        click("Clear list")
+        click("All tools")
     check_photos(page, click, launch, result)
     check_scans(page, base, click, launch, result)
     check_office(page, base, sample, click, launch, result)

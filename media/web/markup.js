@@ -44,15 +44,94 @@ export function markup({ el, btn, block, text }) {
     status.textContent =
       'Check the fields before exporting. Complex fields and some character sets are unsupported.';
   }
+  function redaction(job, index, paper, ink, digest) {
+    const ctx = ink.getContext('2d');
+    const previous = job.marks[index];
+    if (previous && previous.digest !== digest) {
+      delete job.marks[index];
+      status.textContent = 'The page changed. Draw its rectangles again.';
+    } else
+      status.textContent =
+        'Drag over private details on page ' +
+        (index + 1) +
+        '. Leave a little extra space around the edges.';
+    const boxes = job.marks[index]?.boxes || [];
+    const summary = text('small', '');
+    const undo = btn('Undo last box', () => {
+      boxes.pop();
+      paint();
+    });
+    const clear = btn('Clear this page', () => {
+      boxes.length = 0;
+      paint();
+    });
+    function paint(ghost) {
+      if (boxes.length) job.marks[index] = { digest, boxes };
+      else delete job.marks[index];
+      ctx.clearRect(0, 0, ink.width, ink.height);
+      ctx.fillStyle = '#000';
+      for (const box of boxes) ctx.fillRect(...box);
+      if (ghost) ctx.fillRect(...ghost);
+      const pages = Object.keys(job.marks).map((i) => +i + 1);
+      summary.textContent = pages.length ? 'Marked pages · ' + pages.join(', ') : 'No areas marked yet.';
+      undo.disabled = clear.disabled = !boxes.length;
+    }
+    let start = null;
+    function point(e) {
+      const r = ink.getBoundingClientRect();
+      return [
+        Math.max(0, Math.min(ink.width, ((e.clientX - r.left) * ink.width) / r.width)),
+        Math.max(0, Math.min(ink.height, ((e.clientY - r.top) * ink.height) / r.height)),
+      ];
+    }
+    function rect(e) {
+      const [a, b] = point(e);
+      const x = Math.floor(Math.min(start.x, a)),
+        y = Math.floor(Math.min(start.y, b));
+      return [x, y, Math.ceil(Math.max(start.x, a)) - x, Math.ceil(Math.max(start.y, b)) - y];
+    }
+    ink.onpointerdown = (e) => {
+      if (start) return;
+      const [x, y] = point(e);
+      ink.setPointerCapture(e.pointerId);
+      start = { x, y, id: e.pointerId };
+    };
+    ink.onpointermove = (e) => {
+      if (start?.id === e.pointerId) paint(rect(e));
+    };
+    ink.onpointerup = (e) => {
+      if (start?.id !== e.pointerId) return;
+      const box = rect(e);
+      if (box[2] && box[3]) boxes.push(box);
+      start = null;
+      paint();
+    };
+    ink.onlostpointercapture = (e) => {
+      if (start?.id === e.pointerId) {
+        start = null;
+        paint();
+      }
+    };
+    job.data = () => (!start && Object.keys(job.marks).length ? { marks: job.marks } : null);
+    content.append(block('markup-paper', paper, ink), block('row', undo, clear), summary);
+    paint();
+  }
   async function draw(job, index) {
     status.textContent = 'Rendering page…';
     content.replaceChildren();
     job.data = null;
     const request = ++job.request;
     try {
-      const response = await fetch('/raster/' + job.id + '/' + index + '/full', { cache: 'no-store' });
+      const masking = job.kind === 'redact';
+      const response = await fetch('/raster/' + job.id + '/' + index + (masking ? '/redact' : '/full'), {
+        cache: 'no-store',
+      });
       if (!response.ok) throw Error();
-      const page = await createImageBitmap(await response.blob());
+      const blob = await response.blob();
+      const digest = masking
+        ? String(new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())))
+        : null;
+      const page = await createImageBitmap(blob);
       if (current !== job || request !== job.request) {
         page.close();
         return;
@@ -62,6 +141,7 @@ export function markup({ el, btn, block, text }) {
         ink = el('canvas', props);
       paper.getContext('2d').drawImage(page, 0, 0);
       page.close();
+      if (masking) return redaction(job, index, paper, ink, digest);
       const ctx = ink.getContext('2d');
       const color = el(
         'select',
@@ -123,7 +203,7 @@ export function markup({ el, btn, block, text }) {
     }
   }
   function show(selection, kind) {
-    panel.hidden = !['forms', 'ink'].includes(kind);
+    panel.hidden = !['forms', 'ink', 'redact'].includes(kind);
     if (panel.hidden) return;
     if (selection.length !== 1) {
       reset();
@@ -133,7 +213,7 @@ export function markup({ el, btn, block, text }) {
     const id = selection[0].id;
     if (current?.id === id && kind === current.kind) return;
     reset();
-    const job = (current = { kind, id, request: 0 });
+    const job = (current = { kind, id, request: 0, marks: {} });
     if (kind === 'forms') {
       panel.append(
         btn('Load form fields', (button) => {
@@ -154,12 +234,13 @@ export function markup({ el, btn, block, text }) {
         }),
       );
     } else {
-      const n = el('input', { type: 'number', value: 1, min: 1, max: 500 });
+      const max = kind === 'redact' ? 50 : 500;
+      const n = el('input', { type: 'number', value: 1, min: 1, max });
       panel.append(
         el('label', {}, 'Page to mark', n),
         btn('Load page', () => {
           if (!n.value || !n.validity.valid) {
-            status.textContent = 'Choose a page from 1 to 500.';
+            status.textContent = 'Choose a page from 1 to ' + max + '.';
             return;
           }
           return draw(job, +n.value - 1);

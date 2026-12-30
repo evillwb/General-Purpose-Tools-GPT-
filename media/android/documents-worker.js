@@ -22,7 +22,7 @@ function range(value, count, max) {
   }
   return picks;
 }
-async function read(item, repair = false) {
+async function readBytes(item) {
   const res = await fetch('/document/' + item.id, { cache: 'no-store' });
   if (!res.ok || !res.body) throw Error('Cannot read file. Select it again.');
   const reader = res.body.getReader();
@@ -37,8 +37,11 @@ async function read(item, repair = false) {
     }
     parts.push(value);
   }
+  return new Uint8Array(await new Blob(parts).arrayBuffer());
+}
+async function read(item, repair = false) {
+  let bytes = await readBytes(item);
   try {
-    let bytes = new Uint8Array(await new Blob(parts).arrayBuffer());
     if (repair) {
       const head = new TextDecoder('latin1').decode(bytes.subarray(0, 1024));
       if (!head.includes('%PDF-') && /^\s*\d+\s+\d+\s+obj\b/.test(head)) {
@@ -250,12 +253,121 @@ async function repair(item) {
   if (check.getPageCount() !== count) throw Error('Could not verify all pages.');
   await emit(bytes);
 }
+// Run qpdf in this one-shot worker's in-memory filesystem. No filenames or
+// passwords are sent to the OS shell, logs, storage or external services.
+async function protect(item, password) {
+  if (password.trim().length < 8 || new TextEncoder().encode(password).length > 127)
+    throw Error('Use a password of 8 to 127 bytes.');
+  postMessage({ progress: 'Protecting the PDF with AES-256…' });
+  const bytes = await readBytes(item);
+  const input = await PDFDocument.load(bytes, { updateMetadata: false });
+  if (!input.getPageCount() || input.getPageCount() > 500) throw Error('Choose 1 to 500 pages.');
+  try {
+    importScripts('/qpdf.js');
+    const qpdf = await Module({
+      noInitialRun: true,
+      locateFile: () => '/qpdf.wasm',
+      print() {},
+      printErr() {},
+    });
+    const owner = Array.from(crypto.getRandomValues(new Uint8Array(32)), (n) =>
+      n.toString(16).padStart(2, '0'),
+    ).join('');
+    qpdf.FS.writeFile('/input.pdf', bytes);
+    const code = qpdf.callMain([
+      '/input.pdf',
+      '--encrypt',
+      '--user-password=' + password,
+      '--owner-password=' + owner,
+      '--bits=256',
+      '--',
+      '/protected.pdf',
+    ]);
+    if (code !== 0) throw Error();
+    const result = qpdf.FS.readFile('/protected.pdf');
+    if (result.length > 2 * limit) throw Error();
+    // Refuse to send any plaintext fallback to the Android save picker.
+    const context = await PDFLib.PDFParser.forBytesWithOptions(result).parseDocument();
+    const info = context.lookup(context.trailerInfo.Encrypt, PDFLib.PDFDict);
+    const setting = (key) => info.lookup(PDFLib.PDFName.of(key), PDFLib.PDFNumber).asNumber();
+    if (setting('Length') !== 256 || setting('R') !== 6 || setting('V') !== 5) throw Error();
+    await emit(result);
+  } catch {
+    throw Error('Protection failed. Choose a smaller, unencrypted PDF and try again.');
+  }
+}
+
+// Every output page contains only a newly encoded bitmap. Never copy original
+// PDF objects, annotations, metadata, or an unmasked image into the new PDF.
+async function redact(item, marks) {
+  const doc = await read(item);
+  const count = doc.getPageCount();
+  const indices = Object.keys(marks);
+  if (
+    !indices.length ||
+    !indices.every((i) => Number.isInteger(+i) && +i >= 0 && +i < count && marks[i].boxes.length)
+  )
+    throw Error('Draw a rectangle on a valid page first.');
+  if (!count || count > 50) throw Error('Redaction supports up to 50 pages per file.');
+  const output = await PDFDocument.create();
+  const canvas = new OffscreenCanvas(1, 1);
+  const ctx = canvas.getContext('2d', { alpha: false });
+  let written = 0;
+  for (let i = 0; i < count; i++) {
+    postMessage({ progress: 'Rebuilding page ' + (i + 1) + ' of ' + count + '…' });
+    const response = await fetch('/raster/' + item.id + '/' + i + '/redact', { cache: 'no-store' });
+    if (!response.ok) throw Error('Unable to render a page. Choose a readable PDF.');
+    const blob = await response.blob();
+    if (marks[i]) {
+      const digest = String(
+        new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())),
+      );
+      if (digest !== marks[i].digest)
+        throw Error('A marked page changed. Reload and review it before exporting.');
+    }
+    const page = await createImageBitmap(blob);
+    canvas.width = page.width;
+    canvas.height = page.height;
+    ctx.drawImage(page, 0, 0);
+    page.close();
+    ctx.fillStyle = '#000';
+    for (const [x, y, w, h] of marks[i]?.boxes || []) {
+      if (
+        ![x, y, w, h].every(Number.isInteger) ||
+        x < 0 ||
+        y < 0 ||
+        w <= 0 ||
+        h <= 0 ||
+        x + w > canvas.width ||
+        y + h > canvas.height
+      )
+        throw Error('Invalid mask. Review your selection.');
+      ctx.fillRect(x, y, w, h);
+    }
+    const masked = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.94 });
+    if ((written += masked.size) > 120 * 1024 * 1024) throw Error('Image data exceeds 120 MB.');
+    const bitmap = await output.embedJpg(await masked.arrayBuffer());
+    const original = doc.getPage(i);
+    const { width, height } = original.getCropBox();
+    const dest = output.addPage(original.getRotation().angle % 180 ? [height, width] : [width, height]);
+    dest.drawImage(bitmap, { width: dest.getWidth(), height: dest.getHeight() });
+  }
+  await emit(output);
+}
 onmessage = async ({ data: { items, split, countOnly, settings, inspect } }) => {
   let file = '';
   try {
     if (inspect) {
       file = inspect.name;
       postMessage({ fields: getFields(await read(inspect)) });
+      return;
+    }
+    if (!countOnly && (settings.protect || settings.edit?.marks)) {
+      if (items.length !== 1) throw Error('Select one PDF.');
+      file = items[0].name;
+      if (settings.protect) await protect(items[0], settings.password);
+      else await redact(items[0], settings.edit.marks);
+      postMessage({ done: true });
       return;
     }
     if (!countOnly && settings.repair) {

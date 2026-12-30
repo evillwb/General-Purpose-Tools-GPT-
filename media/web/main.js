@@ -541,6 +541,7 @@ window.addEventListener('pagehide', remember);
 setInterval(remember, 5000);
 
 function go(tab, id = null) {
+  if (view === 'documents') files.forget();
   if (view === 'studio') studio.pause();
   if (tab === 'studio') stop();
   if (tab !== 'transfers') requested = '';
