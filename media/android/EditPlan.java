@@ -2,7 +2,7 @@ package io.github.evillwb.gpthub.media;
 
 /** The same plan drives the UI estimate, storage check and encoder settings. */
 final class EditPlan {
-  final long startUs, tailUs, estimate;
+  final long startUs, tailUs, estimate, lengthMs;
   final int width, height, fps, videoRate;
   final boolean sound;
   final String suffix, mime;
@@ -25,6 +25,32 @@ final class EditPlan {
       throw new IllegalArgumentException("Choose at least 0.1 seconds within the file.");
     startUs = from * 1000;
     tailUs = (duration - to) * 1000;
+    lengthMs = to - from;
+    if ("normalize".equals(mode)) {
+      if (!audio) throw new IllegalArgumentException("Choose a file with sound.");
+      if (lengthMs > 3600000) throw new IllegalArgumentException("Select up to one hour of audio.");
+      width = height = fps = videoRate = 0;
+      sound = true;
+      suffix = ".wav";
+      mime = "audio/wav";
+      estimate = lengthMs * 192 + 4096;
+      return;
+    }
+    if ("gif".equals(mode) || "webp".equals(mode)) {
+      if (w < 2 || h < 2) throw new IllegalArgumentException("Choose a video.");
+      if (lengthMs > 15000)
+        throw new IllegalArgumentException("Select up to 15 seconds for animation.");
+      double factor = Math.min(1, 480.0 / Math.max(w, h));
+      width = Math.max(2, (int) Math.round(w * factor));
+      height = Math.max(2, (int) Math.round(h * factor));
+      fps = 12;
+      videoRate = 0;
+      sound = false;
+      suffix = "." + mode;
+      mime = "image/" + mode;
+      estimate = width * height * ((lengthMs * fps + 999) / 1000) * 2 + 1048576;
+      return;
+    }
     boolean audioOnly = "audio".equals(mode);
     if (audioOnly && !audio) throw new IllegalArgumentException("This file has no audio track.");
     if (!audioOnly && (w < 2 || h < 2)) throw new IllegalArgumentException("Choose a video file.");

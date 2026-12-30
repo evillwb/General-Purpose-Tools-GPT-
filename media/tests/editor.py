@@ -1,6 +1,9 @@
 """Exercise the Java edit plan and the APK's editor UI with a simulated Android bridge."""
 
 import os
+import wave
+import json
+from PIL import Image
 from pathlib import Path
 import subprocess
 from zipfile import ZipFile
@@ -19,6 +22,8 @@ subprocess.run(
         out,
         "android/EditPlan.java",
         "tests/EditPlanTest.java",
+        "android/LocalExport.java",
+        "tests/LocalExportTest.java",
     ],
     cwd=root,
     check=True,
@@ -37,8 +42,55 @@ def fixture(*args):
 
 fixture("testsrc2=s=640x360:r=10", "-t", "4", "-c:v", "libvpx", "sample.webm")
 fixture("anullsrc=r=44100:cl=stereo", "-t", "4", "silent.wav")
+fixture(
+    "testsrc2=s=640x360:r=12",
+    "-f",
+    "lavfi",
+    "-i",
+    "sine=frequency=440",
+    "-t",
+    "4",
+    "-c:v",
+    "libx264",
+    "sample.mp4",
+)
+subprocess.run(
+    ["java", "-ea", "-cp", out, "io.github.evillwb.gpthub.media.LocalExportTest"],
+    cwd=out,
+    check=True,
+)
+for ext in ["gif", "webp"]:
+    with Image.open(out / ("output." + ext)) as result:
+        assert (
+            result.size == (480, 270)
+            and 23 <= result.n_frames <= 25
+            and result.info["loop"] == 0
+        )
+with wave.open(str(out / "output.wav")) as result:
+    assert result.getnchannels() == 2 and result.getframerate() == 48000
+    assert abs(result.getnframes() - 96000) < 1000
+measured = subprocess.run(
+    [
+        "ffmpeg",
+        "-hide_banner",
+        "-i",
+        "output.wav",
+        "-af",
+        "loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json",
+        "-f",
+        "null",
+        "-",
+    ],
+    cwd=out,
+    capture_output=True,
+    text=True,
+    check=True,
+).stderr
+stats = json.JSONDecoder().raw_decode(measured[measured.index("{") :])[0]
+assert abs(float(stats["input_i"]) + 16) < 0.5, stats
+print("Local GIF, WebP and WAV commands passed with host FFmpeg")
 base = "https://media.gpt-hub.invalid"
-with ZipFile(root / ".build/release/GPT-Hub-5.2.8.apk") as apk, sync_playwright() as p:
+with ZipFile(root / ".build/release/GPT-Hub-5.2.9.apk") as apk, sync_playwright() as p:
     browser = p.chromium.launch(
         executable_path=os.getenv("CHROME", "/usr/bin/chromium"), args=["--no-sandbox"]
     )
@@ -69,7 +121,10 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.8.apk") as apk, sync_playwright(
           inspect(name,lib){
             if(lib&&received!==window.expected)throw Error('incomplete library file');
             state={state:'ready',audio:true,width:lib?0:640,height:lib?0:360,duration:4000};return true},
-          estimate(mode){return JSON.stringify({bytes:500000,width:mode==='audio'?0:640,height:360})},
+          estimate(mode){
+            const loop=mode==='gif'||mode==='webp', audio=mode==='audio'||mode==='normalize';
+            return JSON.stringify({bytes:500000,width:loop?480:audio?0:640,height:loop?270:audio?0:360});
+          },
           exportClip(...args){window.requested=args;state.state='encoding';state.progress=33;return ''},
           cancel(){state.state='ready';state.message='Export canceled.'},
           save(){state.share=true;state.message='Copy saved.'},
@@ -92,6 +147,17 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.8.apk") as apk, sync_playwright(
     expect(page.get_by_text("Export copy", exact=True)).to_be_disabled()
     page.get_by_label("Start (sec)").fill("0.75")
     page.get_by_label("End (sec)").fill("3.5")
+    for fmt in ["gif", "webp", "normalize"]:
+        page.get_by_label("Output").select_option(fmt)
+        expect(page.get_by_label("Remove sound")).to_be_hidden()
+        if fmt in ("gif", "webp"):
+            expect(page.get_by_text("480 × 270 · 12 fps")).to_be_visible()
+        if fmt == "gif":
+            expect(page.locator(".studio video")).to_have_js_property("seeking", False)
+            page.screenshot(path=str(root / ".build/loop-preview.png"), full_page=True)
+        click("Export copy")
+        assert page.evaluate("requested.slice(0,3)") == [fmt, 750, 3500]
+        click("Cancel export")
     page.get_by_label("Output").select_option("balanced")
     click("Preview clip")
     expect(page.locator(".studio video")).to_have_js_property("paused", False)

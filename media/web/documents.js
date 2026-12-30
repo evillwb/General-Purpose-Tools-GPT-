@@ -28,6 +28,7 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
     'select',
     {},
     el('option', { value: 'pdf' }, 'One PDF'),
+    el('option', { value: 'repair' }, 'Repair PDF · rebuild copy'),
     el('option', { value: 'zip' }, 'One PDF per page · ZIP'),
     el('option', { value: 'jpg' }, 'PDF to JPG · ZIP'),
     el('option', { value: 'compact' }, 'Compress · image-only PDF'),
@@ -35,6 +36,7 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
     el('option', { value: 'forms' }, 'Fill a PDF form'),
     el('option', { value: 'ink' }, 'Sign or draw on a PDF'),
   );
+  const repairing = () => format.value === 'repair';
   const editing = () => ['ink', 'forms'].includes(format.value);
   const draft = markup({ el, btn, block, text });
   const margin = el('input', { type: 'number', min: 0, max: 40, value: 0 });
@@ -55,21 +57,26 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
   const raster = () => ['jpg', 'compact', 'compare'].includes(format.value);
   const warning = text('small', '');
   function refreshOptions() {
-    extras.hidden = !api.beginAsset || raster() || editing();
+    title.placeholder = repairing() ? 'Repaired copy' : 'Combined';
+    extras.hidden = !api.beginAsset || raster() || editing() || repairing();
     if (mode === 'pdf') draft.show(checked(), format.value);
-    for (const range of root.querySelectorAll('.doc-options input')) range.disabled = editing();
-    warning.hidden = !raster() && !editing();
+    for (const range of root.querySelectorAll('.doc-options input'))
+      range.disabled = editing() || repairing();
+    warning.hidden = !raster() && !editing() && !repairing();
     warning.textContent =
       format.value === 'compact'
         ? 'Creates an image-only PDF. Searchable text, links and forms are lost. File size can increase.'
         : 'Saves the selected pages as JPEG images in a ZIP.';
+    if (repairing())
+      warning.textContent =
+        'Choose one unprotected PDF. Rebuild all readable pages in their original order. Forms, links and signatures may be lost. Check every page before relying on the copy.';
     if (format.value === 'compare')
       warning.textContent =
         'Select two PDFs with the same number of pages or matching ranges, up to 20 pairs. Changed pixels appear in red over a faded copy of the second page. Small shifts may highlight whole lines. This does not compare text.';
     if (editing())
       warning.textContent = 'This exports the entire file. Ranges and rotation are ignored.';
     for (const angle of root.querySelectorAll('.doc-options select'))
-      angle.disabled = raster() || editing();
+      angle.disabled = raster() || editing() || repairing();
   }
   format.onchange = refreshOptions;
   const filtered = () =>
@@ -179,7 +186,6 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
     const summary = text('strong', stats);
     refreshOptions();
     if (mode === 'pdf') {
-      title.placeholder = 'Combined';
       actions.append(
         block(
           'box stack',
@@ -350,18 +356,27 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
   }
   function create(selection, size, countOnly = false) {
     if (size > 64 * 1024 * 1024) return problem('Select up to 64 MB of PDFs.');
+    if (!countOnly && repairing() && selection.length !== 1)
+      return problem('Choose exactly one PDF to repair.');
     const split = ['zip', 'jpg'].includes(format.value);
     if (!countOnly && format.value === 'compare' && selection.length !== 2)
       return problem('Choose exactly two PDFs to compare.');
-    if (!countOnly && !editing() && !raster() && (!margin.validity.valid || !margin.value))
+    if (
+      !countOnly &&
+      !repairing() &&
+      !editing() &&
+      !raster() &&
+      (!margin.validity.valid || !margin.value)
+    )
       return problem('Enter a crop from 0 to 40 percent.');
-    if (!countOnly && !editing() && !raster() && /[^ -~]/.test(mark.value))
+    if (!countOnly && !repairing() && !editing() && !raster() && /[^ -~]/.test(mark.value))
       return problem('Use basic Latin letters, numbers and punctuation for the watermark.');
     const edit = !countOnly && editing() ? draft.data() : null;
     if (!countOnly && editing() && (!edit || selection.length !== 1))
       return problem('Select a single PDF and load fields or draw first.');
     const settings = {
       edit,
+      repair: repairing(),
       compare: format.value === 'compare',
       raster: raster(),
       mark: mark.value.trim(),
@@ -376,7 +391,9 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
     };
     try {
       error = '';
-      const name = title.value.trim() || 'Combined';
+      const name =
+        title.value.trim() ||
+        (repairing() ? selection[0].name.replace(/\.pdf$/i, '') + '-repaired' : 'Combined');
       if (
         !countOnly &&
         !(format.value === 'jpg' ? api.beginAsset(name, 'jpg', true) : api.begin(name, split))
@@ -422,6 +439,7 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
       if (id === 'documents') return;
       format.value =
         {
+          repair: 'repair',
           compare: 'compare',
           forms: 'forms',
           sign: 'ink',

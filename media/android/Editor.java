@@ -245,6 +245,19 @@ public final class Editor {
       result = File.createTempFile("hub-edit-", p.suffix, host.getCacheDir());
       mime = p.mime;
       outName = name + "-edited" + p.suffix;
+      if (mode.matches("gif|webp|normalize")) {
+        outName = name + (p.sound ? "-normalized" : "-loop") + p.suffix;
+        progress = 0;
+        message = "Preparing a local working copy…";
+        state = "encoding";
+        canceled = false;
+        localJob = true;
+        host.keepAwake(true);
+        File target = result, local = input;
+        Uri uri = source;
+        worker.execute(() -> encodeLocal(p, target, uri, local));
+        return "";
+      }
       DataSource raw =
           source != null
               ? new UriDataSource(host, source)
@@ -299,6 +312,91 @@ public final class Editor {
     }
   }
 
+  private boolean localJob, canceled;
+  private Process encoder;
+
+  private synchronized void checkExport() throws IOException {
+    if (closed || canceled) throw new InterruptedIOException();
+  }
+
+  private void encodeLocal(EditPlan p, File file, Uri uri, File local) {
+    File staged = null;
+    Process child = null;
+    String problem = "Cannot export this clip. Try another file or a shorter range.";
+    boolean ok = false;
+    try {
+      checkExport();
+      File root = Engine.install(host);
+      checkExport();
+      if (uri != null) {
+        staged = File.createTempFile("hub-edit-", ".input", host.getCacheDir());
+        try (InputStream in = host.getContentResolver().openInputStream(uri);
+            OutputStream out = new FileOutputStream(staged)) {
+          byte[] data = new byte[262144];
+          long nextCheck = 0;
+          for (int n; (n = in.read(data)) != -1; ) {
+            checkExport();
+            if (nextCheck <= 0) {
+              if (staged.getUsableSpace() < p.estimate + 41943040L)
+                throw new EOFException("storage");
+              nextCheck = 4194304;
+            }
+            nextCheck -= n;
+            out.write(data, 0, n);
+          }
+        }
+        local = staged;
+      }
+      if (file.getUsableSpace() < p.estimate + 33554432L) throw new EOFException("storage");
+      String executable = host.getApplicationInfo().nativeLibraryDir + "/libffmpeg.so";
+      ProcessBuilder builder =
+          new ProcessBuilder(LocalExport.command(executable, local.getPath(), file.getPath(), p));
+      builder.directory(host.getCacheDir());
+      builder
+          .environment()
+          .put("LD_LIBRARY_PATH", root + "/ffmpeg/usr/lib:" + root + "/library/usr/lib");
+      builder.environment().put("TMPDIR", host.getCacheDir().getPath());
+      builder.redirectError(new File("/dev/null"));
+      synchronized (this) {
+        checkExport();
+        encoder = child = builder.start();
+        message = "";
+      }
+      try (BufferedReader lines =
+          new BufferedReader(new InputStreamReader(child.getInputStream()))) {
+        for (String line; (line = lines.readLine()) != null; ) {
+          checkExport();
+          if (!line.startsWith("out_time_us=")) continue;
+          try {
+            long us = Long.parseLong(line.substring(12));
+            synchronized (this) {
+              progress = Math.max(progress, (int) Math.min(99, us / (10 * p.lengthMs)));
+            }
+          } catch (NumberFormatException ignored) {
+          }
+        }
+      }
+      ok = child.waitFor() == 0 && file.length() > 44;
+    } catch (EOFException e) {
+      problem = "Free more space for the selected file and output.";
+    } catch (Exception ignored) {
+    } finally {
+      if (child != null && child.isAlive()) child.destroyForcibly();
+      if (staged != null) staged.delete();
+      synchronized (this) {
+        encoder = null;
+        localJob = false;
+        if (closed) file.delete();
+        else if (canceled || !ok) failed(canceled ? "Export canceled." : problem);
+        else {
+          state = "done";
+          progress = 100;
+          host.keepAwake(false);
+        }
+      }
+    }
+  }
+
   private void complete(Future<Void> task, File file, EditPlan p) {
     boolean valid = false;
     try {
@@ -344,6 +442,12 @@ public final class Editor {
 
   @JavascriptInterface
   public synchronized void cancel() {
+    if (localJob) {
+      canceled = true;
+      message = "Canceling export…";
+      if (encoder != null) encoder.destroyForcibly();
+      return;
+    }
     if (state.equals("encoding") && running != null) {
       running.cancel(true);
       running = null;

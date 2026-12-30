@@ -37,7 +37,7 @@ field.field_type = fitz.PDF_WIDGET_TYPE_TEXT
 field.rect = fitz.Rect(40, 125, 260, 160)
 source.add_widget(field)
 pdf = doc.tobytes()
-with ZipFile(root / ".build/release/GPT-Hub-5.2.8.apk") as apk, sync_playwright() as p:
+with ZipFile(root / ".build/release/GPT-Hub-5.2.9.apk") as apk, sync_playwright() as p:
     browser = p.chromium.launch(
         executable_path=os.getenv("CHROME", "/usr/bin/chromium"), args=["--no-sandbox"]
     )
@@ -122,11 +122,12 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.8.apk") as apk, sync_playwright(
     launch("ocr")
     assert page.evaluate("opened") == "ocr"
     click("Offline")
-    expect(page.locator(".hub-item")).to_have_count(45)
+    expect(page.locator(".hub-item")).to_have_count(48)
     offline = set(
         page.locator(".hub-item").evaluate_all("(items)=>items.map(i=>i.dataset.tool)")
     )
-    assert len(offline.intersection(registry.tools)) == 33
+    assert len(offline.intersection(registry.tools)) == 36
+    assert {"normalize", "animation", "repair"} <= offline
     click("All")
     check_photos(page, click, launch, result)
     check_scans(page, base, click, launch, result)

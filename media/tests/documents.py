@@ -43,7 +43,7 @@ def pdf(title, count):
 
 fixtures = {"guide": pdf("G", 3), "notes": pdf("N", 1), "broken": b"oops"}
 base = "https://media.gpt-hub.invalid"
-with ZipFile(root / ".build/release/GPT-Hub-5.2.8.apk") as apk, sync_playwright() as p:
+with ZipFile(root / ".build/release/GPT-Hub-5.2.9.apk") as apk, sync_playwright() as p:
     browser = p.chromium.launch(
         executable_path=os.getenv("CHROME", "/usr/bin/chromium"), args=["--no-sandbox"]
     )
@@ -136,6 +136,19 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.8.apk") as apk, sync_playwright(
     fixtures["notes"] = fixtures["broken"]
     click("Create PDF output")
     expect(page.get_by_text("Notes.pdf · Unable to read this PDF.")).to_be_visible()
+    page.get_by_label("Export as").select_option("repair")
+    click("Create PDF output")
+    expect(page.get_by_text("Choose exactly one PDF to repair.")).to_be_visible()
+    page.get_by_label("Notes.pdf", exact=False).first.uncheck()
+    page.get_by_label("Output name").fill("")
+    expect(page.get_by_label("Pages", exact=True).first).to_be_disabled()
+    raw = fixtures["guide"]
+    fixtures["guide"] = raw[raw.index(b"1 0 obj") : raw.index(b"xref")]
+    click("Create PDF output")
+    expect(page.get_by_text("Field guide-repaired.pdf", exact=True)).to_be_visible()
+    assert pages() == [[("G1", 0), ("G2", 90), ("G3", 0)]]
+    print("Missing PDF header and index rebuilt with all three pages intact")
+    click("Discard")
     click("Files")
     page.once("dialog", lambda dialog: dialog.accept())
     click("Clear list")

@@ -57,7 +57,7 @@ final class Engine {
     file.delete();
   }
 
-  private static synchronized File install(Context c) throws Exception {
+  static synchronized File install(Context c) throws Exception {
     File root = new File(c.getFilesDir(), "engine-50207");
     if (root.isDirectory()) return root;
     File stage = new File(c.getFilesDir(), "engine-install");

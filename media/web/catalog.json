@@ -4,7 +4,7 @@
   ["guitar", "Guitar & Stem Studio", "Music", "Generate estimated tabs, stems and a practice session."],
   ["trim", "Trim media", "Media Lab", "Fast keyframe cut without re-encoding."],
   ["video-compress", "Compress video", "Media Lab", "Verified H.264 for sharing."],
-  ["animation", "Video to GIF or WebP", "Media Lab", "Animate the start of a clip."],
+  ["animation", "Video to GIF or WebP", "Media Lab", "Loop a selected range as GIF or WebP."],
   ["normalize", "Normalize audio", "Media Lab", "Level loudness to −16 LUFS."],
   ["subtitles", "Captions and lyrics", "Media Lab", "Transcribe to SRT and LRC with Whisper."],
   ["images", "Batch images", "Media Lab", "Convert or fit images inside a bounding box."],

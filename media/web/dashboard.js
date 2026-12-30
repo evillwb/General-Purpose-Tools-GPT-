@@ -69,6 +69,7 @@ const photoModes = {
   cutout: 'cutout',
 };
 const pdfModes = [
+  'repair',
   'compare',
   'forms',
   'sign',
@@ -92,6 +93,9 @@ const descriptions = {
   forms: 'Fill common text, check and choice fields. Optionally flatten them.',
   sign: 'Draw a visual signature on one PDF page.',
   edit: 'Draw or highlight on one PDF page.',
+  animation: 'Make a looping GIF or animated WebP from up to 15 seconds of video.',
+  normalize: 'Level a clip to a target of −16 LUFS and save stereo WAV.',
+  repair: 'Rebuild a damaged PDF index and page tree into a separate copy.',
   trim: 'Re-encode a selected time range to MP4 or M4A.',
   download: 'Public HTTPS files, posts and supported playlists.',
   scrub: 'Remove metadata from photos by re-encoding.',
@@ -138,7 +142,7 @@ export function dashboard({
           ? 'photos'
           : pdfModes.includes(id)
             ? 'documents'
-            : ['trim', 'video-compress'].includes(id)
+            : ['trim', 'video-compress', 'animation', 'normalize'].includes(id)
               ? 'studio'
               : id === 'download'
                 ? 'internet'

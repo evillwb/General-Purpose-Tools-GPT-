@@ -25,7 +25,11 @@ export function editor({ $, el, block, btn, text, sizes, read, go, visible }) {
   function idle() {
     heading.textContent = 'Choose audio or video';
     detail.textContent =
-      'Trim clips, extract audio or compress video. You can also use Edit on a library track.';
+      preferred === 'gif'
+        ? 'Choose a video to make a GIF or animated WebP.'
+        : preferred === 'normalize'
+          ? 'Choose audio or video to level the sound and save a WAV.'
+          : 'Trim, compress, create loops or normalize sound. You can also use Edit on a library track.';
     choose.textContent = 'Choose file';
     preview.pause();
     preview.hidden = true;
@@ -136,15 +140,23 @@ export function editor({ $, el, block, btn, text, sizes, read, go, visible }) {
           ['high', 'Compress · up to 1080p'],
           ['balanced', 'Compress · up to 720p'],
           ['small', 'Compress · up to 480p'],
+          ['gif', 'Loop · GIF'],
+          ['webp', 'Loop · animated WebP'],
         ]
       : [];
     if (s.audio) presets.push(['audio', video ? 'Extract audio · M4A' : 'Trim audio · M4A']);
+    if (s.audio) presets.push(['normalize', 'Normalize audio · WAV']);
     const mode = el(
       'select',
       {},
       presets.map(([value, label]) => el('option', { value }, label)),
     );
     if (preferred && presets.some(([id]) => id === preferred)) mode.value = preferred;
+    else if (preferred === 'gif' || preferred === 'normalize')
+      message.textContent =
+        preferred === 'gif'
+          ? 'Choose a video for animation.'
+          : 'Choose a file with audio for normalization.';
     const mute = el('input', { type: 'checkbox' });
     const silent = el('label', { className: 'row net-toggle' }, mute, 'Remove sound');
     const estimate = text('small', '');
@@ -182,7 +194,16 @@ export function editor({ $, el, block, btn, text, sizes, read, go, visible }) {
         btn('Use playhead', () => set(Math.min(s.duration, Math.round(preview.currentTime * 1000)))),
       );
     }
-    const range = block('cut-grid', boundary('Start', 0), boundary('End', s.duration));
+    const range = block(
+      'cut-grid',
+      boundary('Start', 0),
+      boundary('End', mode.value === 'gif' ? Math.min(s.duration, 5000) : s.duration),
+    );
+    const shorten = btn('Use 5 seconds from start', () => {
+      const end = Math.min(s.duration, Math.round(fields[0].valueAsNumber * 1000) + 5000);
+      fields[1].value = end / 1000;
+      fields[1].oninput();
+    });
     function values() {
       return [mode.value, ...fields.map((x) => Math.round(x.valueAsNumber * 1000)), mute.checked];
     }
@@ -208,8 +229,10 @@ export function editor({ $, el, block, btn, text, sizes, read, go, visible }) {
     );
     function update() {
       const [kind, a, b] = values();
-      silent.hidden = kind === 'audio' || !s.audio;
-      preview.muted = !silent.hidden && mute.checked;
+      const loop = ['gif', 'webp'].includes(kind);
+      shorten.hidden = !loop;
+      silent.hidden = loop || kind === 'normalize' || kind === 'audio' || !s.audio;
+      preview.muted = loop || (!silent.hidden && mute.checked);
       const valid = a >= 0 && b <= s.duration && b - a >= 100;
       play.disabled = start.disabled = !valid;
       length.textContent = valid ? clock(b - a) : 'Invalid range';
@@ -217,7 +240,29 @@ export function editor({ $, el, block, btn, text, sizes, read, go, visible }) {
         estimate.textContent = 'Choose at least 0.1 seconds within this file.';
         return;
       }
+      if ((loop && b - a > 15000) || (kind === 'normalize' && b - a > 3600000)) {
+        start.disabled = true;
+        estimate.textContent = loop ? 'Select up to 15 seconds.' : 'Select up to one hour of audio.';
+        return;
+      }
       const plan = JSON.parse(api.estimate(...values()));
+      if (loop) {
+        estimate.textContent =
+          kind.toUpperCase() +
+          ' · ' +
+          plan.width +
+          ' × ' +
+          plan.height +
+          ' · 12 fps · silent loop. Preview shows the source range.';
+        return;
+      }
+      if (kind === 'normalize') {
+        estimate.textContent =
+          'WAV · −16 LUFS target · 48 kHz stereo · About ' +
+          sizes(plan.bytes) +
+          '. Preview plays original levels.';
+        return;
+      }
       const format =
         kind === 'audio' ? 'M4A · AAC' : 'MP4 · H.264 · ' + plan.width + ' × ' + plan.height;
       estimate.textContent =
@@ -236,6 +281,7 @@ export function editor({ $, el, block, btn, text, sizes, read, go, visible }) {
       range,
       el('label', {}, 'Output', mode),
       silent,
+      shorten,
       estimate,
       block('row studio-actions', play, start),
       text('small', 'Your original stays unchanged. Keep Hub open while exporting.'),
@@ -264,7 +310,7 @@ export function editor({ $, el, block, btn, text, sizes, read, go, visible }) {
     if (s.state === 'encoding') {
       preview.hidden = true;
       progress.value = s.progress;
-      message.textContent = 'Exporting on this phone · ' + s.progress + '%';
+      message.textContent = s.message || 'Exporting on this phone · ' + s.progress + '%';
       if (!content.contains(progress))
         content.replaceChildren(
           block(
@@ -331,7 +377,10 @@ export function editor({ $, el, block, btn, text, sizes, read, go, visible }) {
     library,
     pause: () => preview.pause(),
     select(id) {
-      preferred = id === 'video-compress' ? 'balanced' : id === 'trim' ? 'trim' : null;
+      preferred =
+        { 'video-compress': 'balanced', trim: 'trim', animation: 'gif', normalize: 'normalize' }[id] ||
+        null;
+      if (!controls && !blobUrl) idle();
       const menu = controls?.querySelector('select');
       if (menu && preferred && Array.from(menu.options).some((o) => o.value === preferred)) {
         menu.value = preferred;

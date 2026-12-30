@@ -11,7 +11,7 @@ The built executable is in `packaging\.build\GPT-Hub.exe`. First launch extracts
 
 The build uses the local virtual environment, installed FFmpeg and FFprobe executables, and Windows .NET Framework compiler. The generated binary and local runtime caches are excluded from version control.
 
-## Linux cross-build for 5.2.8
+## Linux cross-build for 5.2.9
 
 The recovery release uses `packaging/cross_build.py` with the Mono, reference assemblies and WebView2 paths described in [the media build notes](../media/README.md). It uses Python 3.12.10 from the official NuGet distribution. This distribution omits Tk, so the local web dashboard is the fallback for WebView2. The standard Windows build includes Tk.
 

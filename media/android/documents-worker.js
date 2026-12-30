@@ -22,7 +22,7 @@ function range(value, count, max) {
   }
   return picks;
 }
-async function read(item) {
+async function read(item, repair = false) {
   const res = await fetch('/document/' + item.id, { cache: 'no-store' });
   if (!res.ok || !res.body) throw Error('Cannot read file. Select it again.');
   const reader = res.body.getReader();
@@ -38,7 +38,14 @@ async function read(item) {
     parts.push(value);
   }
   try {
-    return await PDFDocument.load(await new Blob(parts).arrayBuffer(), { updateMetadata: false });
+    let bytes = new Uint8Array(await new Blob(parts).arrayBuffer());
+    if (repair) {
+      const head = new TextDecoder('latin1').decode(bytes.subarray(0, 1024));
+      if (!head.includes('%PDF-') && /^\s*\d+\s+\d+\s+obj\b/.test(head)) {
+        bytes = new Uint8Array(await new Blob(['%PDF-1.7\n', bytes]).arrayBuffer());
+      }
+    }
+    return await PDFDocument.load(bytes, { updateMetadata: false });
   } catch (e) {
     throw Error(
       e instanceof PDFLib.EncryptedPDFError
@@ -220,12 +227,42 @@ async function edit(doc, data) {
   }
   await emit(doc);
 }
+// Rebuild from the reachable page tree only. Scanning arbitrary page objects
+// can restore deleted content from older revisions of the same document.
+async function repair(item) {
+  postMessage({ progress: 'Scanning PDF objects…' });
+  const source = await read(item, true);
+  const count = source.getPageCount();
+  if (!count || count > 500) throw Error('Repair needs 1 to 500 readable pages.');
+  postMessage({ id: item.id, count });
+  const output = await PDFDocument.create();
+  const pages = await output.copyPages(source, source.getPageIndices());
+  for (const page of pages) {
+    const { width, height } = page.getSize();
+    if (!(width > 0 && height > 0 && Number.isFinite(width + height)))
+      throw Error('Invalid page dimensions.');
+    output.addPage(page);
+  }
+  postMessage({ progress: 'Checking rebuilt PDF…' });
+  const bytes = await output.save({ useObjectStreams: false, addDefaultPage: false });
+  if (bytes.length > 2 * limit) throw Error('Repaired PDF exceeds 128 MB.');
+  const check = await PDFDocument.load(bytes, { throwOnInvalidObject: true, updateMetadata: false });
+  if (check.getPageCount() !== count) throw Error('Could not verify all pages.');
+  await emit(bytes);
+}
 onmessage = async ({ data: { items, split, countOnly, settings, inspect } }) => {
   let file = '';
   try {
     if (inspect) {
       file = inspect.name;
       postMessage({ fields: getFields(await read(inspect)) });
+      return;
+    }
+    if (!countOnly && settings.repair) {
+      if (items.length !== 1) throw Error('Choose exactly one PDF to repair.');
+      file = items[0].name;
+      await repair(items[0]);
+      postMessage({ done: true });
       return;
     }
     if (!countOnly && settings.compare) {

@@ -120,34 +120,40 @@ async def animation(ctx, files, p):
     item = files[0]
     kind = choice(p, "format", "gif", ("gif", "webp"))
     size = integer(p, "width", 480, 64, 1280)
-    filters = f"fps=12,scale={size}:-2:flags=lanczos"
+    fps = integer(p, "fps", 12, 1, 24)
+    filters = f"fps={fps},scale={size}:-2:flags=lanczos"
     if kind == "gif":
-        filters += ",split[a][b];[a]palettegen[p];[b][p]paletteuse"
-    await ff(
-        ctx,
-        item.path,
-        "-t",
-        number(p, "seconds", 10, 0.1, 60),
+        filters += ",split[a][b];[a]palettegen=stats_mode=single[p];[b][p]paletteuse=new=1:dither=bayer"
+    await ctx.run([
+        ctx.require("ffmpeg"), *BASE, "-abort_on", "empty_output", "-ss", number(p, "start", 0, 0, 86400),
+        "-t", number(p, "seconds", 10, 0.1, 60),
+        "-i", item.path, "-map", "0:V:0",
+        "-map_metadata", "-1",
         "-an",
         "-vf",
         filters,
         "-loop",
         "0",
         ctx.output(out_name(item, "." + kind)),
-    )
+    ], timeout=3600)
 
 
 async def normalize(ctx, files, p):
-    await ff(
-        ctx,
-        files[0].path,
+    start = number(p, "start", 0, 0, 86400)
+    end = number(p, "end", 0, 0, 86400)
+    if end and end <= start:
+        raise ToolError("End must be later than start.")
+    await ctx.run([
+        ctx.require("ffmpeg"), *BASE, "-abort_on", "empty_output", "-ss", start,
+        *(["-t", end - start] if end else []),
+        "-i", files[0].path, "-map", "0:a:0", "-map_metadata", "-1",
         "-vn",
         "-af",
         "loudnorm=I=-16:TP=-1.5:LRA=11",
         "-ar",
         "48000",
         ctx.output("normalized.wav"),
-    )
+    ], timeout=3600)
 
 
 def photo(item, path, width=0, height=0):
@@ -313,17 +319,23 @@ TOOLS = [
     media(
         "animation",
         "Video to GIF or WebP",
-        "Animate the start of a clip.",
+        "Loop a selected range as GIF or WebP.",
         animation,
         VIDEO,
         [
             select("format", "Format", "gif", gif="GIF", webp="WebP"),
-            field("width", "Width", "number", 480),
+            field("start", "Start (seconds)", "number", 0, min=0),
+            field("fps", "Frames per second", "number", 12, min=1, max=24),
+            field("width", "Width", "number", 480, min=64, max=1280),
             field("seconds", "Seconds", "number", 10),
         ],
     ),
     media(
-        "normalize", "Normalize audio", "Level loudness to −16 LUFS.", normalize, MEDIA
+        "normalize", "Normalize audio", "Level loudness to −16 LUFS.", normalize, MEDIA,
+        [
+            field("start", "Start (seconds)", "number", 0, min=0),
+            field("end", "End (0 to keep the rest)", "number", 0, min=0),
+        ],
     ),
     media(
         "subtitles",

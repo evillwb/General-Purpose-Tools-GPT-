@@ -1,4 +1,4 @@
-import asyncio, io
+import asyncio, io, wave
 from PIL import Image
 from test_pass1 import client as client
 from test_pass1 import run, make_pdf, INSTALLED
@@ -60,10 +60,18 @@ def test_ffmpeg(client, tmp_path):
         ("trim", {"end": 1}),
         ("animation", {}),
         ("animation", {"format": "webp"}),
+        ("animation", {"start": 0.5, "seconds": 1, "width": 160, "fps": 8}),
         ("normalize", {}),
+        ("normalize", {"start": 0.5, "end": 1.5}),
         ("scrub", {}),
     ]:
         _, [data] = run(client, key, [("video.mp4", src)], params)
         assert 0 < len(data) <= 8000000
+        if key == "animation" and "fps" in params:
+            with Image.open(io.BytesIO(data)) as gif:
+                assert gif.size == (160, 120) and gif.n_frames == 8
+        if key == "normalize" and "start" in params:
+            with wave.open(io.BytesIO(data)) as normalized:
+                assert abs(normalized.getnframes() - 48000) < 1000
         if key == "scrub":
             assert b"Private" not in data

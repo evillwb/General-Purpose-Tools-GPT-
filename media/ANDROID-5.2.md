@@ -1,10 +1,10 @@
-# GPT Hub 5.2.8 preview for Android and Windows
+# GPT Hub 5.2.9 preview for Android and Windows
 
 ## Update
 
-Install **GPT-Hub-5.2.8.apk** on an ARM64 phone over GPT Hub 5.2.7, GPT Hub 5.2.6, GPT Hub 5.2.5, GPT Hub 5.2.4, GPT Hub 5.2.3, GPT Hub 5.2.2, GPT Hub 5.2.1, GPT Hub 5.2.0, GPT Hub 5.1.5 or GPT Hub Media 5.1.4. Keep the existing app installed so Android can preserve its private storage. If Android reports a signing conflict, cancel installation and check which package is installed before clearing anything. The original 5.1.1 phone app has its own identity and can remain installed.
+Install **GPT-Hub-5.2.9.apk** on an ARM64 phone over GPT Hub 5.2.8, GPT Hub 5.2.7, GPT Hub 5.2.6, GPT Hub 5.2.5, GPT Hub 5.2.4, GPT Hub 5.2.3, GPT Hub 5.2.2, GPT Hub 5.2.1, GPT Hub 5.2.0, GPT Hub 5.1.5 or GPT Hub Media 5.1.4. Keep the existing app installed so Android can preserve its private storage. If Android reports a signing conflict, cancel installation and check which package is installed before clearing anything. The original 5.1.1 phone app has its own identity and can remain installed.
 
-Close the previous Windows app before launching **GPT-Hub-5.2.8.exe** on Windows x64. Both apps keep separate libraries. Existing Windows 5.1.5 installations still work with **Transfers** and **Laptop tools**. The **Downloads** tool works with the laptop switched off. Internet is required for checking links and downloading.
+Close the previous Windows app before launching **GPT-Hub-5.2.9.exe** on Windows x64. Both apps keep separate libraries. Existing Windows 5.1.5 installations still work with **Transfers** and **Laptop tools**. The **Downloads** tool works with the laptop switched off. Internet is required for checking links and downloading.
 
 ## Library and playlists
 
@@ -20,13 +20,13 @@ Android and Windows store files independently. Open **Library** on your phone or
 
 Open **All** to search by task or filter by category. Tap the star beside a tool to keep it under **Pinned**. The 64 entries include shortcuts to shared editors. **All tools** returns to your previous search. Android Back on the home screen clears the filters.
 
-- **Offline** lists 45 shortcuts for locally stored files. This includes the library, playlists, file manager, photo and QR tools, and local versions of 33 registered laptop tools.
+- **Offline** lists 48 shortcuts for locally stored files. This includes the library, playlists, file manager, photo and QR tools, and local versions of 36 registered laptop tools.
 - **Internet** marks Universal Downloader. It runs on Android without pairing and supports the public sources listed below.
 - **Laptop** opens the full laptop versions of all 48 registered tools, plus Workflow and Clipboard & file shelf. In **All** and **Pinned**, tools with a phone version default to it. Use the **Laptop** filter to choose the desktop version explicitly.
 - **Pair laptop** opens Transfers. Enable Phone sharing on the Windows Hub, then enter the displayed address and 12-digit PIN on the phone. Use a trusted private network. Pairing traffic uses HTTP. A pending shortcut opens after pairing. The laptop must stay awake and have the required software installed. Paired operations send input to the laptop and some tools use external services.
 - **Screen recorder** explains how to start Android’s own Quick Settings recorder on supported devices. Return to Media editor to trim the saved file.
 
-The other 14 registered tools require the laptop. These include AI, subtitles, stem separation, Anime Downloader, PDF repair, protection and redaction, encrypted archives and sending reviewed receipts to Google Sheets. Android also supports fewer formats and editing options for several local tools.
+The other 11 registered tools require the laptop. These include AI, subtitles, stem separation, Anime Downloader, PDF protection and redaction, encrypted archives and sending reviewed receipts to Google Sheets. Android also supports fewer formats and editing options for several local tools.
 
 ## Scan and read
 
@@ -87,6 +87,7 @@ Use up to 64 MiB of input PDFs per operation. The combined output supports up to
 
 Choose a shortcut from the toolbox, then tap **Add PDFs**. Review which files are checked before exporting. The PDF tools share a selection. Tap **Clear list** to start over.
 
+- **Repair PDF · rebuild copy** tries to recover readable pages from a PDF with a broken header or index. Select one unencrypted PDF, tap **Create PDF output**, then **Save As**. Repair ignores page ranges, rotations and stamps. Check the saved copy for missing pages or content. Forms, links and signatures may be lost. Keep the original.
 - **Crop, watermark & page numbers** applies equal margins of 0–40% per edge, a basic Latin text stamp or output page numbers. Cropping only hides content. Use a dedicated redaction tool to remove sensitive information.
 - **PDF to JPG** saves up to 50 pages in a ZIP. **Compress PDF** creates an image-only PDF. It discards searchable text, links and interactive fields and can increase size. Both use the page orientation in the input file.
 - **Compare PDF** compares two files in list order. Choose up to 20 matching page pairs with similar proportions. The report highlights pixel changes in red over faded copies of the second document. Tiny shifts can highlight entire lines, and fine changes may be missed. Use the laptop version for a text comparison.
@@ -103,16 +104,20 @@ Choose a shortcut from the toolbox, then tap **Add PDFs**. Review which files ar
 
 ## Edit audio and video offline
 
-1. Open **Media editor** and tap **Choose file**. From the offline library, tap **Edit** beside a track and then **Open in media editor**. For large files, choosing the original directly avoids a temporary input copy.
+1. Open **Media editor** and tap **Choose file**. From the offline library, tap **Edit** beside a track and then **Open in media editor**.
 2. Set the start and end in seconds. You can drag the sliders or pause the preview and use **Use playhead** at either boundary. **Preview clip** plays the selected section of the source. The minimum selection is 0.1 seconds.
 3. Choose **Trim** for a video at its source resolution, **Compress** for a smaller target, or **Extract audio** for an M4A. Audio-only files open in **Trim audio**. For silent video, check **Remove sound**.
 4. Tap **Export copy** and keep Hub open. **Cancel export** discards the unfinished copy. After export, compare the file sizes and tap **Save As** to choose a destination. **Share saved copy** opens the Android share sheet. **Edit again** returns to the same selection. **Finish** releases the working files.
-5. To keep an exported copy in your library, use **Library** → **+ Add files** and select the saved copy.
+5. To keep exported audio or video in your library, use **Library** → **+ Add files** and select the saved copy.
 
-The editor works on the phone without a network connection. Choose files stored on your device for fully offline operation. Cloud document providers and share destinations may use the internet. Hub never modifies your input file.
+For a silent loop, choose **Loop · GIF** or **Loop · animated WebP** and select up to 15 seconds. The animation runs at 12 fps with a maximum of 480 pixels on the longer side. View saved animations in an image viewer. For more control on Windows, **Video to GIF or WebP** lets you set the start time, duration, width and frame rate.
 
-- Android decodes the source and re-encodes the selection to H.264 MP4 or AAC M4A. Trim targets up to 60 fps. Compression targets up to 30 fps and preserves the aspect ratio within 854 × 480, 1280 × 720 or 1920 × 1080, including portrait orientation. File size and cut timing depend on the source and phone codecs.
-- Leave space for the temporary export and the saved copy. Library edits also require a temporary input copy. Keep Hub open until saving finishes. Interrupted edits cannot resume after Android closes the app.
+For more even volume, choose **Normalize audio · WAV** and select up to one hour of audio or video with sound. The target is −16 LUFS. The stereo WAV uses about 11 MiB per minute at 48 kHz. Windows **Normalize audio** also lets you set a start and end time. An end time of zero keeps the rest of the recording.
+
+The phone preview plays the selected source range. Check the saved copy to see the animation quality or hear the volume change. The editor works on the phone without a network connection. Choose files stored on your device for fully offline operation. Cloud document providers and share destinations may use the internet. Hub never modifies your input file.
+
+- For trim, compression and audio extraction, Android re-encodes the selection to H.264 MP4 or AAC M4A. Trim targets up to 60 fps. Compression targets up to 30 fps and preserves the aspect ratio within 854 × 480, 1280 × 720 or 1920 × 1080, including portrait orientation. File size and cut timing depend on the source and phone codecs.
+- Leave space for the temporary export and the saved copy. Library edits, animation and WAV exports also require space for a temporary copy of the full input. Keep Hub open until saving finishes. Interrupted edits cannot resume after Android closes the app.
 - Some formats and resolutions are device dependent. If export fails, try 480p, a shorter selection, or a local H.264/AAC source. Outputs use the primary tracks. Extra soundtracks, subtitles and tags are not preserved.
 
 ## Download a file
@@ -121,7 +126,7 @@ On **Windows**, paste one link in Universal Downloader and click **Download** to
 
 On **Android**, the first video page job unpacks tools to private storage. Allow extra free space for the engine, separate streams and the finished file. Internet is required. Public video pages use MP4 up to 1080p by default. Choose a lower resolution, 1440p, 2160p, original quality, MP3 or M4A under **Options**. These are requests. The site determines availability when the job runs. Original quality can merge separate tracks into MKV. Playback depends on the phone's codecs.
 
-1. In **Downloads**, paste a public HTTPS link or share it to **GPT Hub 5.2.8**. Tap **Download** for the displayed video preset and destination, or **Options** to review them. Direct files retain their original format by default. Shared links never start automatically.
+1. In **Downloads**, paste a public HTTPS link or share it to **GPT Hub 5.2.9**. Tap **Download** for the displayed video preset and destination, or **Options** to review them. Direct files retain their original format by default. Shared links never start automatically.
 2. Enable **Wi-Fi only** if you want to avoid mobile downloads. Choose **Check links**. Hub contacts the source and may check multiple media variants to identify file types and sizes. This uses some data even before saving.
 3. Review the available choices and select one per link. Uncheck any you want to skip. Original preserves the source. On compatible files you can extract an AAC track into M4A or repackage H.264 and AAC into MP4 without re-encoding. These options depend on the codecs present. Try Original if conversion fails.
 4. Choose **Offline library** for supported audio or video, or **Selected folder** for files such as PDFs and ZIPs. Use Android's folder picker to grant access to a folder you control. The folder is remembered for later jobs.
@@ -157,7 +162,7 @@ On **Android**, the first video page job unpacks tools to private storage. Allow
 
 See the media README for the build toolchain. Run `python3 build.py android` in the media directory after installing npm dependencies. The build fetches checksum-pinned networking and editing libraries from Maven Central and Google Maven. Release signing keys are excluded from the source archive. A rebuild with another signing certificate cannot update this installation in place.
 
-Run `python3 tests/dashboard.py` for catalog coverage, all eight document conversions and offline photo, QR and PDF checks. Run `python3 tests/documents.py` for offline PDF and file checks. Run `python3 tests/editor.py` for the Java export settings and the packaged editor UI with a simulated Android bridge. Run `python3 tests/network.py` for synthetic HTTP tests of the Java resolver, playlist parsing and byte-range logic. Run `python3 tests/downloader.py` for the packaged UI, playlist paging and offline library persistence using Chromium and a simulated Android bridge. The existing browser, host and integrated tests cover offline playback, pairing and transfers. No live media service or physical Android phone was used in these checks. Verify notification behavior, native codecs, folder access, network switching and update retention on a device.
+Run `python3 tests/dashboard.py` for catalog coverage, all eight document conversions and offline photo, QR and PDF checks. Run `python3 tests/documents.py` for offline PDF and file checks, including recovery of a PDF with a missing header and index. Run `python3 tests/editor.py` for the Java export settings, synthetic FFmpeg exports on the build machine and the packaged editor UI with a simulated Android bridge. Run `python3 tests/network.py` for synthetic HTTP tests of the Java resolver, playlist parsing and byte-range logic. Run `python3 tests/downloader.py` for the packaged UI, playlist paging and offline library persistence using Chromium and a simulated Android bridge. The existing browser, host and integrated tests cover offline playback, pairing and transfers. No live media service or physical Android phone was used in these checks. Verify notification behavior, native codecs, folder access, network switching and update retention on a device.
 
 
 ## Native verification still required
