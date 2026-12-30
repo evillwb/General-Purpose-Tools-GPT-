@@ -776,3 +776,18 @@ nav.with-files #studio {
     grid-column: 1 / -1;
   }
 }
+
+.archive-choices {
+  max-height: 36vh;
+  overflow-y: auto;
+  padding: 4px;
+}
+.archive-choices label {
+  padding: 8px;
+  border-radius: 10px;
+  background: #121522;
+  cursor: pointer;
+}
+.archive-choices input {
+  margin: 0;
+}

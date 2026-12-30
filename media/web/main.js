@@ -1,3 +1,4 @@
+import { openPlaylistZip } from './playlist-zip.js';
 import { normalize, matches, exportList, exportZip, previewImport, backup } from './library-files.js';
 import { scans } from './scans.js';
 import { office } from './office.js';
@@ -692,29 +693,7 @@ function selectionBar(items) {
             await write(...group.map((s) => ['songs', s.id, { ...s, favorite: !allStars }]));
             await finishSelection('Updated ' + ids.length + ' files.');
           }),
-          btn('Save ZIP', async () => {
-            const controller = new AbortController();
-            const label = text('small', 'Preparing ZIP…');
-            modal(text('h2', 'Save ZIP'), label);
-            const abort = () => controller.abort();
-            dialog.addEventListener('close', abort, { once: true });
-            try {
-              await exportZip(
-                list?.name || 'Selection',
-                group,
-                read,
-                (message) => (label.textContent = message),
-                controller.signal,
-              );
-              note('ZIP prepared. Choose where to save it.');
-            } catch (e) {
-              if (controller.signal.aborted) note('Export cancelled.');
-              else fail(e);
-            } finally {
-              dialog.removeEventListener('close', abort);
-              if (dialog.contains(label)) dialog.close();
-            }
-          }),
+          btn('Save ZIP', () => saveArchive(list?.name || 'Selection', group)),
           list
             ? btn(
                 'Remove from playlist',
@@ -745,7 +724,10 @@ function selectionBar(items) {
         )
       : text('small', 'Choose tracks in order. Selections stay checked while searching.'),
     ids.length
-      ? text('small', 'ZIP includes original files and a playlist. Up to 199 files and 512 MB total.')
+      ? text(
+          'small',
+          'ZIP includes original files, playlist details and favorites. Up to 199 files and 512 MB total.',
+        )
       : null,
   );
 }
@@ -754,17 +736,183 @@ function randomId() {
     b.toString(16).padStart(2, '0'),
   ).join('');
 }
+async function saveArchive(name, group) {
+  const controller = new AbortController();
+  const label = text('small', 'Preparing ZIP…');
+  modal(text('h2', 'Save ZIP'), label);
+  const abort = () => controller.abort();
+  dialog.addEventListener('close', abort, { once: true });
+  try {
+    await exportZip(name, group, read, (message) => (label.textContent = message), controller.signal);
+    note('ZIP prepared. Choose where to save it.');
+  } catch (e) {
+    if (controller.signal.aborted) note('Export cancelled.');
+    else fail(e);
+  } finally {
+    dialog.removeEventListener('close', abort);
+    if (dialog.contains(label)) dialog.close();
+  }
+}
+function uniqueName(name, names) {
+  let unique = name;
+  for (let n = 2; names.has(unique.toLowerCase()); n++) {
+    const suffix = ' (' + n + ')';
+    unique = name.slice(0, 70 - suffix.length) + suffix;
+  }
+  names.add(unique.toLowerCase());
+  return unique;
+}
+
+async function importArchive(file) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const status = el('p', { role: 'status' }, 'Reading playlist…');
+  modal(text('h2', 'Import playlist ZIP'), status);
+  let archive;
+  dialog.addEventListener(
+    'close',
+    () => {
+      controller.abort();
+      archive?.close();
+    },
+    { once: true },
+  );
+  try {
+    archive = await openPlaylistZip(file, supported, signal);
+    if (signal.aborted) return archive.close();
+    const name = uniqueName(archive.name, new Set(lists.map((l) => l.name.toLowerCase())));
+    const selected = new Set(archive.rows);
+    const chosen = () => archive.rows.filter((row) => selected.has(row));
+    const submit = btn(
+      'Import selected',
+      async () => {
+        const rows = chosen();
+        if (!rows.length) return;
+        const id = randomId();
+        const progress = el('progress', { value: 0, max: rows.reduce((n, r) => n + r.size, 0) });
+        modal(
+          text('h2', 'Importing ' + name),
+          progress,
+          status,
+          text('small', 'Close to cancel before saving.'),
+        );
+        let completed = 0,
+          reused = 0;
+        const changes = [];
+        try {
+          for (const [i, row] of rows.entries()) {
+            signal.throwIfAborted();
+            status.textContent = 'Checking ' + (i + 1) + ' of ' + rows.length + ' · ' + row.name;
+            const body = await row.read(mediaType(row.name), (n) => (progress.value = completed + n));
+            completed += row.size;
+            const existing = await read('songs', row.id);
+            if (existing) {
+              if (existing.size !== row.size) throw Error('Existing file size does not match.');
+              reused++;
+              continue;
+            }
+            const song = {
+              id: row.id,
+              name: row.name,
+              size: row.size,
+              origins: [],
+              added: Date.now(),
+              ...(await describe(body, row.name)),
+              ...row.tags,
+            };
+            changes.push(['songs', row.id, song], ['bodies', row.id, body]);
+          }
+          signal.throwIfAborted();
+          if (!dialog.open) return;
+          dialog.close();
+          // One transaction keeps the playlist and its media together on quota failure.
+          await write(...changes, ['lists', id, { id, name, ids: rows.map((r) => r.id) }]);
+        } catch (error) {
+          if (dialog.open && dialog.contains(status)) dialog.close();
+          if (signal.aborted && error.name === 'AbortError') return;
+          fail(error);
+          return;
+        }
+        await refresh();
+        go('lists', id);
+        note(rows.length - reused + ' added · ' + reused + ' reused · ' + name);
+      },
+      'primary',
+    );
+    function update() {
+      const rows = chosen(),
+        fresh = rows.filter((r) => !songById(r.id));
+      status.textContent =
+        rows.length +
+        ' selected · ' +
+        fresh.length +
+        ' new · ' +
+        (rows.length - fresh.length) +
+        ' already offline · ' +
+        sizes(fresh.reduce((n, r) => n + r.size, 0)) +
+        ' to add';
+      submit.disabled = !rows.length;
+    }
+    const checks = [];
+    function selectAll(value) {
+      checks.forEach((check, i) => {
+        check.checked = value;
+        if (value) selected.add(archive.rows[i]);
+        else selected.delete(archive.rows[i]);
+      });
+      update();
+    }
+    const choices = archive.rows.map((row) => {
+      const check = el('input', {
+        type: 'checkbox',
+        checked: true,
+        onchange: () => {
+          if (check.checked) selected.add(row);
+          else selected.delete(row);
+          update();
+        },
+      });
+      checks.push(check);
+      return el(
+        'label',
+        { className: 'row net-toggle' },
+        check,
+        block(
+          'grow',
+          text('strong', row.tags?.title || row.name),
+          text(
+            'small',
+            [row.tags?.artist, sizes(row.size), songById(row.id) ? 'Already offline' : 'New']
+              .filter(Boolean)
+              .join(' · '),
+          ),
+        ),
+      );
+    });
+    modal(
+      text('h2', name),
+      text('small', 'Creates a new playlist. Identical files keep your local edits and favorites.'),
+      status,
+      block(
+        'row',
+        submit,
+        btn('Select all', () => selectAll(true)),
+        btn('Clear', () => selectAll(false)),
+      ),
+      block('stack archive-choices', ...choices),
+    );
+    update();
+  } catch (error) {
+    if (signal.aborted) return;
+    dialog.close();
+    fail(error);
+  }
+}
 async function restore(file) {
   const { ready, skipped } = await previewImport(file, songs);
   const names = new Set(lists.map((x) => x.name.toLowerCase()));
   const additions = ready.map(({ name, ids }) => {
-    let unique = name;
-    for (let n = 2; names.has(unique.toLowerCase()); n++) {
-      const suffix = ' (' + n + ')';
-      unique = name.slice(0, 70 - suffix.length) + suffix;
-    }
-    names.add(unique.toLowerCase());
-    return { id: randomId(), name: unique, ids };
+    return { id: randomId(), name: uniqueName(name, names), ids };
   });
   modal(
     text('h2', 'Review playlists'),
@@ -794,11 +942,11 @@ function playlistBrowser(tools, content) {
   const picker = el('input', {
     type: 'file',
     hidden: true,
-    accept: 'text/plain,application/json,.json,.m3u,.m3u8,audio/x-mpegurl',
+    accept: 'text/plain,application/zip,.zip,application/json,.json,.m3u,.m3u8,audio/x-mpegurl',
     onchange: () => {
       const file = picker.files[0];
       picker.value = '';
-      if (file) restore(file).catch(fail);
+      if (file) (/\.zip$/i.test(file.name) ? importArchive(file) : restore(file)).catch(fail);
     },
   });
   const field = el('input', {
@@ -844,7 +992,7 @@ function playlistBrowser(tools, content) {
     content.replaceChildren(
       text(
         'small',
-        'Backups contain playlist names and track order. Keep media separately or use Select → Save ZIP.',
+        'Import a Hub ZIP with media, a JSON backup or an M3U playlist. Open a playlist and choose Save playlist ZIP to transfer its files.',
       ),
       ...(rows.length
         ? rows
@@ -856,7 +1004,7 @@ function playlistBrowser(tools, content) {
                 'p',
                 search
                   ? 'Try another name or track.'
-                  : 'Add tracks from your library or import an M3U, M3U8 or Hub JSON backup.',
+                  : 'Add tracks from your library or import a Hub ZIP, M3U, M3U8 or JSON backup.',
               ),
             ),
           ]),
@@ -1051,7 +1199,12 @@ function render() {
       btn('All playlists', () => go('lists')),
       btn('Add from library', () => chooseSongs(list)),
       ...(list.ids.length
-        ? [btn('Export M3U8', () => exportList(list.name, list.ids.map(songById).filter(Boolean)))]
+        ? [
+            btn('Save playlist ZIP', () =>
+              saveArchive(list.name, list.ids.map(songById).filter(Boolean)),
+            ),
+            btn('Export M3U8', () => exportList(list.name, list.ids.map(songById).filter(Boolean))),
+          ]
         : []),
       btn('Rename', () => newList(null, { initial: list.name, rename: list })),
       btn('Duplicate', () => newList(null, { initial: list.name.slice(0, 63) + ' (copy)', copy: list })),

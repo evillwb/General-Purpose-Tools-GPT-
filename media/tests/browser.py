@@ -1,5 +1,6 @@
 """Run against the built bundle using locally generated silent media."""
 
+import io
 import json
 from zipfile import ZipFile
 import os
@@ -281,6 +282,97 @@ with sync_playwright() as p:
     page.get_by_placeholder("Playlist name").fill("Travel")
     click("Create")
     expect(page.locator(".track").first).to_contain_text("Queued")
+    with page.expect_download() as full:
+        click("Save playlist ZIP")
+    packed = full.value.path().read_bytes()
+    receiver = browser.new_page(viewport={"width": 360, "height": 740})
+    receiver.on("pageerror", lambda e: errors.append(str(e)))
+    receiver.goto(page.url)
+    receiver.context.set_offline(True)
+
+    def receive(name):
+        receiver.get_by_role("button", name=name, exact=True).click(timeout=5000)
+
+    def open_zip(data):
+        receiver.locator("#tools input[type=file]").set_input_files(
+            dict(name="Transfer.zip", mimeType="application/zip", buffer=data)
+        )
+
+    # Repack as a legacy Hub index. The damaged version has a valid ZIP CRC
+    # but the last body no longer matches the original playlist's content ID.
+    def repack(*, damage=False, extra=False):
+        output = io.BytesIO()
+        with ZipFile(io.BytesIO(packed)) as src, ZipFile(output, "w") as dst:
+            for name in src.namelist():
+                value = src.read(name)
+                if name == "Playlist.m3u8":
+                    value = b"\n".join(
+                        line
+                        for line in value.splitlines()
+                        if not line.startswith((b"#HUB-LIST:", b"#HUB-TAGS:"))
+                    )
+                elif damage and name.startswith("002"):
+                    value += b"changed"
+                dst.writestr(name, value)
+            if extra:
+                dst.writestr("../extra.wav", b"unlisted")
+        return output.getvalue()
+
+    receive("Playlists")
+    open_zip(repack(extra=True))
+    expect(receiver.locator("#notice")).to_contain_text("intact Hub playlist")
+    open_zip(repack(damage=True))
+    expect(receiver.locator("#editor")).to_contain_text("2 new")
+    receive("Import selected")
+    expect(receiver.locator("#notice")).to_contain_text("do not match", timeout=15000)
+    receive("Library")
+    expect(receiver.locator(".track")).to_have_count(0)
+    receive("Playlists")
+    open_zip(repack())
+    expect(receiver.locator("#editor")).to_contain_text("Transfer")
+    receive("Close")
+    expect(receiver.locator(".list")).to_have_count(0)
+    open_zip(packed)
+    expect(receiver.locator("#editor")).to_contain_text("2 new")
+    receiver.screenshot(path=str(root / ".build/playlist-review.png"))
+    assert receiver.evaluate(
+        "document.body.scrollWidth<=innerWidth && document.querySelector('dialog').scrollWidth<=document.querySelector('dialog').clientWidth"
+    )
+    receive("Clear")
+    expect(receiver.get_by_role("button", name="Import selected")).to_be_disabled()
+    receive("Select all")
+    receive("Import selected")
+    expect(receiver.locator("#notice")).to_contain_text(
+        "2 added · 0 reused · Travel", timeout=15000
+    )
+    expect(receiver.locator(".track").first).to_contain_text("Queued")
+    expect(receiver.get_by_role("button", name="Favorite New title")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    receive("Favorite New title")
+    expect(receiver.get_by_role("button", name="Favorite New title")).to_have_attribute(
+        "aria-pressed", "false"
+    )
+    receive("All playlists")
+    open_zip(packed)
+    expect(receiver.locator("#editor")).to_contain_text("2 already offline")
+    receiver.locator("#editor input").first.uncheck()
+    receive("Import selected")
+    expect(receiver.locator("#notice")).to_contain_text(
+        "0 added · 1 reused · Travel (2)"
+    )
+    expect(receiver.locator(".track")).to_have_count(1)
+    expect(receiver.get_by_role("button", name="Favorite New title")).to_have_attribute(
+        "aria-pressed", "false"
+    )
+    receive("Library")
+    expect(receiver.locator(".track")).to_have_count(2)
+    receiver.locator(".track .name").first.click()
+    expect(receiver.locator("#player")).to_be_visible()
+    receiver.close()
+    print(
+        "Offline playlist ZIP transfer, selection, tags, favorite retention and duplicate reuse passed"
+    )
     with page.expect_download() as playlist:
         click("Export M3U8")
     click("All playlists")

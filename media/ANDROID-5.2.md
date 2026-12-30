@@ -1,10 +1,10 @@
-# GPT Hub preview for Android and Windows 5.2.11
+# GPT Hub preview for Android and Windows 5.2.12
 
 ## Update
 
-Install **GPT-Hub-5.2.11.apk** on an ARM64 phone over GPT Hub 5.2.10, GPT Hub 5.2.9, GPT Hub 5.2.8, GPT Hub 5.2.7, GPT Hub 5.2.6, GPT Hub 5.2.5, GPT Hub 5.2.4, GPT Hub 5.2.3, GPT Hub 5.2.2, GPT Hub 5.2.1, GPT Hub 5.2.0, GPT Hub 5.1.5 or GPT Hub Media 5.1.4. Keep the existing app installed so Android can preserve its private storage. If Android reports a signing conflict, cancel installation and check which package is installed before clearing anything. The original 5.1.1 phone app has its own identity and can remain installed.
+Install **GPT-Hub-5.2.12.apk** on an ARM64 phone over GPT Hub 5.2.11, GPT Hub 5.2.10, GPT Hub 5.2.9, GPT Hub 5.2.8, GPT Hub 5.2.7, GPT Hub 5.2.6, GPT Hub 5.2.5, GPT Hub 5.2.4, GPT Hub 5.2.3, GPT Hub 5.2.2, GPT Hub 5.2.1, GPT Hub 5.2.0, GPT Hub 5.1.5 or GPT Hub Media 5.1.4. Keep the existing app installed so Android can preserve its private storage. If Android reports a signing conflict, cancel installation and check which package is installed before clearing anything. The original 5.1.1 phone app has its own identity and can remain installed.
 
-Close the previous Windows app before launching **GPT-Hub-5.2.11.exe** on Windows x64. Both apps keep separate libraries. Existing Windows 5.1.5 installations still work with **Transfers** and **Laptop tools**. The **Downloads** tool works with the laptop switched off. Internet is required for checking links and downloading.
+Close the previous Windows app before launching **GPT-Hub-5.2.12.exe** on Windows x64. Both apps keep separate libraries. Existing Windows 5.1.5 installations still work with **Transfers** and **Laptop tools**. The **Downloads** tool works with the laptop switched off. Internet is required for checking links and downloading.
 
 For the first install, use the [Android download page](../ANDROID.md). On Windows, **Settings → Get Android app** displays a QR code for the public GitHub downloads folder.
 
@@ -19,6 +19,14 @@ Android and Windows store files independently. Open **Library** on your phone or
 - **Save ZIP** bundles selected original files and Playlist.m3u8 in selection order. Choose up to 199 files with a total limit of 512 MB including the playlist. Allow space for both temporary and final copies. Close the progress dialog to cancel packing. Extract the entire ZIP before opening it in another player.
 - **Export M3U8** saves just the open playlist, in its saved order. Keep the list alongside the original filenames for use with other players. **Back up playlists** saves all playlist names and track order to a JSON file. Neither format includes media, favorite flags, artwork or library edits.
 - To restore on another device, add the same media files to its library first, then choose **Playlists → Import playlist** and review the counts. Hub matches its own lists by file contents even after a rename. External M3U and M3U8 files use unique local filenames. Links are never fetched. Unmatched entries are skipped and conflicting playlist names get a numbered suffix. Import accepts UTF-8 files up to 8 MB and backups of up to 2,000 playlists.
+
+### Move a playlist between devices
+
+1. Open a playlist and tap **Save playlist ZIP**. To pack just a few tracks, use **Select → Save ZIP**. The archive contains the original media and a playable M3U8 file. The index includes the playlist name, title, artist, album and favorite status. Cover edits and playback positions stay on this device.
+2. Copy the ZIP to the other device using USB, a file share or your preferred transfer method. Anyone with the ZIP can read it. Keep it intact.
+3. On the other device open **Playlists → Import playlist**, choose the ZIP, review the new files and existing matches, then tap **Import selected**. Close the preview or progress dialog to cancel before saving. The new playlist keeps the selected tracks in their original order. Existing copies keep their local tags and favorites. A repeated playlist name gets a number.
+
+Both devices can import Hub playlist ZIPs offline. Older Hub archives use the ZIP filename and embedded media tags. The limit is 199 files and 512 MB including the index. Leave extra free space for the archive and imported files. Only Hub playlist ZIPs are supported here. Use the file manager to extract other archives.
 
 ## Toolbox
 
@@ -139,7 +147,7 @@ On **Windows**, paste one link in Universal Downloader and click **Download** to
 
 On **Android**, the first video page job unpacks tools to private storage. Allow extra free space for the engine, separate streams and the finished file. Internet is required. Public video pages use MP4 up to 1080p by default. Choose a lower resolution, 1440p, 2160p, original quality, MP3 or M4A under **Options**. These are requests. The site determines availability when the job runs. Original quality can merge separate tracks into MKV. Playback depends on the phone's codecs.
 
-1. In **Downloads**, paste a public HTTPS link or share it to **GPT Hub 5.2.11**. Tap **Download** for the displayed video preset and destination, or **Options** to review them. Direct files retain their original format by default. Shared links never start automatically.
+1. In **Downloads**, paste a public HTTPS link or share it to **GPT Hub 5.2.12**. Tap **Download** for the displayed video preset and destination, or **Options** to review them. Direct files retain their original format by default. Shared links never start automatically.
 2. Enable **Wi-Fi only** if you want to avoid mobile downloads. Choose **Check links**. Hub contacts the source and may check multiple media variants to identify file types and sizes. This uses some data even before saving.
 3. Review the available choices and select one per link. Uncheck any you want to skip. Original preserves the source. On compatible files you can extract an AAC track into M4A or repackage H.264 and AAC into MP4 without re-encoding. These options depend on the codecs present. Try Original if conversion fails.
 4. Choose **Offline library** for supported audio or video, or **Selected folder** for files such as PDFs and ZIPs. Use Android's folder picker to grant access to a folder you control. The folder is remembered for later jobs.

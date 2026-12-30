@@ -69,8 +69,9 @@ export function backup(lists) {
   );
 }
 
-function m3u(rows, paths) {
+function m3u(rows, paths, playlist) {
   const lines = ['#EXTM3U'];
+  if (playlist) lines.push('#HUB-LIST:' + JSON.stringify(playlist));
   rows.forEach((song, i) => {
     const title = [song.artist, song.title]
       .filter(Boolean)
@@ -78,6 +79,17 @@ function m3u(rows, paths) {
       .replace(/[\r\n]/g, ' ');
     lines.push(
       '#EXTINF:' + (Math.round(song.seconds) || -1) + ',' + title,
+      ...(playlist
+        ? [
+            '#HUB-TAGS:' +
+              JSON.stringify({
+                title: song.title.slice(0, 1024),
+                artist: song.artist.slice(0, 1024),
+                album: song.album.slice(0, 1024),
+                favorite: !!song.favorite,
+              }),
+          ]
+        : []),
       '#HUB-ID:' + song.id,
       './' + paths[i].replace(/[\r\n]/g, '_'),
     );
@@ -111,7 +123,8 @@ export async function exportZip(name, rows, read, progress, signal) {
   );
   // DocumentFiles uses ZipInputStream. It needs DEFLATED entries for streamed
   // sizes, with room for the playlist within its 200-entry and 512 MiB limits.
-  const index = utf8.encode(m3u(rows, paths));
+  const index = utf8.encode(m3u(rows, paths, name));
+  if (index.length > maxIndex) throw Error('Playlist details exceed 8 MB. Export smaller groups.');
   if (rows.reduce((sum, s) => sum + s.size, index.length) > 512 * 1024 * 1024)
     throw Error('Leave room for the playlist within 512 MB.');
   await save('Hub-' + cleanName(name) + '.zip', async (write) => {
