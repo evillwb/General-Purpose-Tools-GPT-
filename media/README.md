@@ -1,5 +1,7 @@
 # GPT Hub media and Android build
 
+Android and Windows 5.2.13 let you merge a Hub ZIP into an existing playlist and move multiple tracks together.
+
 Android and Windows 5.2.12 add offline playlist ZIP import with selection, content checks and duplicate reuse. See [transfer instructions](ANDROID-5.2.md#move-a-playlist-between-devices).
 
 Android 5.2.11 adds an optional GitHub update check and downloader recovery controls. Android 5.2.10 adds offline AES-256 PDF protection, multi-page image redaction and AES ZIP creation and extraction. Android 5.2.6 adds [offline English OCR](ANDROID-5.2.md#scan-and-read), receipt review, live photo edits and plain background removal. See the [Android guide](ANDROID-5.2.md) for file tools, editing and standalone downloads. The 5.2.9 preview adds animated GIF and WebP exports, audio normalization and PDF repair on Android, plus clip controls for Windows. Run `python3 tests/browser.py` to check favorites, selection, ZIP contents and offline playlist backup and restore. Run `python3 tests/downloader.py` for the APK UI, simulated chunked export and download filters.

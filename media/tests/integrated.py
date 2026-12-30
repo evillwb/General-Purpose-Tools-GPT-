@@ -123,7 +123,7 @@ with TemporaryDirectory() as directory:
             # Exercise the exact paired dashboard HTML shipped inside the signed APK.
             from zipfile import ZipFile
 
-            apk = ROOT / "media/.build/release/GPT-Hub-5.2.12.apk"
+            apk = ROOT / "media/.build/release/GPT-Hub-5.2.13.apk"
             with ZipFile(apk) as package:
                 dashboard = package.read("assets/tools/index.html")
             phone = browser.new_page(viewport=dict(width=360, height=780))

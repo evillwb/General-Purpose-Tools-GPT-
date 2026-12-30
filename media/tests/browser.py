@@ -147,7 +147,7 @@ with sync_playwright() as p:
     page.locator("#files").set_input_files(
         [folder / x for x in ["test.mp3", "renamed.mp3", "test.webm"]]
     )
-    show("#notice", "2 added · 1 identical")
+    expect(page.locator("#notice")).to_contain_text("2 added · 1 identical", timeout=20000)
     show("#content", "Silent test")
     show("#content", "Hub QA · Lab")
     expect(page.locator(".track img")).to_have_count(2)
@@ -364,6 +364,45 @@ with sync_playwright() as p:
     expect(receiver.locator(".track")).to_have_count(1)
     expect(receiver.get_by_role("button", name="Favorite New title")).to_have_attribute(
         "aria-pressed", "false"
+    )
+    receive("All playlists")
+    open_zip(packed)
+    target = receiver.get_by_label("Destination playlist")
+    target.select_option(label="Travel")
+    merge = receiver.get_by_role("button", name="Merge selected")
+    expect(merge).to_be_disabled()
+    target.select_option(label="Travel (2)")
+    expect(receiver.locator("#editor h2")).to_have_text("Import Travel")
+    expect(receiver.locator("#editor")).to_contain_text("1 to append · 1 already")
+    receiver.screenshot(path=str(root / ".build/merge-review.png"))
+    receive("Merge selected")
+    tracks = receiver.locator(".track")
+    expect(tracks).to_have_count(2)
+    expect(tracks.first).to_contain_text("New title")
+    expect(tracks.last).to_contain_text("Queued")
+    for action, title in [("Move to top", "Queued"), ("Move to bottom", "New title")]:
+        receive("Select")
+        tracks.filter(has_text="Queued").locator("input").check()
+        receive(action)
+        expect(tracks.first).to_contain_text(title)
+    receive("Select")
+    tracks.last.locator("input").check()
+    receive("Move to playlist")
+    receiver.once("dialog", lambda d: d.dismiss())
+    receive("Travel")
+    expect(tracks).to_have_count(2)
+    receiver.once("dialog", lambda d: d.accept())
+    receive("Travel")
+    expect(tracks).to_have_count(1)
+    expect(tracks.first).to_contain_text("New title")
+    receive("All playlists")
+    receiver.locator(".list").filter(has_text="2 files").get_by_role(
+        "button", name="Open"
+    ).click()
+    expect(tracks).to_have_count(2)
+    expect(tracks.first).to_contain_text("Queued")
+    print(
+        "ZIP merge, duplicate prevention, positioning, move cancellation and playlist moves passed"
     )
     receive("Library")
     expect(receiver.locator(".track")).to_have_count(2)

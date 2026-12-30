@@ -116,7 +116,18 @@ function write(...changes) {
       for (const [store, key, value] of changes) {
         const s = t.objectStore(store);
         if (value === undefined) s.delete(key);
-        else s.put(value, key);
+        else if (typeof value === 'function') {
+          // Read and modify the latest playlist within the same transaction.
+          const request = s.get(key);
+          request.onsuccess = () => {
+            try {
+              s.put(value(request.result), key);
+            } catch (e) {
+              t.abort();
+              reject(e);
+            }
+          };
+        } else s.put(value, key);
       }
     } catch (e) {
       t.abort();
@@ -649,21 +660,66 @@ async function finishSelection(message) {
   await refresh();
   note(message);
 }
-function addGroup(ids) {
+function editOrder(list, transform) {
+  return [
+    'lists',
+    list.id,
+    (current) => {
+      if (!current) throw Error('Playlist no longer available.');
+      return { ...current, ids: transform(current.ids) };
+    },
+  ];
+}
+function appendTracks(list, ids) {
+  return editOrder(list, (current) => [...new Set([...current, ...ids])]);
+}
+function addGroup(ids, source = null) {
+  const moving = new Set(ids);
   modal(
-    text('h2', 'Add ' + ids.length + ' to playlist'),
+    text('h2', (source ? 'Move ' : 'Add ') + ids.length + ' to playlist'),
     text('small', 'Existing tracks stay in place. New tracks follow selection order.'),
-    btn('+ New playlist', () => newList(null, { group: ids }), 'primary'),
-    lists.map((list) =>
-      btn(list.name, async () => {
-        const target = await read('lists', list.id);
-        if (!target) throw Error('Playlist no longer available.');
-        const combined = [...new Set([...target.ids, ...ids])];
-        await write(['lists', list.id, { ...target, ids: combined }]);
-        await finishSelection(combined.length - target.ids.length + ' added to ' + target.name);
-      }),
-    ),
+    source
+      ? text(
+          'small',
+          'Moving removes the selected entries from ' + source.name + '. Files stay offline.',
+        )
+      : btn('+ New playlist', () => newList(null, { group: ids }), 'primary'),
+    lists
+      .filter((list) => list.id !== source?.id)
+      .map((list) =>
+        btn(list.name, async () => {
+          if (
+            source &&
+            !confirm('Move ' + ids.length + ' from ' + source.name + ' to ' + list.name + '?')
+          )
+            return;
+          const changes = [appendTracks(list, ids)];
+          if (source)
+            changes.push(
+              editOrder(source, (current) => {
+                const members = new Set(current);
+                if (!ids.every((id) => members.has(id)))
+                  throw Error('Playlist changed. Select tracks again.');
+                return current.filter((id) => !moving.has(id));
+              }),
+            );
+          await write(...changes);
+          await finishSelection((source ? 'Moved to ' : 'Updated ') + list.name);
+        }),
+      ),
   );
+}
+async function reposition(list, ids, first) {
+  const chosen = new Set(ids);
+  await write(
+    editOrder(list, (current) => {
+      const group = current.filter((id) => chosen.has(id));
+      const rest = current.filter((id) => !chosen.has(id));
+      return first ? group.concat(rest) : rest.concat(group);
+    }),
+  );
+  sort = 'custom';
+  await finishSelection(first ? 'Moved to top.' : 'Moved to bottom.');
 }
 function selectionBar(items) {
   const ids = trackIds(),
@@ -693,6 +749,9 @@ function selectionBar(items) {
             await write(...group.map((s) => ['songs', s.id, { ...s, favorite: !allStars }]));
             await finishSelection('Updated ' + ids.length + ' files.');
           }),
+          list && lists.length > 1 ? btn('Move to playlist', () => addGroup(ids, list)) : null,
+          list ? btn('Move to top', () => reposition(list, ids, true)) : null,
+          list ? btn('Move to bottom', () => reposition(list, ids, false)) : null,
           btn('Save ZIP', () => saveArchive(list?.name || 'Selection', group)),
           list
             ? btn(
@@ -781,6 +840,17 @@ async function importArchive(file) {
     archive = await openPlaylistZip(file, supported, signal);
     if (signal.aborted) return archive.close();
     const name = uniqueName(archive.name, new Set(lists.map((l) => l.name.toLowerCase())));
+    const destination = el(
+      'select',
+      { onchange: update },
+      el('option', { value: '' }, 'New playlist · ' + name),
+      lists
+        .slice()
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((list) => el('option', { value: list.id }, list.name)),
+    );
+    const target = () => lists.find((list) => list.id === destination.value);
+    const hint = text('small', '');
     const selected = new Set(archive.rows);
     const chosen = () => archive.rows.filter((row) => selected.has(row));
     const submit = btn(
@@ -788,10 +858,11 @@ async function importArchive(file) {
       async () => {
         const rows = chosen();
         if (!rows.length) return;
-        const id = randomId();
+        const list = target();
+        const id = list?.id || randomId();
         const progress = el('progress', { value: 0, max: rows.reduce((n, r) => n + r.size, 0) });
         modal(
-          text('h2', 'Importing ' + name),
+          text('h2', 'Importing ' + (list?.name || name)),
           progress,
           status,
           text('small', 'Close to cancel before saving.'),
@@ -826,7 +897,8 @@ async function importArchive(file) {
           if (!dialog.open) return;
           dialog.close();
           // One transaction keeps the playlist and its media together on quota failure.
-          await write(...changes, ['lists', id, { id, name, ids: rows.map((r) => r.id) }]);
+          const ids = rows.map((r) => r.id);
+          await write(...changes, list ? appendTracks(list, ids) : ['lists', id, { id, name, ids }]);
         } catch (error) {
           if (dialog.open && dialog.contains(status)) dialog.close();
           if (signal.aborted && error.name === 'AbortError') return;
@@ -835,7 +907,7 @@ async function importArchive(file) {
         }
         await refresh();
         go('lists', id);
-        note(rows.length - reused + ' added · ' + reused + ' reused · ' + name);
+        note(rows.length - reused + ' added · ' + reused + ' reused · ' + (list?.name || name));
       },
       'primary',
     );
@@ -851,7 +923,17 @@ async function importArchive(file) {
         ' already offline · ' +
         sizes(fresh.reduce((n, r) => n + r.size, 0)) +
         ' to add';
-      submit.disabled = !rows.length;
+      const list = target();
+      const members = new Set(list?.ids);
+      const additions = rows.filter((r) => !members.has(r.id)).length;
+      hint.textContent = list
+        ? additions +
+          ' to append · ' +
+          (rows.length - additions) +
+          ' already in playlist. Existing order and local edits stay unchanged.'
+        : 'Identical files keep your local edits and favorites.';
+      submit.textContent = list ? 'Merge selected' : 'Import selected';
+      submit.disabled = !additions;
     }
     const checks = [];
     function selectAll(value) {
@@ -890,8 +972,9 @@ async function importArchive(file) {
       );
     });
     modal(
-      text('h2', name),
-      text('small', 'Creates a new playlist. Identical files keep your local edits and favorites.'),
+      text('h2', lists.length ? 'Import ' + archive.name : name),
+      lists.length ? el('label', {}, 'Destination playlist', destination) : null,
+      hint,
       status,
       block(
         'row',

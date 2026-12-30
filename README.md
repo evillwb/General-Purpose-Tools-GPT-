@@ -2,9 +2,11 @@
 
 One private toolbox for a Windows laptop and Android Chrome. The Pi is an independent installation. The Windows setup has 48 registered server tools, a workflow builder, a shared shelf, five offline phone tools and local screen recording on supported desktops. The interface uses only local assets.
 
-## Android and Windows 5.2.12 preview
+## Android and Windows 5.2.13 preview
 
 [Download the Android APK](ANDROID.md) or open **Settings → Get Android app** in Windows to scan the GitHub QR code. On Android, open **App updates** on the home screen for signed updates. Daily GitHub checks are opt-in.
+
+When importing a playlist ZIP, choose an existing playlist to append missing tracks. Inside a playlist, use **Select** to move tracks to another playlist or to the top or bottom of this one.
 
 **Move a playlist with its files** between Android and Windows. Use **Save playlist ZIP**, copy the file and open **Playlists → Import playlist** on the other device. [Review and import selected tracks offline](media/ANDROID-5.2.md#move-a-playlist-between-devices).
 

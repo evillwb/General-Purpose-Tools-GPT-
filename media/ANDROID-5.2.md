@@ -1,10 +1,10 @@
-# GPT Hub preview for Android and Windows 5.2.12
+# GPT Hub preview for Android and Windows 5.2.13
 
 ## Update
 
-Install **GPT-Hub-5.2.12.apk** on an ARM64 phone over GPT Hub 5.2.11, GPT Hub 5.2.10, GPT Hub 5.2.9, GPT Hub 5.2.8, GPT Hub 5.2.7, GPT Hub 5.2.6, GPT Hub 5.2.5, GPT Hub 5.2.4, GPT Hub 5.2.3, GPT Hub 5.2.2, GPT Hub 5.2.1, GPT Hub 5.2.0, GPT Hub 5.1.5 or GPT Hub Media 5.1.4. Keep the existing app installed so Android can preserve its private storage. If Android reports a signing conflict, cancel installation and check which package is installed before clearing anything. The original 5.1.1 phone app has its own identity and can remain installed.
+Install **GPT-Hub-5.2.13.apk** on an ARM64 phone over GPT Hub 5.2.12, GPT Hub 5.2.11, GPT Hub 5.2.10, GPT Hub 5.2.9, GPT Hub 5.2.8, GPT Hub 5.2.7, GPT Hub 5.2.6, GPT Hub 5.2.5, GPT Hub 5.2.4, GPT Hub 5.2.3, GPT Hub 5.2.2, GPT Hub 5.2.1, GPT Hub 5.2.0, GPT Hub 5.1.5 or GPT Hub Media 5.1.4. Keep the existing app installed so Android can preserve its private storage. If Android reports a signing conflict, cancel installation and check which package is installed before clearing anything. The original 5.1.1 phone app has its own identity and can remain installed.
 
-Close the previous Windows app before launching **GPT-Hub-5.2.12.exe** on Windows x64. Both apps keep separate libraries. Existing Windows 5.1.5 installations still work with **Transfers** and **Laptop tools**. The **Downloads** tool works with the laptop switched off. Internet is required for checking links and downloading.
+Close the previous Windows app before launching **GPT-Hub-5.2.13.exe** on Windows x64. Both apps keep separate libraries. Existing Windows 5.1.5 installations still work with **Transfers** and **Laptop tools**. The **Downloads** tool works with the laptop switched off. Internet is required for checking links and downloading.
 
 For the first install, use the [Android download page](../ANDROID.md). On Windows, **Settings → Get Android app** displays a QR code for the public GitHub downloads folder.
 
@@ -25,6 +25,10 @@ Android and Windows store files independently. Open **Library** on your phone or
 1. Open a playlist and tap **Save playlist ZIP**. To pack just a few tracks, use **Select → Save ZIP**. The archive contains the original media and a playable M3U8 file. The index includes the playlist name, title, artist, album and favorite status. Cover edits and playback positions stay on this device.
 2. Copy the ZIP to the other device using USB, a file share or your preferred transfer method. Anyone with the ZIP can read it. Keep it intact.
 3. On the other device open **Playlists → Import playlist**, choose the ZIP, review the new files and existing matches, then tap **Import selected**. Close the preview or progress dialog to cancel before saving. The new playlist keeps the selected tracks in their original order. Existing copies keep their local tags and favorites. A repeated playlist name gets a number.
+
+To update an existing playlist, choose it under **Destination playlist** and tap **Merge selected**. Hub appends missing tracks in archive order. Tracks already in the playlist keep their positions. If all are present, the button stays disabled.
+
+Open a playlist and tap **Select** to move a group to the top or bottom in its original playlist order. **Move to playlist** moves entries to another existing playlist after confirmation. **Add to playlist** keeps them in both. Neither action deletes media files.
 
 Both devices can import Hub playlist ZIPs offline. Older Hub archives use the ZIP filename and embedded media tags. The limit is 199 files and 512 MB including the index. Leave extra free space for the archive and imported files. Only Hub playlist ZIPs are supported here. Use the file manager to extract other archives.
 
@@ -147,7 +151,7 @@ On **Windows**, paste one link in Universal Downloader and click **Download** to
 
 On **Android**, the first video page job unpacks tools to private storage. Allow extra free space for the engine, separate streams and the finished file. Internet is required. Public video pages use MP4 up to 1080p by default. Choose a lower resolution, 1440p, 2160p, original quality, MP3 or M4A under **Options**. These are requests. The site determines availability when the job runs. Original quality can merge separate tracks into MKV. Playback depends on the phone's codecs.
 
-1. In **Downloads**, paste a public HTTPS link or share it to **GPT Hub 5.2.12**. Tap **Download** for the displayed video preset and destination, or **Options** to review them. Direct files retain their original format by default. Shared links never start automatically.
+1. In **Downloads**, paste a public HTTPS link or share it to **GPT Hub 5.2.13**. Tap **Download** for the displayed video preset and destination, or **Options** to review them. Direct files retain their original format by default. Shared links never start automatically.
 2. Enable **Wi-Fi only** if you want to avoid mobile downloads. Choose **Check links**. Hub contacts the source and may check multiple media variants to identify file types and sizes. This uses some data even before saving.
 3. Review the available choices and select one per link. Uncheck any you want to skip. Original preserves the source. On compatible files you can extract an AAC track into M4A or repackage H.264 and AAC into MP4 without re-encoding. These options depend on the codecs present. Try Original if conversion fails.
 4. Choose **Offline library** for supported audio or video, or **Selected folder** for files such as PDFs and ZIPs. Use Android's folder picker to grant access to a folder you control. The folder is remembered for later jobs.

@@ -29,7 +29,7 @@ from core.settings import BASE_DIR, SettingsStore
 from core.tools_detect import detect_tools
 from core.workflow import parse_steps, run_workflow
 
-VERSION = "5.2.12"
+VERSION = "5.2.13"
 STATIC_DIR = BASE_DIR / "static"
 MAX_UPLOAD = int(os.environ.get("GPT_HUB_MAX_UPLOAD_MB", "500")) * 1024 * 1024
 MAX_FILES = 200
