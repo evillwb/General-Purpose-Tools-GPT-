@@ -12,6 +12,12 @@ import org.jsoup.nodes.*;
 
 /** Unauthenticated public files and progressive media explicitly exposed by a page. */
 final class WebSource {
+  static class Temporary extends IOException {
+    Temporary(String reason) {
+      super(reason);
+    }
+  }
+
   static class Rejected extends IOException {
     Rejected(String reason) {
       super(reason);
@@ -59,6 +65,43 @@ final class WebSource {
       }
     }
     return url.newBuilder().fragment(null).build();
+  }
+
+  // Collapse alternate public share URLs without rewriting arbitrary signed file URLs.
+  static String mediaLink(HttpUrl url) {
+    String host = url.host();
+    List<String> path = url.pathSegments();
+    if (host.matches("(.+\\.)?(youtube\\.com|youtu\\.be|youtube-nocookie\\.com)")) {
+      String id = null;
+      if (host.equals("youtu.be") || host.equals("www.youtu.be")) id = path.get(0);
+      else if (path.get(0).equals("watch")) id = url.queryParameter("v");
+      else if (path.size() > 1 && path.get(0).matches("shorts|embed|live")) id = path.get(1);
+      if (id != null && id.matches("[a-zA-Z0-9_-]{11}"))
+        return "https://www.youtube.com/watch?v=" + id;
+    }
+    if (host.matches("(www\\.|mobile\\.)?(x|twitter)\\.com")
+        && path.size() >= 3
+        && path.get(0).matches("[a-zA-Z0-9_]+")
+        && path.get(1).equals("status")
+        && path.get(2).matches("[0-9]+")
+        && (path.size() == 3 || path.size() == 4 && path.get(3).isEmpty()))
+      return "https://x.com/" + path.get(0) + "/status/" + path.get(2);
+    if (host.matches("(www\\.)?instagram\\.com")
+        && path.size() >= 2
+        && path.get(0).matches("reel|reels|p|tv")
+        && path.get(1).matches("[a-zA-Z0-9_-]+")
+        && url.queryParameter("img_index") == null
+        && (path.size() == 2 || path.size() == 3 && path.get(2).isEmpty()))
+      return "https://www.instagram.com/"
+          + (path.get(0).equals("reels") ? "reel" : path.get(0))
+          + "/"
+          + path.get(1)
+          + "/";
+    if (host.matches("(m|mobile|www)\\.facebook\\.com")
+        && path.size() >= 2
+        && path.get(0).equals("reel")
+        && path.get(1).matches("[0-9]+")) return "https://www.facebook.com/reel/" + path.get(1);
+    return url.toString();
   }
 
   // Apply the check to the addresses used for the actual connection, including redirects.
@@ -122,8 +165,16 @@ final class WebSource {
       int status = r.code();
       if (status == 200 || status == 206) return r;
       r.close();
-      if (status >= 500 || status == 429 || status == 408)
-        throw new IOException("Temporary server error");
+      // The saved offset may have become stale. Request a complete response once.
+      if (status == 416 && start > 0) {
+        start = 0;
+        validator = "";
+        continue;
+      }
+      if (status == 429)
+        throw new Rejected("The site is rate limiting requests. Wait before trying again.");
+      if (status >= 500 || status == 408)
+        throw new Temporary("Server returned " + status + ". Try again later.");
       throw new Rejected("Server returned " + status + ". Check access or refresh the link.");
     }
     throw new Rejected("Too many redirects.");

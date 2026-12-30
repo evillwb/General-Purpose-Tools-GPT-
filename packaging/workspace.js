@@ -9,6 +9,24 @@
   });
   const sharing = h('button',{id:'desktop-share',onclick:()=>phone()},'Phone sharing');
   $('#open-settings').before(sharing);
+  function androidApp(){
+    const url='https://github.com/evillwb/General-Purpose-Tools-GPT-/tree/downloads';
+    const preview=h('div',{role:'status',style:'text-align:center'},'Preparing QR code…');
+    openDialog('Get the Android app',preview,
+      h('p',{},'Scan with your phone camera. Open the latest GPT-Hub APK on GitHub and tap Download raw file.'),
+      h('small',{class:'muted'},'For ARM64 phones running Android 9 or later. Install over your existing GPT Hub app to keep its library.'),
+      h('pre',{style:'white-space:pre-wrap;overflow-wrap:anywhere'},url));
+    const worker=new Worker('/device-worker.js');
+    worker.onmessage=({data})=>{
+      worker.terminate();
+      if(!data.blob){preview.textContent='Open the address below on your phone.';return;}
+      const image=URL.createObjectURL(data.blob);
+      preview.replaceChildren(h('img',{src:image,alt:'GitHub Android downloads',style:'width:min(100%,280px);image-rendering:pixelated'}));
+      $('#dialog').addEventListener('close',()=>URL.revokeObjectURL(image),{once:true});
+    };
+    worker.onerror=()=>{worker.terminate();preview.textContent='Open the address below on your phone.';};
+    worker.postMessage({mode:'qr',value:url});
+  }
   async function phone(path='', method='GET') {
     try {
       const state = await api('/api/desktop/phone'+path,{method});
@@ -18,12 +36,14 @@
         openDialog('Phone sharing',
           h('strong',{},'On the same trusted Wi-Fi, open this address on your phone.'),
           h('pre',{},state.url),h('p',{},'Pairing code'),h('pre',{},state.pin),
-          h('button',{onclick:()=>phone('', 'DELETE')},'Stop sharing'));
+          h('button',{onclick:()=>phone('', 'DELETE')},'Stop sharing'),
+          h('button',{onclick:androidApp},'Get Android app'));
         return;
       }
       const picker=h('select',{'aria-label':'Network address'},state.addresses.map(ip=>h('option',{value:ip},ip)));
       openDialog('Phone sharing',
         h('p',{class:'good'},'Sharing is off. Desktop tools run locally.'),
+        h('button',{onclick:androidApp},'Get Android app'),
         h('p',{},'Use only on trusted Wi-Fi. The connection is unencrypted. Paired devices can access jobs, files and history.'),
         state.addresses.length?picker:h('p',{class:'muted'},'Connect to a private network to enable sharing.'),
         h('button',{class:'main',disabled:!state.addresses.length,onclick:()=>phone('?ip='+encodeURIComponent(picker.value),'POST')},'Enable phone sharing'));
@@ -34,7 +54,7 @@
     await original();
     if($('#dialog-title').textContent==='Settings'){
       $('#dialog-body').prepend(h('h3',{},'Desktop'),
-        h('div',{class:'row'}, h('button',{onclick:()=>send({action:'gpu'})},'Connect GPU tools'),
+        h('div',{class:'row'}, h('button',{onclick:androidApp},'Get Android app'), h('button',{onclick:()=>send({action:'gpu'})},'Connect GPU tools'),
         h('small',{class:'muted'},'Use a trusted local ML environment after restart.')));
     }
   };

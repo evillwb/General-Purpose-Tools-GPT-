@@ -2,7 +2,11 @@
 
 One private toolbox for a Windows laptop and Android Chrome. The Pi is an independent installation. The Windows setup has 48 registered server tools, a workflow builder, a shared shelf, five offline phone tools and local screen recording on supported desktops. The interface uses only local assets.
 
-## Android 5.2.10 and Windows 5.2.9 preview
+## Android and Windows 5.2.11 preview
+
+[Download the Android APK](ANDROID.md) or open **Settings → Get Android app** in Windows to scan the GitHub QR code. On Android, open **App updates** on the home screen for signed updates. Daily GitHub checks are opt-in.
+
+Windows playlist review now lets you override the format per link. Retrying failed links keeps their choices. Android recognizes more shared links, marks previously queued video formats and retries temporary failures. See [download recovery](media/ANDROID-5.2.md#recovery-and-privacy).
 
 Android now supports [password protection and permanent redaction for PDFs](media/ANDROID-5.2.md#protect-or-redact-a-pdf) and [encrypted ZIP creation and extraction](media/ANDROID-5.2.md#copy-and-archive-files) offline. Redaction turns all pages into images. ZIP filenames remain visible.
 

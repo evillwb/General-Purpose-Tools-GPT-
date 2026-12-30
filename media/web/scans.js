@@ -197,7 +197,14 @@ export function scans({ $, el, block, text, btn, sizes }) {
     actions.replaceChildren(btn('Cancel', () => stop('Canceled.'), 'bad'));
     try {
       worker = new Worker('/scan-worker.js');
-      worker.onerror = () => stop('OCR unavailable. Check Android System WebView and try again.');
+      worker.onerror = (event) => {
+        // A canceled worker can still report a late script-loading error.
+        if (event.target !== worker) {
+          event.preventDefault();
+          return;
+        }
+        stop('OCR unavailable. Check Android System WebView and try again.');
+      };
       worker.onmessage = ({ target, data }) => {
         if (target !== worker) return;
         if (data.error) return stop(data.error);

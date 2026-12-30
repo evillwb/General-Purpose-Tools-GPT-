@@ -352,7 +352,10 @@ public class Downloads extends Service {
                     long now = SystemClock.elapsedRealtime();
                     if (last != 0 && now - last < 650 && bytes != total) return;
                     try {
-                      long rate = last == 0 ? 0 : (bytes - prev) * 1000 / Math.max(1, now - last);
+                      long rate =
+                          last == 0 || bytes < prev
+                              ? 0
+                              : (bytes - prev) * 1000 / Math.max(1, now - last);
                       update(
                           j.put("bytes", bytes).put("size", total).put("speed", rate),
                           "Downloading");
@@ -374,9 +377,16 @@ public class Downloads extends Service {
             } catch (WebSource.Rejected permanent) {
               throw permanent;
             } catch (IOException interrupted) {
-              if (paused(id) || attempt >= 3) throw interrupted;
+              if (paused(id)) throw interrupted;
+              if (attempt >= 3) {
+                if (interrupted instanceof WebSource.Temporary)
+                  throw new WebSource.Rejected(interrupted.getMessage());
+                throw interrupted;
+              }
               int seconds = 2 << attempt;
-              update(j.put("speed", 0), "Retry in " + seconds + "s");
+              String waiting = "Retry " + (attempt + 1) + " of 3 in " + seconds + "s";
+              update(j.put("speed", 0), waiting);
+              notifications.notify(NOTICE, notification(name, waiting, -1, true));
               for (int t = 0; t < seconds * 4 && !paused(id); t++) Thread.sleep(250);
               if (paused(id)) throw new InterruptedIOException();
             }
@@ -414,7 +424,11 @@ public class Downloads extends Service {
       }
       notifications.notify(
           id.hashCode(),
-          notification(name, folder ? "Saved to folder" : "Open Hub to add to library", 0, false));
+          notification(
+              j.getString("name"),
+              folder ? "Saved to folder" : "Open Hub to add to library",
+              0,
+              false));
     } catch (WebSource.Rejected e) {
       failure = e.getMessage();
     } catch (Exception e) {

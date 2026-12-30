@@ -139,7 +139,7 @@ public class DownloadBridge {
           } catch (Exception e) {
             try {
               String message =
-                  e instanceof WebSource.Rejected
+                  e instanceof WebSource.Rejected || e instanceof WebSource.Temporary
                       ? e.getMessage()
                       : e instanceof JSONException
                           ? "Could not read the playlist."
@@ -159,7 +159,7 @@ public class DownloadBridge {
     for (String raw : input.split("\n")) {
       if (raw.trim().isEmpty()) continue;
       try {
-        links.add(WebSource.checked(raw.trim()).toString());
+        links.add(WebSource.mediaLink(WebSource.checked(raw.trim())));
       } catch (IOException e) {
         return e.getMessage();
       }
@@ -171,6 +171,15 @@ public class DownloadBridge {
     inspector.execute(
         () -> {
           JSONArray results = new JSONArray();
+          Set<String> existing = new HashSet<>();
+          try {
+            for (JSONObject job : Downloads.rows(host)) {
+              if (job.has("engine"))
+                existing.add(job.optString("linkKey") + ":" + job.optString("engine"));
+            }
+          } catch (JSONException ignored) {
+            // The final duplicate check still runs under the queue lock at submission.
+          }
           for (String url : links) {
             if (token != revision) return;
             JSONObject row = new JSONObject();
@@ -179,12 +188,15 @@ public class DownloadBridge {
               WebSource source = inspectorSource(token);
               JSONArray found = Engine.supports(url) ? Engine.options(url) : source.inspect(url),
                   safe = new JSONArray();
+              String key = Downloads.duplicateKey(url);
               for (int i = 0; i < found.length(); i++) {
                 JSONObject opt = found.getJSONObject(i).put("source", url);
                 String id = UUID.randomUUID().toString();
                 if (token != revision) return;
                 options.put(id, opt);
                 JSONObject visible = new JSONObject(opt.toString());
+                if (opt.has("engine") && existing.contains(key + ":" + opt.getString("engine")))
+                  visible.put("duplicate", true);
                 visible.remove("source");
                 visible.remove("link");
                 safe.put(visible.put("token", id));
@@ -194,7 +206,9 @@ public class DownloadBridge {
               try {
                 row.put(
                     "error",
-                    e instanceof WebSource.Rejected ? e.getMessage() : Downloads.issue(host));
+                    e instanceof WebSource.Rejected || e instanceof WebSource.Temporary
+                        ? e.getMessage()
+                        : Downloads.issue(host));
               } catch (JSONException ignored) {
               }
             }

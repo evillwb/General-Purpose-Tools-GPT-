@@ -88,6 +88,11 @@ def options(bin_dir, preset):
         socket_timeout=25,
         retries=2,
         fragment_retries=2,
+        extractor_retries=3,
+        retry_sleep_functions={
+            kind: lambda n: min(8, 2 ** (n - 1))
+            for kind in ("http", "fragment", "extractor")
+        },
         skip_unavailable_fragments=False,
         outtmpl="media.%(ext)s",
         progress_hooks=[progress],
@@ -160,12 +165,88 @@ def run(bin_dir, preset, url):
     return dict(name=f"{title}.{ext}", type=types[ext])
 
 
+def failure(error):
+    # Never send the original exception (possibly including a signed URL) to notifications.
+    reason = str(error).lower()
+    rules = (
+        (
+            ("http error 429", "too many requests", "rate limit"),
+            "The site is rate limiting requests. Wait before trying again.",
+        ),
+        (
+            (
+                "sign in",
+                "log in",
+                "login",
+                "private video",
+                "age-restricted",
+                "not a bot",
+                "members only",
+            ),
+            "This page requires sign-in or verification. Choose a public post.",
+        ),
+        (
+            ("not available in your country", "geo restricted", "geographic"),
+            "The publisher restricts this video in your region.",
+        ),
+        (
+            ("http error 403", "http error 401", "forbidden", "access denied"),
+            "The site refused access. Check the public link or share it again.",
+        ),
+        (
+            ("http error 404", "removed", "video unavailable", "deleted"),
+            "The post is unavailable. Check the link in a browser.",
+        ),
+        (
+            ("requested format", "no video formats", "no formats found"),
+            "That format is unavailable. Try Original or a different resolution.",
+        ),
+        (("drm", "protected content"), "Protected streams are unsupported."),
+        (("no space left", "disk full"), "Free storage on the phone and retry."),
+        (
+            ("unsupported url", "no suitable extractor"),
+            "Share a specific public video or post.",
+        ),
+        (
+            ("ffmpeg", "postprocessing"),
+            "Conversion failed. Try Original or a smaller video.",
+        ),
+    )
+    for patterns, message in rules:
+        if any(pattern in reason for pattern in patterns):
+            return {"error": message}
+    if any(
+        term in reason
+        for term in (
+            "timed out",
+            "timeout",
+            "connection reset",
+            "connection aborted",
+            "temporary failure",
+            "unable to resolve",
+            "name resolution",
+            "network is unreachable",
+            "remote end closed",
+            "incomplete read",
+            "http error 500",
+            "http error 502",
+            "http error 503",
+            "http error 504",
+        )
+    ):
+        return {
+            "error": "Temporary network or server error. Try again later.",
+            "retry": True,
+        }
+    return {
+        "error": "Could not read public media. Check the link or try another source."
+    }
+
+
 if __name__ == "__main__":
     sys.addaudithook(guard)
     try:
         data = run(*sys.argv[1:], sys.stdin.read().strip())
-    except Exception:
-        data = {
-            "error": "No supported public media. Check access, format, network and storage. Login and protected streams are unavailable."
-        }
+    except Exception as exc:
+        data = failure(exc)
     Path("result.json").write_text(json.dumps(data))

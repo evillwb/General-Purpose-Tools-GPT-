@@ -479,6 +479,12 @@ async def retrieve(
             "25",
             "--retries",
             "3",
+            "--extractor-retries",
+            "3",
+            "--retry-sleep",
+            "http:exp=1:8",
+            "--retry-sleep",
+            "fragment:exp=1:8",
             "--fragment-retries",
             "3",
             "--abort-on-unavailable-fragments",
@@ -801,6 +807,13 @@ async def download(ctx, files, p, *, publisher=None):
         return await review_playlist(ctx, urls[0])
     if not 1 <= len(urls) <= 10:
         raise ToolError("Enter one to ten media URLs, one per line.")
+    selections = p.get("item_presets")
+    if selections is not None and (
+        not isinstance(selections, list)
+        or len(selections) != len(urls)
+        or any(not isinstance(mode, str) or mode not in presets for mode in selections)
+    ):
+        raise ToolError("Choose a valid format for each selected link.")
     results = []
     errors = []
     total = 0
@@ -815,9 +828,12 @@ async def download(ctx, files, p, *, publisher=None):
             with TemporaryDirectory(
                 dir=ctx.job.folder, ignore_cleanup_errors=True
             ) as scratch:
+                params = {**p, "url": url}
+                if selections is not None:
+                    params["preset"] = selections[i]
                 items = await fetch(
                     ctx,
-                    {**p, "url": url},
+                    params,
                     budget=budget,
                     scratch=Path(scratch),
                     publisher=publisher[url]

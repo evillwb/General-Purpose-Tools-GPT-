@@ -110,6 +110,8 @@ public class WebSourceTest {
       body = "#EXTM3U\n#EXT-X-VERSION:3\nfile.ts".getBytes();
     } else if (path.equals("/error")) {
       res.code(403);
+    } else if (path.equals("/stale.mp4")) {
+      if (req.header("Range") != null) res.code(416);
     } else if (path.equals("/test.mp4") || path.equals("/other.mp4")) {
       res.header("ETag", "\"v1\"");
       if (req.header("Range") != null) {
@@ -192,6 +194,25 @@ public class WebSourceTest {
     JSONObject peer = new CollectionSource(source).load(ROOT + "/w/p/list");
     assert peer.getInt("skipped") == 1
         && peer.getJSONArray("items").getJSONObject(0).getString("link").equals(ROOT + "/w/sample");
+    String youtube = "https://www.youtube.com/watch?v=abcde123456";
+    JSONObject aliases =
+        new CollectionSource(source)
+            .load(
+                "https://youtu.be/abcde123456?si=share\nhttps://youtube.com/shorts/abcde123456\n"
+                    + youtube);
+    assert aliases.getJSONArray("items").length() == 1 && aliases.getInt("skipped") == 2;
+    assert aliases.getJSONArray("items").getJSONObject(0).getString("link").equals(youtube);
+    for (String[] fixture :
+        new String[][] {
+          {"https://mobile.twitter.com/name/status/123?s=20", "https://x.com/name/status/123"},
+          {
+            "https://instagram.com/reels/abc123/?igsh=alias",
+            "https://www.instagram.com/reel/abc123/"
+          },
+          {"https://m.facebook.com/reel/123?ref=share", "https://www.facebook.com/reel/123"},
+          {"https://www.youtube-nocookie.com/embed/abcde123456", youtube},
+          {"https://example.org/test.mp4?sig=abc", "https://example.org/test.mp4?sig=abc"}
+        }) assert WebSource.mediaLink(WebSource.checked(fixture[0])).equals(fixture[1]);
     StringBuilder input = new StringBuilder();
     for (int i = 0; i < 201; i++) input.append(ROOT + "/unrequested/" + i + "\n");
     JSONObject capped = new CollectionSource(source).load(input.toString());
@@ -227,6 +248,33 @@ public class WebSourceTest {
       assert Arrays.equals(data, Files.readAllBytes(part.toPath()));
     }
     assert ranges == 2;
+    Files.write(part.toPath(), Arrays.copyOfRange(data, 0, 3));
+    try (DataOutputStream out = new DataOutputStream(new FileOutputStream(marker))) {
+      out.writeUTF("\"v1\"");
+    }
+    source.copy(
+        new JSONObject().put("type", "video/mp4").put("link", ROOT + "/stale.mp4"), part, marker);
+    assert Arrays.equals(data, Files.readAllBytes(part.toPath()));
+    String hash = okio.ByteString.of(data).sha256().hex();
+    Release latest =
+        Release.latest(
+            hash
+                + "  GPT-Hub-5.2.10.apk\n"
+                + hash
+                + "  GPT-Hub-5.2.9.apk\n"
+                + hash
+                + "  ../GPT-Hub-9.9.9.apk");
+    assert latest.code == 50210;
+    latest.verify(part);
+    Files.write(part.toPath(), new byte[] {0});
+    try {
+      latest.verify(part);
+      throw new AssertionError("Accepted damaged APK");
+    } catch (IOException expected) {
+    }
+    System.out.println(
+        "Public share links, stale range recovery, version selection and checksum rejection"
+            + " passed.");
     marker.delete();
     part.delete();
     System.out.println(

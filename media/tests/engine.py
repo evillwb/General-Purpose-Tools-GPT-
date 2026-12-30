@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 from unittest.mock import patch
 
-apk = Path(__file__).resolve().parents[1] / ".build/release/GPT-Hub-5.2.10.apk"
+apk = Path(__file__).resolve().parents[1] / ".build/release/GPT-Hub-5.2.11.apk"
 with TemporaryDirectory() as directory, ZipFile(apk) as package:
     os.chdir(directory)
     root = Path(directory)
@@ -60,6 +60,21 @@ with TemporaryDirectory() as directory, ZipFile(apk) as package:
         raise AssertionError(address)
     result = run.playlist({"entries": [{"id": "abcdef01234"}] * 201})
     assert result["capped"] and result["skipped"] == 199 and len(result["items"]) == 1
+    for error, expected in [
+        ("HTTP Error 429", "rate limiting"),
+        ("sign in", "verification"),
+        ("HTTP Error 403", "refused"),
+        ("requested format", "resolution"),
+    ]:
+        result = run.failure(
+            Exception(error + " https://private.invalid/?token=secret")
+        )
+        assert (
+            expected in result["error"]
+            and "secret" not in result["error"]
+            and not result.get("retry")
+        )
+    assert run.failure(TimeoutError("timed out"))["retry"]
     sys.addaudithook(run.guard)
 
     def fixture(client, url, download):

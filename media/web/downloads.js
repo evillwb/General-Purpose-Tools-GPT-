@@ -47,7 +47,23 @@ export function downloader({
       done: 'Completed',
     }).map(([value, label]) => el('option', { value }, label)),
   );
-  const filters = block('row', find, scope);
+  const retryVisible = btn('Retry failed', () => {
+    const batch = retryVisible.jobs;
+    if (
+      !batch.length ||
+      !confirm('Retry ' + batch.length + ' failed downloads using their saved settings?')
+    )
+      return;
+    const issues = [];
+    for (const job of batch) {
+      const message = api.action(job.id, 'resume');
+      if (message) issues.push(message);
+    }
+    last = '';
+    tick();
+    if (issues.length) note(issues[0]);
+  });
+  const filters = block('row', find, scope, retryVisible);
   function drawHistory() {
     filters.hidden = !jobs.length;
     const term = find.value.trim().toLowerCase();
@@ -66,6 +82,9 @@ export function downloader({
           .includes(term)
       );
     });
+    retryVisible.jobs = shown.filter((job) => job.state === 'failed').slice(0, 10);
+    retryVisible.hidden = retryVisible.jobs.length < 2;
+    retryVisible.textContent = 'Retry failed (' + retryVisible.jobs.length + ')';
     history.replaceChildren(...shown.reverse().map(task));
     if (jobs.length && !shown.length) history.append(text('small', 'No downloads match these filters.'));
   }
@@ -324,14 +343,26 @@ export function downloader({
           ),
         ),
       );
-      const saved = row.choices.findIndex((o) => o.engine === preset);
+      const saved = row.choices.findIndex((o) => o.engine === (item?.format || preset));
       if (saved >= 0) variants.selectedIndex = saved;
       const name = text('small', '');
       const output = el('select', {});
       const details = () => {
         const variant = row.choices[variants.selectedIndex];
+        if (variant.duplicate) {
+          check.checked = false;
+          check.disabled = true;
+        } else if (check.disabled) {
+          check.checked = true;
+          check.disabled = false;
+        }
+        if (item && variant.engine) item.format = variant.engine;
         name.textContent =
-          variant.name + (variant.host && variant.host !== row.host ? ' · ' + variant.host : '');
+          (variant.duplicate
+            ? 'Already in Downloads · Choose another format or remove the old task. '
+            : '') +
+          variant.name +
+          (variant.host && variant.host !== row.host ? ' · ' + variant.host : '');
         output.replaceChildren(el('option', { value: 'original' }, 'Original file'));
         if (!variant.engine && /\.(mp4|m4v|mov|mkv|m4a)$/i.test(variant.name)) {
           output.append(el('option', { value: 'audio' }, 'Extract AAC audio to M4A'));
@@ -450,7 +481,7 @@ export function downloader({
         )),
       ),
     );
-    if (quick && rows.length === 1) submit.click();
+    if (quick && rows.length === 1 && selected[0].choice()) submit.click();
   }
   function action(j, cmd) {
     if (
@@ -472,6 +503,7 @@ export function downloader({
     const listName = j.listId && lists().find((l) => l.id === j.listId)?.name;
     const stats = [
       listName ? j.destination + ' / ' + listName : j.destination,
+      ...(j.engine && j.quality ? [j.quality] : []),
       j.state === 'done'
         ? sizes(size)
         : sizes(j.bytes || 0) + ' / ' + (size > 0 ? sizes(size) : 'unknown'),

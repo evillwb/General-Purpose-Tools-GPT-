@@ -59,7 +59,18 @@ final class Engine {
 
   static synchronized File install(Context c) throws Exception {
     File root = new File(c.getFilesDir(), "engine-50207");
-    if (root.isDirectory()) return root;
+    // Existing installations already have the same pinned runtime. Refresh only the runner.
+    File runner = new File(root, "run-50211.py");
+    if (root.isDirectory()) {
+      if (!runner.isFile()) {
+        File next = new File(root, "runner.tmp");
+        try (InputStream in = c.getAssets().open("engine/run.py")) {
+          Files.copy(in, next.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+        if (!next.renameTo(runner)) throw new IOException();
+      }
+      return root;
+    }
     File stage = new File(c.getFilesDir(), "engine-install");
     remove(stage);
     if (!stage.mkdir()) throw new IOException();
@@ -93,7 +104,7 @@ final class Engine {
         }
     }
     try (InputStream in = c.getAssets().open("engine/run.py")) {
-      Files.copy(in, new File(stage, "run.py").toPath());
+      Files.copy(in, new File(stage, runner.getName()).toPath());
     }
     if (!stage.renameTo(root)) throw new IOException();
     return root;
@@ -129,7 +140,7 @@ final class Engine {
     try {
       monitor.check();
       ProcessBuilder pb =
-          new ProcessBuilder(bin + "/libpython.so", "-B", root + "/run.py", bin, preset);
+          new ProcessBuilder(bin + "/libpython.so", "-B", root + "/run-50211.py", bin, preset);
       pb.directory(work);
       pb.environment()
           .put("LD_LIBRARY_PATH", root + "/library/usr/lib:" + root + "/ffmpeg/usr/lib");
@@ -163,6 +174,8 @@ final class Engine {
         throw new WebSource.Rejected(
             "Video engine stopped. Check free storage and device compatibility.");
       JSONObject data = new JSONObject(new String(Files.readAllBytes(result.toPath()), "UTF-8"));
+      if (part != null && data.optBoolean("retry"))
+        throw new WebSource.Temporary(data.getString("error"));
       if (data.has("error")) throw new WebSource.Rejected(data.getString("error"));
       if (part != null && !new File(work, "finished").renameTo(part)) throw new IOException();
       return data;

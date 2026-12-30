@@ -1,3 +1,4 @@
+import { updates } from './updates.js';
 import { formats } from './office.js';
 import catalog from './catalog.json';
 
@@ -304,7 +305,10 @@ export function dashboard({
       }),
     );
   search.oninput = category.onchange = paint;
-  home.append(block('hub-search', icon('search'), search), filters, cards, heading, list);
+  const updater = updates({ el, text, block, btn });
+  home.append(block('hub-search', icon('search'), search), filters);
+  if (updater) home.append(updater);
+  home.append(cards, heading, list);
   return {
     header(view) {
       back.hidden = view === 'home';

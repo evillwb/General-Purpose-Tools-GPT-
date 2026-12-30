@@ -39,7 +39,7 @@ final class CollectionSource {
       if (url != null) {
         try {
           url = WebSource.checked(url.toString());
-          String link = url.toString();
+          String link = WebSource.mediaLink(url);
           if (!WebSource.manifest("", url) && seen.add(link)) {
             if (label.trim().isEmpty()) label = url.pathSegments().get(url.pathSize() - 1);
             items.put(

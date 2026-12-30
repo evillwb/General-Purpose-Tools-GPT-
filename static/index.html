@@ -909,8 +909,16 @@ function openDownloader(tool) {
     const mark=checked=>{for(const row of rows)row.checked=checked;page(n)};
     review.replaceChildren(
       h('p',{},(n+1)+'–'+(n+rows.length)+' of '+items.length+source),
-      ...rows.map(row=>h('label',{class:'check',style:'overflow-wrap:anywhere'},
-        h('input',{type:'checkbox',checked:row.checked,onchange:e=>row.checked=e.target.checked}),row.title)),
+      ...rows.map((row,i)=>{
+        const preset=h('select',{'aria-label':'Format for link '+(n+i+1),style:'max-width:100%',
+          onchange:e=>row.preset=e.target.value},
+          h('option',{value:''},'Use batch format'),
+          ...Array.from(format.options,o=>h('option',{value:o.value},o.textContent)));
+        preset.value=row.preset||'';
+        return h('div',{class:'row',style:'margin:8px 0'},
+          h('label',{class:'check',style:'overflow-wrap:anywhere;flex:1 1 220px;min-width:0'},
+            h('input',{type:'checkbox',checked:row.checked,onchange:e=>row.checked=e.target.checked}),row.title),preset);
+      }),
       h('div',{class:'row'},
         h('button',{disabled:n===0,onclick:()=>page(n-10)},'Previous'),
         h('button',{onclick:()=>mark(true)},'Select page'),
@@ -924,12 +932,28 @@ function openDownloader(tool) {
     source=(data.capped?' · First 200 only':'')+(data.skipped?' · '+data.skipped+' skipped':'');
     page(0);
   }
+  function videoKey(link){
+    try{
+      const u=new URL(link);
+      const host=u.hostname.replace(/^(www|m|music)\./,'');
+      const [,type,id]=u.pathname.split('/');
+      if(!['youtube.com','youtube-nocookie.com','youtu.be'].includes(host))return link;
+      const video=host==='youtu.be'?type:type==='watch'?u.searchParams.get('v'):
+        ['shorts','embed','live'].includes(type)?id:null;
+      if(video && /^[a-zA-Z0-9_-]{11}$/.test(video))return 'https://www.youtube.com/watch?v='+video;
+    }catch{}
+    return link;
+  }
   function load(){
     if(run.disabled)return;
     const raw=input.value.trim(), links=[...new Set(raw.split(/\r?\n/).map(x=>x.trim()).filter(Boolean))];
     if(!links.length || links.length>200){result.textContent='Enter one to 200 links.';return}
     result.replaceChildren();
-    if(links.length>1)return present({items:links.map(link=>({link,title:link}))});
+    if(raw.includes('\n')){
+      const unique=[...new Set(links.map(videoKey))];
+      const count=raw.split(/\r?\n/).filter(x=>x.trim()).length;
+      return present({items:unique.map(link=>({link,title:link})),skipped:count-unique.length});
+    }
     start(path,'params',{url:raw,playlist_preview:true},[],run,result,job=>{
       if(input.value.trim()===raw)present(job.data.playlist);
     });
@@ -938,7 +962,10 @@ function openDownloader(tool) {
     const params=fields.get();
     if(!items.length && (/\n/.test(params.url.trim()) || /^https:\/\/(?:[\w-]+\.)*youtube\.com\/playlist\?/i.test(params.url.trim())))return load();
     const chosen=items.slice(offset,offset+10).filter(x=>x.checked);
-    if(items.length)params.url=chosen.map(x=>x.link).join('\n');
+    if(items.length){
+      params.url=chosen.map(x=>x.link).join('\n');
+      params.item_presets=chosen.map(x=>x.preset||params.preset);
+    }
     if(!params.url.trim()){result.textContent='Enter a link or select items.';return}
     localStorage.setItem('download-format',params.preset);
     start(path,'params',params,[],run,result,job=>{
@@ -1056,7 +1083,10 @@ function retryButtons(job) {
   if(job.data?.failed_links){
     const value=previous.value;
     const urls=[...new Set(value.url.split(/\r?\n/).map(x=>x.trim()).filter(Boolean))];
-    return retry({...value,url:job.data.failed_links.map(i=>urls[i]).join('\n')},'Retry failed links');
+    const failed=job.data.failed_links;
+    const subset={...value,url:failed.map(i=>urls[i]).join('\n')};
+    if(value.item_presets)subset.item_presets=failed.map(i=>value.item_presets[i]);
+    return retry(subset,'Retry failed links');
   }
   retries.delete(job.id);
   return null;

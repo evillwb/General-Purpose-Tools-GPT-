@@ -12,7 +12,7 @@ with wave.open(buf, "wb") as sample:
     sample.setparams((1, 2, 8000, 0, "NONE", "NONE"))
     sample.writeframes(bytes(32000))
 data = buf.getvalue()
-with ZipFile(root / ".build/release/GPT-Hub-5.2.10.apk") as apk, sync_playwright() as p:
+with ZipFile(root / ".build/release/GPT-Hub-5.2.11.apk") as apk, sync_playwright() as p:
 
     def serve(route):
         path = route.request.url[len(base) :]
@@ -198,6 +198,19 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.10.apk") as apk, sync_playwright
     page.get_by_label("Set format for all 2 video pages").select_option("1080")
     click("Download selected")
     assert page.evaluate("chosen.map(c=>c.token)") == ["1-1080", "2-1080"]
+    page.evaluate("""() => {
+      window.chosen=null;
+      let response;
+      HubDownloads.reviewed=()=>response;
+      HubDownloads.preview=()=>{response=JSON.stringify([{host:'youtube.com',choices:['1080','mp3'].map(engine=>({engine,duplicate:engine==='1080',quality:engine,type:'Video',size:-1,name:'video.mp4',token:engine}))}]);return ''};
+    }""")
+    page.locator("textarea").fill("https://youtu.be/abcdefghijk")
+    click("Download")
+    expect(page.get_by_text("Already in Downloads", exact=False)).to_be_visible()
+    assert page.evaluate("chosen===null")
+    page.locator("select").first.select_option("1")
+    click("Download selected")
+    assert page.evaluate("chosen[0].token") == "mp3"
     assert not errors, errors
     browser.close()
     print(

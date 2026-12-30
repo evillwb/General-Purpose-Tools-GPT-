@@ -243,10 +243,20 @@ def test_batch_partial_success(ctx, monkeypatch):
     monkeypatch.setattr(dl, "fetch", mock)
     asyncio.run(
         dl.download(
-            ctx, [], {"url": "https://a.invalid\nhttps://b.invalid\nhttps://a.invalid"}
+            ctx,
+            [],
+            {
+                "url": "https://a.invalid\nhttps://b.invalid\nhttps://a.invalid",
+                "item_presets": ["hd", "m4a"],
+            },
         )
     )
     assert len(ctx.outputs) == 1 and mock.await_count == 2
+    assert [call.args[1]["preset"] for call in mock.await_args_list] == ["hd", "m4a"]
+    with pytest.raises(ToolError, match="format for each"):
+        asyncio.run(
+            dl.download(ctx, [], {"url": "https://a.invalid", "item_presets": ["bad"]})
+        )
     assert "Link 2" in ctx.data["text"] and "Unavailable" in ctx.data["text"]
 
 

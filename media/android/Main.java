@@ -17,6 +17,7 @@ public class Main extends Activity {
     private static final String ORIGIN="https://media.gpt-hub.invalid";
     private WebView web;
     private DownloadBridge internet;
+    private Updates updates;
     private Editor editor;
     private DocumentBridge documents, photos, office, scans;
     private boolean editPicker;
@@ -56,6 +57,8 @@ public class Main extends Activity {
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         internet=new DownloadBridge(this);
+        updates=new Updates(this);
+        web.addJavascriptInterface(updates,"HubUpdates");
         if(state==null)internet.accept(getIntent());
         documents=new DocumentBridge(this);
         web.addJavascriptInterface(documents,"HubFiles");
@@ -258,7 +261,9 @@ public class Main extends Activity {
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
         boolean ok=result==RESULT_OK&&data!=null;
-        if(request==DocumentBridge.SCAN_SAVE||request==DocumentBridge.SCAN_PICK){
+        if(request==Updates.SAVE){
+            updates.destination(ok&&content(data.getData())?data.getData():null);
+        }else if(request==DocumentBridge.SCAN_SAVE||request==DocumentBridge.SCAN_PICK){
             scans.result(request,ok?data:null);
         }else if(request==13||request==DocumentBridge.OFFICE){
             office.result(request,ok?data:null);
@@ -308,5 +313,5 @@ public class Main extends Activity {
         web.evaluateJavascript("(()=>{let d=document.querySelector('dialog');if(d?.open){d.close();return true}return window.hubBack?.()||false})()",
             result->{if(!"true".equals(result))moveTaskToBack(true);});
     }
-    @Override protected void onDestroy(){scans.close();office.close();photos.close();documents.close();editor.close();internet.close();if(tools!=null)tools.dispose();cleanup();web.destroy();super.onDestroy();}
+    @Override protected void onDestroy(){scans.close();office.close();photos.close();documents.close();editor.close();internet.close();updates.close();if(tools!=null)tools.dispose();cleanup();web.destroy();super.onDestroy();}
 }
