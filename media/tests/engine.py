@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 from unittest.mock import patch
 
-apk = Path(__file__).resolve().parents[1] / ".build/release/GPT-Hub-5.2.15.apk"
+apk = Path(__file__).resolve().parents[1] / ".build/release/GPT-Hub-5.2.16.apk"
 with TemporaryDirectory() as directory, ZipFile(apk) as package:
     os.chdir(directory)
     root = Path(directory)
@@ -170,6 +170,10 @@ with TemporaryDirectory() as directory, ZipFile(apk) as package:
         assert check["matches"]["1080"]["resolution"] == "1280×720"
         assert "error" in run.probe(client, {"is_live": True}, directory)
     print("Metadata-only inspection, portrait support and missing qualities passed")
+    run.progress(dict(status="downloading", downloaded_bytes=15, total_bytes_estimate=100))
+    assert Path("progress").read_text() == "download 15 100"
+    run.progress(dict(status="finished"))
+    assert Path("progress").read_text() == "prepare 0 0"
     sys.addaudithook(run.guard)
 
     def fixture(client, url, download):
@@ -194,7 +198,11 @@ with TemporaryDirectory() as directory, ZipFile(apk) as package:
             ("mp3", "mp3"),
             ("m4a", "m4a"),
         ]:
-            result = run.run(directory, preset, "https://example.invalid")
+            with patch.object(run, "report", wraps=run.report) as reports:
+                result = run.run(directory, preset, "https://example.invalid")
+            if preset in ("mp3", "m4a"):
+                stages = [call.args[0] for call in reports.call_args_list]
+                assert "extract" in stages, stages
             assert (
                 result["name"] == "Test." + extension
                 and Path("finished").stat().st_size
@@ -264,9 +272,15 @@ with TemporaryDirectory() as directory, ZipFile(apk) as package:
             download=download,
         )
 
-    with patch.object(yt_dlp.YoutubeDL, "extract_info", split_fixture):
+    with patch.object(yt_dlp.YoutubeDL, "extract_info", split_fixture), patch.object(
+        run, "report", wraps=run.report
+    ) as reports:
         result = run.run(directory, "exact1080", "https://example.invalid")
         assert result["resolution"] == "1080×1920"
+        stages = [call.args[0] for call in reports.call_args_list]
+        assert stages.index("video") < stages.index("audio") < stages.index("merge"), stages
+        assert "prepare" in stages, stages
+        print("Separate video, audio and merge progress passed")
         streams = subprocess.check_output(
             [
                 str(root / "libffprobe.so"),

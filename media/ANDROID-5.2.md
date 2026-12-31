@@ -1,8 +1,8 @@
-# GPT Hub preview for Android and Windows 5.2.15
+# GPT Hub preview for Android 5.2.16 and Windows 5.2.15
 
 ## Update
 
-Install **GPT-Hub-5.2.15.apk** on an ARM64 phone over GPT Hub 5.2.14, GPT Hub 5.2.13, GPT Hub 5.2.12, GPT Hub 5.2.11, GPT Hub 5.2.10, GPT Hub 5.2.9, GPT Hub 5.2.8, GPT Hub 5.2.7, GPT Hub 5.2.6, GPT Hub 5.2.5, GPT Hub 5.2.4, GPT Hub 5.2.3, GPT Hub 5.2.2, GPT Hub 5.2.1, GPT Hub 5.2.0, GPT Hub 5.1.5 or GPT Hub Media 5.1.4. Keep the existing app installed so Android can preserve its private storage. If Android reports a signing conflict, cancel installation and check which package is installed before clearing anything. The original 5.1.1 phone app has its own identity and can remain installed.
+Install **GPT-Hub-5.2.16.apk** on an ARM64 phone over GPT Hub 5.2.15, GPT Hub 5.2.14, GPT Hub 5.2.13, GPT Hub 5.2.12, GPT Hub 5.2.11, GPT Hub 5.2.10, GPT Hub 5.2.9, GPT Hub 5.2.8, GPT Hub 5.2.7, GPT Hub 5.2.6, GPT Hub 5.2.5, GPT Hub 5.2.4, GPT Hub 5.2.3, GPT Hub 5.2.2, GPT Hub 5.2.1, GPT Hub 5.2.0, GPT Hub 5.1.5 or GPT Hub Media 5.1.4. Keep the existing app installed so Android can preserve its private storage. If Android reports a signing conflict, cancel installation and check which package is installed before clearing anything. The original 5.1.1 phone app has its own identity and can remain installed.
 
 Close the previous Windows app before launching **GPT-Hub-5.2.15.exe** on Windows x64. Both apps keep separate libraries. Existing Windows 5.1.5 installations still work with **Transfers** and **Laptop tools**. The **Downloads** tool works with the laptop switched off. Internet is required for checking links and downloading.
 
@@ -157,11 +157,13 @@ On **Android**, paste a single public video link and tap **Check links**, or cho
 
 On **Android**, the first video page job unpacks tools to private storage. Allow extra free space for the engine, separate streams and the finished file. Internet is required. Public video pages use MP4 up to 1080p by default. Choose a lower resolution, 1440p, 2160p, original quality, MP3 or M4A under **Options**. These are requests. The site determines availability when the job runs. Original quality can merge separate tracks into MKV. Playback depends on the phone's codecs.
 
-1. In **Downloads**, paste a public HTTPS link or share it to **GPT Hub 5.2.15**. Tap **Download** for the displayed video preset and destination, or **Options** to review them. Direct files retain their original format by default. Shared links never start automatically.
+1. In **Downloads**, paste a public HTTPS link or share it to **GPT Hub 5.2.16**. Tap **Download** for the displayed video preset and destination, or **Options** to review them. Direct files retain their original format by default. Shared links never start automatically.
 2. Enable **Wi-Fi only** if you want to avoid mobile downloads. Choose **Check links**. Hub contacts the source and may check multiple media variants to identify file types and sizes. This uses some data even before saving.
 3. Review the available choices and select one per link. Uncheck any you want to skip. Original preserves the source. On compatible files you can extract an AAC track into M4A or repackage H.264 and AAC into MP4 without re-encoding. These options depend on the codecs present. Try Original if conversion fails.
 4. Choose **Offline library** for supported audio or video, or **Selected folder** for files such as PDFs and ZIPs. Use Android's folder picker to grant access to a folder you control. The folder is remembered for later jobs.
 5. Tap **Download selected** and allow notifications for progress. Downloads run sequentially. Reopen Hub to complete pending library imports after a background download.
+
+For a video with separate streams, the progress bar tracks one stream at a time. **Downloading video** can reach 100% before **Downloading audio** begins. During **Combining video and audio**, conversion and saving, the bar moves without a percentage. Wait for **Saved to folder** or **Saved to library** before opening the file.
 
 ## Download a playlist
 

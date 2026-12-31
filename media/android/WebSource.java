@@ -125,7 +125,9 @@ final class WebSource {
   interface Monitor {
     void check() throws IOException;
 
-    void progress(long n, long total);
+    void progress(String label, long n, long total);
+
+    default void stage(String label) throws Exception {}
   }
 
   private final OkHttpClient client;
@@ -473,7 +475,7 @@ final class WebSource {
         }
         byte[] buf = new byte[65536];
         long got = offset;
-        monitor.progress(got, total);
+        monitor.progress("Downloading", got, total);
         for (int size; (size = in.read(buf)) != -1; ) {
           monitor.check();
           if (total >= 0 && size > total - got) throw new Rejected("Unexpected file size.");
@@ -482,7 +484,7 @@ final class WebSource {
             throw new Rejected("Storage is low. Free space to resume.");
           out.write(buf, 0, size);
           got += size;
-          monitor.progress(got, total);
+          monitor.progress("Downloading", got, total);
         }
         if (got == 0 || total >= 0 && got != total) throw new IOException("Incomplete download");
       }

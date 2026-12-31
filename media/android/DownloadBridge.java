@@ -111,7 +111,7 @@ public class DownloadBridge {
                 Downloads.network(host);
               }
 
-              public void progress(long n, long total) {}
+              public void progress(String label, long n, long total) {}
             });
     current = source;
     return source;

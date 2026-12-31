@@ -12,7 +12,7 @@ with wave.open(buf, "wb") as sample:
     sample.setparams((1, 2, 8000, 0, "NONE", "NONE"))
     sample.writeframes(bytes(32000))
 data = buf.getvalue()
-with ZipFile(root / ".build/release/GPT-Hub-5.2.15.apk") as apk, sync_playwright() as p:
+with ZipFile(root / ".build/release/GPT-Hub-5.2.16.apk") as apk, sync_playwright() as p:
 
     def serve(route):
         path = route.request.url[len(base) :]
@@ -269,6 +269,28 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.15.apk") as apk, sync_playwright
     print(
         "Quality checks, missing presets, manual fallback and verification messages passed"
     )
+    page.evaluate("""() => {
+        window.activeJob={name:'Portrait.mp4',id:'separate',destination:'Library',engine:'1080',
+           state:'running',transferring:true,speed:1024,bytes:512,size:1024,message:'Downloading audio'};
+        HubDownloads.jobs=()=>JSON.stringify({jobs:[activeJob],folder:'',wifi:false});
+    }""")
+    audio = page.get_by_text("Downloading audio", exact=True)
+    expect(audio).to_be_visible()
+    card = audio.locator("..")
+    assert card.locator("progress").evaluate("el=>el.position") == 0.5
+    expect(card).to_contain_text("/s")
+    for label in ["Combining video and audio", "Saving to folder"]:
+        page.evaluate("""label=>Object.assign(activeJob,{message:label,bytes:1024,
+           transferring:false,saving:label==='Saving to folder'})""", label)
+        card = page.get_by_text(label, exact=True).locator("..")
+        expect(card).to_be_visible()
+        assert card.locator("progress").evaluate("el=>el.position") == -1
+        expect(card).not_to_contain_text("/s")
+        expect(card).not_to_contain_text("left")
+        expect(card.get_by_role("button", name="Pause")).to_have_count(
+            0 if label == "Saving to folder" else 1
+        )
+    print("Stream progress, merge and folder save indicators passed")
     assert not errors, errors
     browser.close()
     print(

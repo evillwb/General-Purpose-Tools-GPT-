@@ -559,17 +559,18 @@ export function downloader({
   function task(j) {
     const controls = block('row');
     const running = ['running', 'queued'].includes(j.state);
+    const transferring = j.state === 'running' && j.transferring !== false && !j.saving;
     const size = j.outputBytes || j.size;
     const listName = j.listId && lists().find((l) => l.id === j.listId)?.name;
     const stats = [
       listName ? j.destination + ' / ' + listName : j.destination,
       ...(j.engine && j.quality ? [j.quality] : []),
       ...(j.resolution ? ['Source ' + j.resolution] : []),
-      j.state === 'done'
-        ? sizes(size)
-        : sizes(j.bytes || 0) + ' / ' + (size > 0 ? sizes(size) : 'unknown'),
     ];
-    if (j.state === 'running' && j.speed > 0) {
+    if (j.state === 'done' || j.state === 'ready') stats.push(sizes(size));
+    else if (transferring || (!j.engine && j.bytes && !running))
+      stats.push(sizes(j.bytes || 0) + ' / ' + (size > 0 ? sizes(size) : 'unknown'));
+    if (transferring && j.speed > 0) {
       stats.push(sizes(j.speed) + '/s');
       if (j.size > j.bytes)
         stats.push(duration(Math.max(1, Math.ceil((j.size - j.bytes) / j.speed))) + ' left');
@@ -590,7 +591,7 @@ export function downloader({
       );
     if (!running && importing !== j.id) controls.append(btn('Remove', () => action(j, 'remove'), 'bad'));
     const progress = el('progress', {});
-    if (j.size > 0) {
+    if (transferring && j.size > 0) {
       progress.max = j.size;
       progress.value = j.bytes || 0;
     }
@@ -599,7 +600,7 @@ export function downloader({
       'box stack',
       text('strong', j.name),
       text('small', stats.join(' · ')),
-      running ? progress : null,
+      running || importing === j.id ? progress : null,
       text('p', label),
       controls,
     );
@@ -639,7 +640,7 @@ export function downloader({
     const next = jobs.find((j) => j.state === 'ready' && !failed.has(j.id));
     if (next && !importing) finish(next);
     status.textContent =
-      jobs.filter((j) => ['queued', 'running'].includes(j.state)).length +
+      jobs.filter((j) => ['queued', 'running'].includes(j.state) || j.id === importing).length +
       ' active · ' +
       jobs.length +
       ' total';

@@ -136,7 +136,7 @@ public class WebSourceTest {
             new WebSource.Monitor() {
               public void check() {}
 
-              public void progress(long size, long total) {
+              public void progress(String label, long size, long total) {
                 assert size <= total;
               }
             });

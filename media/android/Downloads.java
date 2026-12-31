@@ -323,6 +323,12 @@ public class Downloads extends Service {
     }
   }
 
+  // Transfer counts describe one stream, never the entire job.
+  void stage(JSONObject j, String label) throws Exception {
+    update(j.put("transferring", false).put("speed", 0), label);
+    notifications.notify(NOTICE, notification(j.getString("name"), label, -1, true));
+  }
+
   void work(JSONObject j) throws Exception {
     String id = j.getString("id"), name = j.getString("name");
     File part = path(this, id, ".part"),
@@ -348,8 +354,14 @@ public class Downloads extends Service {
                     }
                   }
 
-                  public void progress(long bytes, long total) {
+                  public void stage(String label) throws Exception {
+                    last = 0;
+                    Downloads.this.stage(j, label);
+                  }
+
+                  public void progress(String label, long bytes, long total) {
                     long now = SystemClock.elapsedRealtime();
+                    if (!label.equals(j.optString("message"))) last = 0;
                     if (last != 0 && now - last < 650 && bytes != total) return;
                     try {
                       long rate =
@@ -357,11 +369,12 @@ public class Downloads extends Service {
                               ? 0
                               : (bytes - prev) * 1000 / Math.max(1, now - last);
                       update(
-                          j.put("bytes", bytes).put("size", total).put("speed", rate),
-                          "Downloading");
-                      int percent = total > 0 ? (int) (100.0 * bytes / total) : -1;
-                      String info = (percent < 0 ? "" : percent + "% · ") + (rate / 1024) + " KB/s";
-                      if (total > 0 && rate > 0) info += " · " + (total - bytes) / rate + "s left";
+                          j.put("transferring", true).put("bytes", bytes).put("size", total).put("speed", rate),
+                          label);
+                      int percent = total > 0 ? Math.min(100, (int) (100.0 * bytes / total)) : -1;
+                      String info = label + (percent < 0 ? "" : " · " + percent + "%");
+                      if (rate > 0) info += " · " + (rate / 1024) + " KB/s";
+                      if (total > bytes && rate > 0) info += " · " + (total - bytes) / rate + "s left";
                       notifications.notify(NOTICE, notification(name, info, percent, true));
                     } catch (Exception ignored) {
                     }
@@ -370,6 +383,7 @@ public class Downloads extends Service {
                   }
                 };
             try {
+              stage(j, j.has("engine") ? "Checking video source" : "Connecting");
               current = new WebSource(WebSource.CLIENT, monitor);
               if (j.has("engine")) Engine.download(this, j, part, monitor);
               else current.copy(j, part, path(this, id, ".tag"));
@@ -385,15 +399,14 @@ public class Downloads extends Service {
               }
               int seconds = 2 << attempt;
               String waiting = "Retry " + (attempt + 1) + " of 3 in " + seconds + "s";
-              update(j.put("speed", 0), waiting);
-              notifications.notify(NOTICE, notification(name, waiting, -1, true));
+              stage(j, waiting);
               for (int t = 0; t < seconds * 4 && !paused(id); t++) Thread.sleep(250);
               if (paused(id)) throw new InterruptedIOException();
             }
           }
         }
-        update(
-            j.put("bytes", part.length()).put("completeBytes", part.length()).put("speed", 0),
+        stage(
+            j.put("bytes", part.length()).put("completeBytes", part.length()),
             "Preparing file");
         File source = part;
         if (!j.getString("mode").equals("original")) {
@@ -406,7 +419,7 @@ public class Downloads extends Service {
       }
       boolean folder = !j.getString("folder").isEmpty();
       if (folder) {
-        update(j.put("saving", true), "Saving to folder");
+        stage(j.put("saving", true), "Saving to folder");
         writeFolder(Uri.parse(j.getString("folder")), ready, j);
       }
       synchronized (LOCK) {

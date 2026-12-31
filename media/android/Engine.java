@@ -60,7 +60,7 @@ final class Engine {
   static synchronized File install(Context c) throws Exception {
     File root = new File(c.getFilesDir(), "engine-50207");
     // Existing installations already have the same pinned runtime. Refresh only the runner.
-    File runner = new File(root, "run-50215.py");
+    File runner = new File(root, "run-50216.py");
     if (root.isDirectory()) {
       if (!runner.isFile()) {
         File next = new File(root, "runner.tmp");
@@ -145,7 +145,7 @@ final class Engine {
     try {
       monitor.check();
       ProcessBuilder pb =
-          new ProcessBuilder(bin + "/libpython.so", "-B", root + "/run-50215.py", bin, preset);
+          new ProcessBuilder(bin + "/libpython.so", "-B", root + "/run-50216.py", bin, preset);
       pb.directory(work);
       pb.environment()
           .put("LD_LIBRARY_PATH", root + "/library/usr/lib:" + root + "/ffmpeg/usr/lib");
@@ -160,6 +160,7 @@ final class Engine {
         in.write(link.getBytes("UTF-8"));
       }
       File progress = new File(work, "progress");
+      String previous = "";
       long deadline =
           android.os.SystemClock.elapsedRealtime() + (part == null ? 120000L : 21600000L);
       while (!child.waitFor(400, TimeUnit.MILLISECONDS)) {
@@ -169,8 +170,20 @@ final class Engine {
           throw new WebSource.Rejected("Free up space before retrying.");
         monitor.check();
         if (part != null && progress.exists()) {
-          String[] n = new String(Files.readAllBytes(progress.toPath()), "UTF-8").split(" ");
-          monitor.progress(Long.parseLong(n[0]), Long.parseLong(n[1]));
+          String snapshot = new String(Files.readAllBytes(progress.toPath()), "UTF-8");
+          if (snapshot.equals(previous)) continue;
+          previous = snapshot;
+          String[] n = snapshot.split(" ");
+          switch (n[0]) {
+            case "prepare": monitor.stage("Preparing file"); break;
+            case "merge": monitor.stage("Combining video and audio"); break;
+            case "extract": monitor.stage("Extracting audio"); break;
+            case "convert": monitor.stage("Converting video"); break;
+            default:
+              String label = n[0].equals("audio") ? "Downloading audio"
+                  : n[0].equals("video") ? "Downloading video" : "Downloading";
+              monitor.progress(label, Long.parseLong(n[1]), Long.parseLong(n[2]));
+          }
         }
       }
       monitor.check();

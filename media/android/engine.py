@@ -59,12 +59,38 @@ def playlist(info):
     )
 
 
+def report(stage, done=0, total=0):
+    # Publish an atomic snapshot. No source URLs or extractor diagnostics leave the runner.
+    Path("next").write_text(f"{stage} {int(done)} {int(total)}")
+    os.replace("next", "progress")
+
+
 def progress(data):
-    if data.get("status") == "downloading":
-        Path("next").write_text(
-            f"{int(data.get('downloaded_bytes') or 0)} {int(data.get('total_bytes') or data.get('total_bytes_estimate') or 0)}"
+    if data.get("status") == "finished":
+        report("prepare")
+    elif data.get("status") == "downloading":
+        info = data.get("info_dict") or {}
+        stage = "download"
+        if info.get("vcodec") == "none":
+            stage = "audio"
+        elif info.get("acodec") == "none":
+            stage = "video"
+        report(
+            stage,
+            data.get("downloaded_bytes") or 0,
+            data.get("total_bytes") or data.get("total_bytes_estimate") or 0,
         )
-        os.replace("next", "progress")
+
+
+def processing(data):
+    if data.get("status") == "started":
+        stage = {
+            "Merger": "merge",
+            "ExtractAudio": "extract",
+            "VideoConvertor": "convert",
+        }.get(data.get("postprocessor"))
+        if stage:
+            report(stage)
 
 
 def select(info, *, incomplete=False):
@@ -96,6 +122,7 @@ def options(bin_dir, preset):
         skip_unavailable_fragments=False,
         outtmpl="media.%(ext)s",
         progress_hooks=[progress],
+        postprocessor_hooks=[processing],
         match_filter=select,
         noplaylist=True,
         playlistend=1,
