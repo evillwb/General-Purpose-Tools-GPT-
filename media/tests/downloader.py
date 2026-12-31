@@ -12,7 +12,7 @@ with wave.open(buf, "wb") as sample:
     sample.setparams((1, 2, 8000, 0, "NONE", "NONE"))
     sample.writeframes(bytes(32000))
 data = buf.getvalue()
-with ZipFile(root / ".build/release/GPT-Hub-5.2.17.apk") as apk, sync_playwright() as p:
+with ZipFile(root / ".build/release/GPT-Hub-5.2.18.apk") as apk, sync_playwright() as p:
 
     def serve(route):
         path = route.request.url[len(base) :]
@@ -68,7 +68,9 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.17.apk") as apk, sync_playwright
     expect(page.get_by_text("silent.wav", exact=True)).to_be_visible()
     page.get_by_label("Save to").select_option("folder")
     click("Choose folder")
-    expect(page.get_by_text("Movies", exact=True)).to_be_visible()
+    expect(
+        page.locator(".net-review").get_by_text("Movies", exact=True)
+    ).to_be_visible()
     page.get_by_label("Save to").select_option("library")
     assert page.evaluate("document.body.scrollWidth<=innerWidth")
     page.screenshot(path=str(root / ".build/download-preview.png"), full_page=True)
@@ -280,8 +282,11 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.17.apk") as apk, sync_playwright
     assert card.locator("progress").evaluate("el=>el.position") == 0.5
     expect(card).to_contain_text("/s")
     for label in ["Combining video and audio", "Saving to folder"]:
-        page.evaluate("""label=>Object.assign(activeJob,{message:label,bytes:1024,
-           transferring:false,saving:label==='Saving to folder'})""", label)
+        page.evaluate(
+            """label=>Object.assign(activeJob,{message:label,bytes:1024,
+           transferring:false,saving:label==='Saving to folder'})""",
+            label,
+        )
         card = page.get_by_text(label, exact=True).locator("..")
         expect(card).to_be_visible()
         assert card.locator("progress").evaluate("el=>el.position") == -1
@@ -340,10 +345,73 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.17.apk") as apk, sync_playwright
     expect(dialog).not_to_be_visible()
     expect(page.get_by_text("Queued again", exact=True)).to_be_visible()
     assert page.evaluate("tries") == [["separate", "720"]]
-    assert page.evaluate("localStorage.getItem('video-format')===defaultBefore && chosen===null")
-    expect(page.locator("textarea")).to_have_value("https://example.org/keep-this-draft")
+    assert page.evaluate(
+        "localStorage.getItem('video-format')===defaultBefore && chosen===null"
+    )
+    expect(page.locator("textarea")).to_have_value(
+        "https://example.org/keep-this-draft"
+    )
     expect(page.get_by_role("button", name="Change format")).to_have_count(0)
-    print("Format retry, cancellation, verification errors and preserved defaults passed")
+    print(
+        "Format retry, cancellation, verification errors and preserved defaults passed"
+    )
+    page.evaluate("""() => {
+      let response;
+      window.chosen=null;
+      HubDownloads.reviewed=()=>response;
+      HubDownloads.cancelPreview=()=>{response=''};
+      HubDownloads.collection=()=>{response=JSON.stringify({
+        title:'Trip footage', items:Array.from({length:12},(_,i)=>({
+          link:'https://youtube.com/watch?v=0000000000'+i, host:'youtube.com',title:'Video '+i
+        }))
+      });return ''};
+      HubDownloads.checkFormats=input=>{
+        window.scanned=input.split('\\n');
+        response=JSON.stringify({checked:3,total:scanned.length});return '';
+      };
+      HubDownloads.finishPreview=()=>{
+        const video=(i,mp4)=>({host:'youtube.com',title:'Clip '+i,
+          choices:[...mp4,'mp3'].map(engine=>({engine,
+             quality:engine==='exact1080'?'1080p only':engine==='mp3'?'MP3':'MP4 up to 1080p',
+             sourceQuality:engine==='mp3'?'Audio':i===0?'1080×1920':'720×1280',
+             sourceBytes:engine==='mp3'?-1:6291456,duplicate:i===1&&engine==='mp3',
+             name:'video.mp4',token:i+'-'+engine}))});
+        response=JSON.stringify([video(0,['1080','exact1080']), video(1,['1080']),
+          {host:'youtube.com',error:'Verification required.'}]);
+      };
+    }""")
+    page.locator("textarea").fill("https://youtube.com/playlist?list=public")
+    click("Load playlist")
+    page.get_by_label("2 · Video 1", exact=False).first.uncheck()
+    click("Check qualities")
+    expect(page.get_by_text("3 of 9 links checked")).to_be_visible()
+    assert page.evaluate("scanned.length===9 && scanned[1].endsWith('2')")
+    click("Cancel")
+    expect(page.get_by_role("button", name="Check selected (9)")).to_be_enabled()
+    click("Check qualities")
+    click("Review checked")
+    common = page.get_by_label("Set format for all 2 video pages")
+    expect(common).to_be_visible()
+    assert common.locator("option").evaluate_all("a=>a.map(x=>x.value)") == ["", "1080"]
+    expect(page.get_by_text("Verification required.")).to_be_visible()
+    expect(page.locator(".net-totals")).to_contain_text(
+        "2 of 3 selected · About 12.0 MB"
+    )
+    expect(page.locator(".net-totals")).to_contain_text("6 unchecked")
+    common.select_option("1080")
+    page.get_by_label("Format for Clip 0").select_option("2")
+    expect(common).to_have_value("")
+    expect(page.locator(".net-totals")).to_contain_text("1 with unknown size")
+    assert page.evaluate("document.body.scrollWidth<=innerWidth")
+    click("Download selected")
+    assert page.evaluate("chosen.map(c=>c.token)") == ["0-mp3", "1-1080"]
+    expect(page.get_by_role("button", name="Check selected (7)")).to_be_enabled()
+    click("Next 10")
+    click("Previous")
+    expect(page.get_by_role("button", name="Check selected (7)")).to_be_enabled()
+    print(
+        "Batch inspection, progress, cancellation, early review, shared choices and sizes passed"
+    )
     assert not errors, errors
     browser.close()
     print(

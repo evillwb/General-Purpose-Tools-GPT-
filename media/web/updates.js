@@ -1,4 +1,4 @@
-export function updates({ el, text, block, btn }) {
+export function updates({ el, text, block, btn, settings }) {
   const api = window.HubUpdates;
   if (!api) return null;
   const title = text('summary', 'App updates');
@@ -9,7 +9,7 @@ export function updates({ el, text, block, btn }) {
   const cancel = btn('Cancel', () => api.cancel());
   const panel = el(
     'details',
-    { className: 'box docs' },
+    { className: 'box docs hub-update' },
     title,
     block(
       'stack',
@@ -31,6 +31,8 @@ export function updates({ el, text, block, btn }) {
     clearTimeout(timer);
     const info = JSON.parse(api.status());
     const busy = info.state !== 'idle';
+    settings.classList.toggle('has-update', !!info.available);
+    settings.title = info.available ? 'Update available · ' + info.available : 'Settings';
     title.textContent = info.available
       ? 'Update available · ' + info.available
       : 'App updates · ' + info.current;

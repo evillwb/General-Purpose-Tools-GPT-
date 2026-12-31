@@ -129,6 +129,37 @@ public class WebSourceTest {
         .build();
   }
 
+  private static void testLinkReview() throws Exception {
+    LinkReview page = new LinkReview(3);
+    assert page.result().isEmpty() && !page.finish();
+    String link = "https://example.org/?private=secret";
+    JSONArray choices = new JSONArray()
+        .put(new JSONObject().put("engine", "exact1080").put("link", link))
+        .put(new JSONObject().put("engine", "720").put("link", link));
+    JSONObject matches = new JSONObject().put("720",
+        new JSONObject().put("resolution", "720×1280").put("bytes", 500));
+    page.add(new JSONObject(), link, "one", choices, matches, java.util.Collections.singleton("one:720"));
+    assert page.choices().isEmpty();
+    assert new JSONObject(page.result()).getInt("checked") == 1;
+    page.error(new JSONObject(), "Public link unavailable");
+    assert new JSONObject(page.result()).getInt("checked") == 2;
+    assert page.finish();
+    String done = page.result();
+    assert !done.contains("secret") && !done.contains("exact1080");
+    JSONArray rows = new JSONArray(done);
+    assert rows.length() == 2 && rows.getJSONObject(1).has("error");
+    JSONObject opt = rows.getJSONObject(0).getJSONArray("choices").getJSONObject(0);
+    assert opt.getBoolean("duplicate") && opt.getLong("sourceBytes") == 500;
+    assert page.choices().get(opt.getString("token")).getString("link").equals(link);
+    page.error(new JSONObject(), "Late result");
+    assert page.result().equals(done) && !page.finish();
+    LinkReview ten = new LinkReview(10);
+    for (int i = 0; i < 10; i++)
+      ten.add(new JSONObject().put("index", i), link, "two", choices, matches, java.util.Collections.emptySet());
+    assert ten.choices().size() == 10 && new JSONArray(ten.result()).getJSONObject(9).getInt("index") == 9;
+    System.out.println("Batch progress, privacy, format filtering, early review and ten-link completion passed.");
+  }
+
   private static void testFormatRetry() throws Exception {
     JSONObject old = new JSONObject().put("id", "job").put("state", "failed")
         .put("mode", "original").put("engine", "exact1080").put("linkKey", "hash")
@@ -189,6 +220,7 @@ public class WebSourceTest {
   }
 
   public static void main(String[] args) throws Exception {
+    testLinkReview();
     testFormatRetry();
     WebSource source =
         new WebSource(

@@ -35,6 +35,7 @@ subprocess.run(
         "android/WebSource.java",
         "android/Release.java",
         "android/FormatRetry.java",
+        "android/LinkReview.java",
         "android/CollectionSource.java",
         "tests/WebSourceTest.java",
     ],

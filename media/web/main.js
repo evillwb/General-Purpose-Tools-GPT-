@@ -615,6 +615,7 @@ const home = native?.openTool
       photos,
       converter,
       scanner,
+      direct,
       modal,
     })
   : null;

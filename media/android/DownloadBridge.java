@@ -15,7 +15,7 @@ import org.json.*;
 public class DownloadBridge {
   private final Main host;
   private final ExecutorService inspector = Executors.newSingleThreadExecutor();
-  private final Map<String, JSONObject> options = new ConcurrentHashMap<>();
+  private volatile LinkReview batch;
   private volatile String review = "";
   private volatile FormatRetry retry;
   private volatile int revision;
@@ -177,10 +177,10 @@ public class DownloadBridge {
     if (links.isEmpty() || links.size() > 10) return "Enter one to ten HTTPS links.";
     cancelPreview();
     final int token = revision;
-    review = "";
+    final LinkReview page = new LinkReview(links.size());
+    batch = page;
     inspector.execute(
         () -> {
-          JSONArray results = new JSONArray();
           Set<String> existing = new HashSet<>();
           try {
             for (JSONObject job : Downloads.rows(host)) {
@@ -196,60 +196,50 @@ public class DownloadBridge {
             try {
               row.put("host", WebSource.checked(url).host());
               WebSource source = inspectorSource(token);
-              JSONArray found = Engine.supports(url) ? Engine.options(url) : source.inspect(url),
-                  safe = new JSONArray();
+              boolean video = Engine.supports(url);
+              JSONArray found = video ? Engine.options(url) : source.inspect(url);
               JSONObject matches = null;
-              if (checkFormats && links.size() == 1 && Engine.supports(url)) {
+              if (checkFormats && video) {
                 JSONObject details = Engine.probe(host, url, source.monitor);
                 row.put("title", details.getString("title"));
                 matches = details.getJSONObject("matches");
               }
-              String key = Downloads.duplicateKey(url);
-              for (int i = 0; i < found.length(); i++) {
-                JSONObject opt = found.getJSONObject(i).put("source", url);
-                if (matches != null && !matches.has(opt.getString("engine"))) continue;
-                String id = UUID.randomUUID().toString();
-                if (token != revision) return;
-                options.put(id, opt);
-                JSONObject visible = new JSONObject(opt.toString());
-                if (opt.has("engine") && existing.contains(key + ":" + opt.getString("engine")))
-                  visible.put("duplicate", true);
-                if (matches != null) {
-                  JSONObject match = matches.getJSONObject(opt.getString("engine"));
-                  visible.put("sourceQuality", match.getString("resolution"));
-                  visible.put("sourceBytes", match.getLong("bytes"));
-                }
-                visible.remove("source");
-                visible.remove("link");
-                safe.put(visible.put("token", id));
-              }
-              row.put("choices", safe);
+              if (token != revision) return;
+              page.add(row, url, Downloads.duplicateKey(url), found, matches, existing);
             } catch (Exception e) {
+              if (token != revision) return;
               try {
-                row.put(
-                    "error",
+                page.error(
+                    row,
                     e instanceof WebSource.Rejected || e instanceof WebSource.Temporary
                         ? e.getMessage()
                         : Downloads.issue(host));
               } catch (JSONException ignored) {
               }
             }
-            results.put(row);
           }
-          publish(token, results.toString());
         });
     return "";
   }
 
   @JavascriptInterface
   public String reviewed() {
-    return review;
+    LinkReview page = batch;
+    return page == null ? review : page.result();
+  }
+
+  @JavascriptInterface
+  public synchronized void finishPreview() {
+    if (batch == null || !batch.finish()) return;
+    revision++;
+    WebSource source = current;
+    if (source != null) source.cancel();
   }
 
   @JavascriptInterface
   public synchronized void cancelPreview() {
     revision++;
-    options.clear();
+    batch = null;
     review = "";
     WebSource source = current;
     if (source != null) source.cancel();
@@ -258,7 +248,9 @@ public class DownloadBridge {
   @JavascriptInterface
   public String enqueue(String batch) {
     try {
-      Downloads.enqueue(host, new JSONArray(batch), options);
+      LinkReview page = this.batch;
+      if (page == null) return "Refresh the preview first.";
+      Downloads.enqueue(host, new JSONArray(batch), page.choices());
       if (Build.VERSION.SDK_INT >= 33
           && host.checkSelfPermission("android.permission.POST_NOTIFICATIONS")
               != PackageManager.PERMISSION_GRANTED)

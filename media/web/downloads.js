@@ -23,14 +23,20 @@ export function downloader({
   document.querySelector('nav').classList.add('with-downloads');
   const form = block('stack box net-form');
   const url = el('textarea', {
-    rows: 3,
-    placeholder: 'https://example.org/video.mp4',
+    rows: 2,
+    placeholder: 'Paste a link or a list of links',
     spellcheck: false,
     autocomplete: 'off',
     maxLength: 83000,
   });
   const wifi = el('input', { type: 'checkbox' });
-  const review = block('stack');
+  const review = block('stack net-review');
+  const checking = el('small', { role: 'status' });
+  const checkedBar = el('progress', { ariaLabel: 'Links checked' });
+  const finishCheck = btn('Review checked', () => {
+    api.finishPreview();
+    tick();
+  });
   const history = block('stack');
   let jobs = [];
   const find = el('input', {
@@ -127,21 +133,81 @@ export function downloader({
   );
   let quick = false,
     reviewedSubmit = null,
-    requestedFormat = null;
-  const defaults = text('small', '');
+    requestedFormat = null,
+    changedDefaults = false;
+  const defaults = block('row net-defaults');
+  const presets = [
+    ['1080', 'MP4 up to 1080p'],
+    ['exact1080', '1080p only'],
+    ['720', 'MP4 up to 720p'],
+    ['480', 'MP4 up to 480p'],
+    ['360', 'MP4 up to 360p'],
+    ['1440', 'MP4 up to 1440p'],
+    ['2160', 'MP4 up to 2160p'],
+    ['original', 'Original'],
+    ['mp3', 'MP3'],
+    ['m4a', 'M4A'],
+  ];
+  const remember = el('input', {
+    type: 'checkbox',
+    checked: localStorage.getItem('remember-downloads') !== 'off',
+    onchange: () => localStorage.setItem('remember-downloads', remember.checked ? 'on' : 'off'),
+  });
+  const prefWifi = el('input', { type: 'checkbox' });
+  const prefFolder = btn('Choose folder', () => api.folder());
+  const prefName = text('small', '');
   let preset = localStorage.getItem('video-format') || '1080';
-  destination.value = localStorage.getItem('download-destination') || 'library';
+  const savedDestination = () => localStorage.getItem('download-destination') || 'library';
+  destination.value = savedDestination();
   function summary() {
-    defaults.textContent =
-      (preset === 'exact1080'
-        ? '1080p only'
-        : Number(preset)
-          ? 'MP4 up to ' + preset + 'p'
-          : preset.toUpperCase()) +
-      ' saved default · Direct files keep original format · ' +
-      (destination.value === 'folder'
+    const format = presets.find(([id]) => id === preset)?.[1] || preset;
+    const where =
+      destination.value === 'folder'
         ? selectedFolder.textContent || 'Selected folder'
-        : 'Offline library');
+        : 'Offline library';
+    defaults.replaceChildren(text('span', format), text('span', where));
+    prefName.textContent = selectedFolder.textContent;
+  }
+  function settings() {
+    const format = el(
+      'select',
+      {
+        onchange: () => {
+          changedDefaults = true;
+          localStorage.setItem('video-format', (preset = format.value));
+          summary();
+        },
+      },
+      presets.map(([value, label]) => el('option', { value, selected: value === preset }, label)),
+    );
+    const save = destination.cloneNode(true);
+    save.value = savedDestination();
+    const location = block('row', prefFolder, prefName);
+    location.hidden = save.value !== 'folder';
+    save.onchange = () => {
+      changedDefaults = true;
+      localStorage.setItem('download-destination', save.value);
+      location.hidden = save.value !== 'folder';
+      if (!reviewedSubmit) {
+        destination.value = save.value;
+        chooseFolder();
+      }
+    };
+    prefWifi.checked = wifi.checked;
+    prefWifi.onchange = () => api.wifi((wifi.checked = prefWifi.checked));
+    return block(
+      'stack hub-preferences',
+      text('h3', 'Downloads'),
+      el('label', {}, 'Default video format', format),
+      el('label', {}, 'Default destination', save),
+      location,
+      el('label', { className: 'row net-toggle' }, remember, 'Remember last format and destination'),
+      el('label', { className: 'row net-toggle' }, prefWifi, 'Wi-Fi only'),
+      text(
+        'small',
+        'Defaults apply to new reviews. Direct files keep their original format. Wi-Fi only also applies to app updates.',
+      ),
+    );
   }
   function chooseFolder() {
     summary();
@@ -155,6 +221,11 @@ export function downloader({
   }
   function resetReview() {
     quick = false;
+    changedDefaults = false;
+    if (reviewedSubmit && destination.value !== savedDestination()) {
+      destination.value = savedDestination();
+      chooseFolder();
+    }
     waiting = false;
     api.cancelPreview();
     selected = [];
@@ -177,29 +248,40 @@ export function downloader({
   wifi.onchange = () => api.wifi(wifi.checked);
   function checkLinks(entries, immediately = false, lookup = false) {
     note('');
-    const choice = lookup && selected.length === 1 ? selected[0].format() : null;
+    const choice = !entries.length && lookup && selected.length === 1 ? selected[0].format() : null;
+    const previousDestination = destination.value;
     resetReview();
+    if (choice) {
+      destination.value = previousDestination;
+      chooseFolder();
+    }
     requestedFormat = choice;
     quick = immediately;
     reviewing = entries;
     const input = entries.length ? entries.map((x) => x.link).join('\n') : url.value.trim();
-    const probe = lookup && api.checkFormats && !input.includes('\n');
+    const probe = lookup && api.checkFormats;
     const problem = probe ? api.checkFormats(input) : api.preview(input);
     if (problem) return showError(problem);
     waiting = true;
     inspect.textContent = 'Cancel check';
+    checking.textContent = probe ? 'Checking available formats…' : 'Preparing choices…';
+    checkedBar.removeAttribute('value');
+    finishCheck.hidden = true;
     review.append(
-      block(
-        'row',
-        text('small', probe ? 'Checking the source for available formats…' : 'Preparing choices…'),
-        btn('Cancel', resetReview),
-      ),
+      block('box stack', checking, checkedBar, block('row', btn('Cancel', resetReview), finishCheck)),
     );
     if (entries.length || lookup) review.scrollIntoView({ block: 'start' });
   }
   const inspect = btn('Check links', () => {
     if (waiting) return resetReview();
-    if (index) clearIndex();
+    if (index) return checkPageFormats();
+    const raw = url.value.trim();
+    if (
+      raw.split('\n').length > 10 ||
+      /^(?:#EXT|\[playlist\])/im.test(raw) ||
+      /https:\/\/(?:[\w-]+\.)*(?:youtube\.com|youtu\.be)\/playlist\?/i.test(raw)
+    )
+      return load();
     checkLinks([], false, true);
   });
   function prepare(immediately) {
@@ -207,6 +289,10 @@ export function downloader({
     if (reviewedSubmit) {
       if (immediately) reviewedSubmit.click();
       else review.scrollIntoView({ block: 'start' });
+      return;
+    }
+    if (index) {
+      collection.scrollIntoView({ block: 'start' });
       return;
     }
     const raw = url.value.trim();
@@ -249,13 +335,9 @@ export function downloader({
   };
   form.append(
     el('label', {}, 'Public HTTPS links or playlist', url),
-    text(
-      'small',
-      'Public videos including YouTube and Shorts are experimental. Only download with permission. Review playlists or up to 200 links ten at a time.',
-    ),
     defaults,
     block(
-      'row',
+      'row net-primary',
       btn('Download', () => prepare(true), 'primary'),
       btn('Options', () => prepare(false)),
     ),
@@ -265,9 +347,18 @@ export function downloader({
       el('label', { className: 'row net-toggle' }, wifi, 'Wi-Fi only'),
       btn('Open list file', () => picker.click()),
     ),
-    block('row', btn('Load playlist', load), inspect),
+    block('row net-secondary', btn('Load playlist', load), inspect),
+    text(
+      'small',
+      'Public links only. Review up to 200 items, ten at a time. Only download with permission.',
+    ),
     warning,
   );
+  function checkPageFormats() {
+    const entries = index.items.slice(offset, offset + 10).filter((x) => x.checked);
+    if (!entries.length) return showError('Select at least one link on this page.');
+    checkLinks(entries, false, true);
+  }
   function showPage(start) {
     resetReview();
     offset = start;
@@ -291,6 +382,8 @@ export function downloader({
         (index.capped ? ' · first 200 only' : ''),
     );
     const checkPage = btn('Check selected', () => checkLinks(page.filter((x) => x.checked)), 'primary');
+    const quality = btn('Check qualities', checkPageFormats);
+    quality.hidden = !api.checkFormats;
     const toggle = btn('Clear page', () => {
       const all = page.every((x) => x.checked);
       for (const item of page) item.checked = !all;
@@ -298,7 +391,7 @@ export function downloader({
     });
     function update() {
       const n = page.filter((x) => x.checked).length;
-      checkPage.disabled = !n;
+      checkPage.disabled = quality.disabled = !n;
       checkPage.textContent = 'Check selected (' + n + ')';
       toggle.textContent = n === page.length ? 'Clear page' : 'Select page';
     }
@@ -325,13 +418,23 @@ export function downloader({
     collection.replaceChildren(
       text('h2', index.title || 'Playlist'),
       count,
-      block('row', prev, next),
+      block('row', prev, next, toggle),
       ...rows,
-      block('row', toggle, checkPage),
+      block('row', checkPage, quality),
+      quality.hidden
+        ? null
+        : text('small', 'Check qualities looks up available formats and sizes for the selected links.'),
     );
     collection.scrollIntoView({ block: 'start' });
   }
   function receiveReview(result) {
+    if (result.checked != null && result.total) {
+      checking.textContent = result.checked + ' of ' + result.total + ' links checked';
+      checkedBar.max = result.total;
+      checkedBar.value = result.checked;
+      finishCheck.hidden = !reviewing.length || !api.finishPreview;
+      return;
+    }
     waiting = false;
     if (Array.isArray(result)) return present(result);
     resetReview();
@@ -345,6 +448,24 @@ export function downloader({
     review.replaceChildren();
     const error = el('small', { className: 'net-warning' });
     const pages = [];
+    const totals = el('small', { className: 'net-totals', role: 'status' });
+    const skipped = reviewing.length - rows.length;
+    let common;
+    function refreshTotal() {
+      const chosen = selected.filter((entry) => entry.choice());
+      const values = chosen.map((entry) => entry.bytes());
+      const known = values.filter((n) => n > 0);
+      const size = known.reduce((sum, n) => sum + n, 0);
+      const unknown = chosen.length - known.length;
+      totals.textContent = [
+        chosen.length + ' of ' + rows.length + ' selected',
+        size ? 'About ' + sizes(size) + ' before conversion' : '',
+        unknown ? unknown + ' with unknown size' : '',
+        skipped > 0 ? skipped + ' unchecked on this page' : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+    }
     for (const [i, row] of rows.entries()) {
       const item = reviewing[i];
       const title = (row.title || item?.title || i + 1) + ' · ' + row.host;
@@ -379,7 +500,12 @@ export function downloader({
       if (saved >= 0) variants.selectedIndex = saved;
       const name = text('small', '');
       const output = el('select', {});
-      check.onchange = () => (error.textContent = '');
+      let optedIn = true;
+      check.onchange = () => {
+        optedIn = check.checked;
+        error.textContent = '';
+        refreshTotal();
+      };
       const details = () => {
         error.textContent = '';
         const variant = row.choices[variants.selectedIndex];
@@ -396,7 +522,7 @@ export function downloader({
           check.checked = false;
           check.disabled = true;
         } else if (check.disabled) {
-          check.checked = true;
+          check.checked = optedIn;
           check.disabled = false;
         }
         if (item && variant.engine) item.format = variant.engine;
@@ -421,7 +547,11 @@ export function downloader({
         output.hidden = output.options.length === 1;
       };
       if (row.choices[0].engine) pages.push({ variants, choices: row.choices, details });
-      variants.onchange = details;
+      variants.onchange = () => {
+        if (common && row.choices[0].engine) common.value = '';
+        details();
+        refreshTotal();
+      };
       details();
       review.append(
         block(
@@ -439,7 +569,11 @@ export function downloader({
       );
       selected.push({
         item,
-        format: () => row.choices[variants.selectedIndex]?.engine || wanted,
+        format: () => row.choices[variants.selectedIndex]?.engine || '',
+        bytes: () => {
+          const o = row.choices[variants.selectedIndex];
+          return o?.sourceBytes || o?.size || 0;
+        },
         choice: () =>
           check.checked
             ? {
@@ -450,11 +584,18 @@ export function downloader({
             : null,
       });
     }
+    if (rows.length > 1 || skipped > 0) {
+      refreshTotal();
+      review.prepend(totals);
+    }
     if (!selected.length) {
       review.scrollIntoView({ block: 'start' });
       return;
     }
     if (pages.length > 1) {
+      const shared = pages[0].choices.filter((choice) =>
+        pages.every((page) => page.choices.some((o) => o.engine === choice.engine && !o.duplicate)),
+      );
       const formats = el(
         'select',
         {
@@ -467,12 +608,18 @@ export function downloader({
                 page.details();
               }
             }
+            refreshTotal();
           },
         },
         el('option', { value: '' }, 'Keep individual choices'),
-        ...pages[0].choices.map((c) => el('option', { value: c.engine }, c.quality)),
+        ...shared.map((c) => el('option', { value: c.engine }, c.quality)),
       );
-      review.prepend(el('label', {}, 'Set format for all ' + pages.length + ' video pages', formats));
+      common = formats;
+      review.prepend(
+        shared.length
+          ? el('label', {}, 'Set format for all ' + pages.length + ' video pages', formats)
+          : text('small', 'No common format is available. Choose a format for each video.'),
+      );
     }
     if (
       rows.some(
@@ -496,7 +643,7 @@ export function downloader({
         text(
           'small',
           pages.length
-            ? rows[0].choices?.[0]?.sourceQuality
+            ? pages.some((page) => page.choices[0].sourceQuality)
               ? 'Source formats can change. Only save files you have permission to download.'
               : 'Formats are requests. Up to 1080p allows lower quality. Choose 1080p only to stop if unavailable. Only save files you have permission to download.'
             : 'Only save files you have permission to download. Conversion requires compatible source tracks.',
@@ -518,11 +665,19 @@ export function downloader({
             const problem = api.enqueue(JSON.stringify(batch));
             if (problem) {
               error.textContent = problem;
+              error.scrollIntoView({ block: 'center' });
               return;
             }
-            const engine = selected.find((x) => x.choice() && x.format())?.format();
-            if (engine) localStorage.setItem('video-format', (preset = engine));
-            localStorage.setItem('download-destination', destination.value);
+            if (remember.checked && !changedDefaults) {
+              const formats = new Set(
+                selected.filter((x) => x.choice() && x.format()).map((x) => x.format()),
+              );
+              if (formats.size === 1) localStorage.setItem('video-format', (preset = [...formats][0]));
+              localStorage.setItem('download-destination', destination.value);
+            } else {
+              destination.value = localStorage.getItem('download-destination') || 'library';
+              chooseFolder();
+            }
             summary();
             if (index) {
               for (const { item } of chosen) {
@@ -625,7 +780,8 @@ export function downloader({
           const option = choices.find((o) => o.engine === select.value && !o.duplicate);
           retry.disabled = !option;
           info.textContent = option
-            ? 'Source · ' + option.sourceQuality +
+            ? 'Source · ' +
+              option.sourceQuality +
               (option.sourceBytes > 0 ? ' · about ' + sizes(option.sourceBytes) : ' · size unknown')
             : '';
         };
@@ -637,10 +793,14 @@ export function downloader({
         );
       }, 400);
     }
-    dialog.addEventListener('close', () => {
-      clearInterval(poll);
-      api.cancelRetry();
-    }, { once: true });
+    dialog.addEventListener(
+      'close',
+      () => {
+        clearInterval(poll);
+        api.cancelRetry();
+      },
+      { once: true },
+    );
     check();
   }
   function task(j) {
@@ -722,7 +882,7 @@ export function downloader({
     if (!raw || raw === last) return;
     last = raw;
     const state = JSON.parse(raw);
-    wifi.checked = state.wifi;
+    prefWifi.checked = wifi.checked = state.wifi;
     selectedFolder.textContent = state.folder || 'No folder chosen';
     summary();
     jobs = state.jobs;
@@ -747,6 +907,7 @@ export function downloader({
     go('internet');
   }
   return {
+    settings,
     start() {
       window.receiveDownload = receive;
       receive();
@@ -761,7 +922,7 @@ export function downloader({
         form,
         collection,
         review,
-        block('row', text('h2', 'Queue & history'), status),
+        block('row net-queue', text('h2', 'Queue & history'), status),
         filters,
         history,
       );

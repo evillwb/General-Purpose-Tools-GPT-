@@ -37,7 +37,7 @@ field.field_type = fitz.PDF_WIDGET_TYPE_TEXT
 field.rect = fitz.Rect(40, 125, 260, 160)
 source.add_widget(field)
 pdf = doc.tobytes()
-with ZipFile(root / ".build/release/GPT-Hub-5.2.17.apk") as apk, sync_playwright() as p:
+with ZipFile(root / ".build/release/GPT-Hub-5.2.18.apk") as apk, sync_playwright() as p:
     browser = p.chromium.launch(
         executable_path=os.getenv("CHROME", "/usr/bin/chromium"), args=["--no-sandbox"]
     )
@@ -69,13 +69,15 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.17.apk") as apk, sync_playwright
     page.context.route(base + "/**", serve)
     page.add_init_script("""
     window.active=false;
-    const update={current:'5.2.17',state:'idle',daily:false};
+    const update={current:'5.2.18',state:'idle',daily:false};
     window.HubUpdates={status:()=>JSON.stringify(update),
       daily(enabled){update.daily=enabled},
-      check(){update.available='5.2.18'},
+      check(){update.available='5.2.19'},
       download(){update.message='Update verification failed. Download discarded.'}};
     window.HubMedia={paired(){return window.active},openTool(id){window.opened=id},phoneTools(){}};
-    window.HubDownloads={shared(){return null},jobs(){return '{"jobs":[]}'},reviewed(){return ''}};
+    window.HubDownloads={shared(){return null},cancelPreview(){},
+      jobs(){return JSON.stringify({jobs:[],wifi:localStorage.mockWifi==='true',folder:localStorage.mockFolder})},
+      folder(){localStorage.mockFolder='Movies'},wifi(v){localStorage.mockWifi=v},reviewed(){return ''}};
     window.HubEditor={status(){return '{"state":"idle"}'}};
     function api(){
       let s={state:'idle',items:[]};
@@ -107,12 +109,89 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.17.apk") as apk, sync_playwright
     expect(page.locator(".hub-item")).to_have_count(64)
     assert page.evaluate("document.body.scrollWidth<=innerWidth")
     page.screenshot(path=str(root / ".build/home.png"))
+    click("Settings")
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_label("Default video format")).to_have_value("1080")
+    assert dialog.evaluate("d=>d.scrollWidth<=d.clientWidth")
+    page.screenshot(path=str(root / ".build/settings.png"))
+    for width in (320, 412, 768, 360):
+        page.set_viewport_size({"width": width, "height": 800})
+        assert dialog.evaluate("d=>d.scrollWidth<=d.clientWidth")
+        assert page.evaluate("document.body.scrollWidth<=innerWidth")
+    click("Lilac")
+    dialog.get_by_label("Compact toolbox").check()
+    dialog.get_by_label("Default video format").select_option("exact1080")
+    dialog.get_by_label("Default destination").select_option("folder")
+    click("Choose folder")
+    expect(dialog.get_by_text("Movies")).to_be_visible()
+    dialog.get_by_label("Remember last format", exact=False).uncheck()
+    dialog.get_by_label("Wi-Fi only", exact=True).check()
     page.locator("summary").filter(has_text="App updates").click()
     click("Check now")
-    expect(page.get_by_text("Update available · 5.2.18")).to_be_visible()
+    expect(page.get_by_text("Update available · 5.2.19")).to_be_visible()
     click("Download APK")
     expect(page.get_by_text("Update verification failed.", exact=False)).to_be_visible()
-    page.get_by_text("Update available · 5.2.18").click()
+    page.get_by_text("Update available · 5.2.19").click()
+    click("Done")
+    expect(page.locator(".hub-settings-button.has-update")).to_be_visible()
+    page.reload()
+    expect(page.locator("html")).to_have_attribute("data-accent", "Lilac")
+    expect(page.locator(".hub-compact")).to_be_visible()
+    page.screenshot(path=str(root / ".build/compact.png"))
+    launch("download")
+    expect(page.locator(".net-defaults")).to_contain_text("1080p only")
+    expect(page.locator(".net-defaults")).to_contain_text("Movies")
+    expect(page.get_by_label("Wi-Fi only", exact=True)).to_be_checked()
+    page.locator("textarea").fill("https://example.org/draft")
+    click("Settings")
+    expect(dialog.get_by_label("Default destination")).to_have_value("folder")
+    expect(dialog.get_by_label("Remember last format", exact=False)).not_to_be_checked()
+    dialog.get_by_label("Compact toolbox").uncheck()
+    click("Mint")
+    dialog.get_by_label("Default destination").select_option("library")
+    dialog.get_by_label("Default video format").select_option("1080")
+    dialog.get_by_label("Wi-Fi only", exact=True).uncheck()
+    click("Done")
+    expect(page.locator("textarea")).to_have_value("https://example.org/draft")
+    expect(page.get_by_label("Wi-Fi only", exact=True)).not_to_be_checked()
+    expect(page.locator(".net-defaults")).to_contain_text("MP4 up to 1080p")
+    page.screenshot(path=str(root / ".build/phone-download.png"))
+    page.evaluate("""() => {
+        let result='';
+        HubDownloads.reviewed=()=>result;
+        HubDownloads.collection=()=>{
+            result=JSON.stringify({title:'Travel',items:[1,2].map(i=>({
+                title:'Part '+i,host:'youtube.com',link:'https://youtube.com/shorts/'+i
+            }))}); return '';
+        };
+        HubDownloads.checkFormats=()=>{
+            result=JSON.stringify([1,2].map(i=>({host:'youtube.com',title:'Part '+i,
+                choices:['1080','720'].map(engine=>({
+                    engine,token:i+'-'+engine,quality:'MP4 up to '+engine+'p',
+                    sourceQuality:engine==='720'?'720×1280':'1080×1920',
+                    sourceBytes:engine==='720'?4000000:9000000,name:'movie.mp4'
+                }))}))); return '';
+        };
+        HubDownloads.enqueue=choices=>{window.queued=JSON.parse(choices);return ''};
+    }""")
+    page.locator("textarea").fill("https://youtube.com/playlist?list=public")
+    click("Load playlist")
+    click("Check qualities")
+    common = page.get_by_label("Set format for all 2 video pages")
+    common.select_option("720")
+    click("Settings")
+    dialog.get_by_label("Default video format").select_option("exact1080")
+    click("Done")
+    expect(common).to_have_value("720")
+    page.locator(".net-review").evaluate("el=>el.scrollIntoView({block:'start'})")
+    page.screenshot(path=str(root / ".build/phone-playlist.png"))
+    click("Download selected")
+    assert page.evaluate("queued.map(x=>x.token)") == ["1-720", "2-720"]
+    assert page.evaluate("localStorage.getItem('video-format')") == "exact1080"
+    click("All tools")
+    print(
+        "Settings persistence, native preferences, update controls and draft retention passed"
+    )
     page.locator(".hub-office").click()
     expect(page.get_by_label("Conversion")).to_have_value("pdf-to-word")
     click("All tools")
@@ -120,6 +199,7 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.17.apk") as apk, sync_playwright
     expect(page.locator(".hub-item")).to_have_count(8)
     page.evaluate("hubBack()")
     click("Pin Merge PDF")
+    expect(page.locator("#stats")).to_contain_text("1 pinned")
     click("Pinned")
     expect(page.locator(".hub-item")).to_have_count(1)
     page.reload()

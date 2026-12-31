@@ -3,6 +3,10 @@ import { formats } from './office.js';
 import catalog from './catalog.json';
 
 const paths = {
+  settings:
+    'M4 6h3m4 0h9M4 12h9m4 0h3M4 18h3m4 0h9M11 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0M17 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0M11 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0',
+  receipt: 'M5 3l3 2 4-2 4 2 3-2v18l-3-2-4 2-4-2-3 2zM9 9h6m-6 4h4',
+  arrow: 'M6 18 18 6M7 6h11v11',
   library: 'M3 4v16M8 4v16M13 5l4-1 4 15-4 1z',
   lists: 'M3 5h12M3 10h12M3 15h7M15 17a3 3 0 1 0 0 .1V7l6-2v4l-6 2',
   studio: 'M4 4h16v16H4zM4 9h16M8 4l3 5m3-5 3 5M10 12l5 3-5 3z',
@@ -127,6 +131,7 @@ export function dashboard({
   photos,
   converter,
   scanner,
+  direct,
   modal,
 }) {
   const home = block('stack hub-home'),
@@ -175,7 +180,10 @@ export function dashboard({
   const pair = btn('', () => go('transfers'), 'hub-pair');
   const nav = document.querySelector('nav');
   nav.hidden = true;
-  document.querySelector('header').replaceChildren(brand, back, pair, nav);
+  const settings = btn('', showSettings, 'hub-settings-button');
+  settings.setAttribute('aria-label', 'Settings');
+  settings.append(icon('settings'));
+  document.querySelector('header').replaceChildren(brand, back, pair, settings, nav);
   document.body.classList.add('has-hub');
   function launch(id, remote = false) {
     scroll = window.scrollY;
@@ -203,13 +211,19 @@ export function dashboard({
   }
   function symbol(id) {
     const dest = id === 'local-qr' ? 'qr' : route(id) || 'laptop';
-    return block('hub-icon ' + dest, icon(dest));
+    return block(
+      'hub-icon ' + (id === 'receipt' ? 'receipt' : dest),
+      icon(id === 'receipt' ? id : dest),
+    );
   }
   if (scanner)
     fast.push(['ocr', 'Scan & read', 'Searchable PDFs'], ['receipt', 'Receipts', 'Review & save CSV']);
   for (const [id, label, caption] of fast) {
     const button = btn('', () => launch(id), 'hub-fast');
-    button.append(symbol(id), block('grow', text('strong', label), text('small', caption)));
+    button.append(
+      block('row hub-tile-top', symbol(id), icon('arrow')),
+      block('grow', text('strong', label), text('small', caption)),
+    );
     cards.append(button);
   }
   if (converter) {
@@ -228,9 +242,10 @@ export function dashboard({
   );
   category.setAttribute('aria-label', 'Category');
   function paint() {
+    $('stats').textContent = tools.length + ' tools · ' + pins.size + ' pinned';
     const query = search.value.trim().toLowerCase();
     const remote = filter === 'Laptop';
-    cards.hidden = !!query || filter !== 'All' || !!category.value;
+    quick.hidden = !!query || filter !== 'All' || !!category.value;
     for (const b of filters.children) b.setAttribute('aria-pressed', String(b.textContent === filter));
     const shown = tools.filter(([id, name, group, desc]) => {
       if (category.value && category.value !== group) return false;
@@ -305,10 +320,68 @@ export function dashboard({
       }),
     );
   search.oninput = category.onchange = paint;
-  const updater = updates({ el, text, block, btn });
-  home.append(block('hub-search', icon('search'), search), filters);
-  if (updater) home.append(updater);
-  home.append(cards, heading, list);
+  const quick = block('stack hub-shortcuts', text('h2', 'Quick access'), cards);
+  const updater = updates({ el, text, block, btn, settings });
+  const palette = ['Mint', 'Sky', 'Lilac', 'Peach'];
+  const colors = block('hub-colors');
+  const compact = el('input', {
+    type: 'checkbox',
+    checked: localStorage.getItem('hub-compact') === 'on',
+  });
+  function applyAppearance(accent) {
+    document.documentElement.dataset.accent = accent;
+    document.body.classList.toggle('hub-compact', compact.checked);
+    for (const button of colors.children)
+      button.setAttribute('aria-pressed', String(button.textContent === accent));
+  }
+  for (const name of palette) {
+    const chip = btn(name, () => {
+      localStorage.setItem('hub-accent', name);
+      applyAppearance(name);
+    });
+    chip.dataset.accent = name;
+    colors.append(chip);
+  }
+  compact.onchange = () => {
+    localStorage.setItem('hub-compact', compact.checked ? 'on' : 'off');
+    applyAppearance(document.documentElement.dataset.accent);
+  };
+  const saved = localStorage.getItem('hub-accent');
+  applyAppearance(palette.includes(saved) ? saved : palette[0]);
+  function showSettings() {
+    const dialog = document.querySelector('dialog');
+    const appearance = block(
+      'stack hub-preferences',
+      text('h3', 'Appearance'),
+      text('small', 'Accent color'),
+      colors,
+      el('label', { className: 'row net-toggle' }, compact, 'Compact toolbox'),
+    );
+    const panel = block(
+      'stack hub-settings',
+      block(
+        'row',
+        text('h2', 'Settings'),
+        btn('Done', () => dialog.close(), 'primary'),
+      ),
+      appearance,
+      direct?.settings(),
+      updater,
+      text('small', 'Changes are saved on this phone.'),
+    );
+    modal(panel);
+    dialog.setAttribute('aria-label', 'Settings');
+    dialog.scrollTop = 0;
+    dialog.addEventListener(
+      'close',
+      () => {
+        dialog.removeAttribute('aria-label');
+        panel.remove();
+      },
+      { once: true },
+    );
+  }
+  home.append(block('hub-search', icon('search'), search), filters, quick, heading, list);
   return {
     header(view) {
       back.hidden = view === 'home';
@@ -318,7 +391,6 @@ export function dashboard({
       document.body.classList.toggle('at-home', back.hidden);
     },
     render() {
-      $('stats').textContent = 'Choose a tool or search by task';
       $('content').append(home);
       paint();
     },

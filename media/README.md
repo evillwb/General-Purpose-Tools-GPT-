@@ -1,5 +1,7 @@
 # GPT Hub media and Android build
 
+Android 5.2.18 adds a Settings panel, a compact toolbox and optional batch quality checks. Run `tests/network.py` to verify early review and selection token handling. The APK tests in `tests/dashboard.py` and `tests/downloader.py` check preference persistence, layout, batch selection, partial results and format availability using simulated Android bridges.
+
 Android 5.2.17 lets you retry a stopped video with a different format while keeping the original destination and queue entry. The native bridge checks the source without exposing the stored URL to the page. Run `python3 tests/network.py` to check destination retention, duplicates and stale reviews. The APK tests cover the retry dialog and portrait resolution ranking.
 
 Android 5.2.16 reports video and audio transfers, merging, conversion and saving separately in the download queue. The engine test checks progress events during a real local merge, and the phone UI test checks that processing clears the stream percentage and ETA.

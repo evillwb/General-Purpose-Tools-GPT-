@@ -1,14 +1,14 @@
-# GPT Hub preview for Android 5.2.17 and Windows 5.2.15
+# GPT Hub preview for Android 5.2.18 and Windows 5.2.15
 
 ## Update
 
-Install **GPT-Hub-5.2.17.apk** on an ARM64 phone over GPT Hub 5.2.16, GPT Hub 5.2.15, GPT Hub 5.2.14, GPT Hub 5.2.13, GPT Hub 5.2.12, GPT Hub 5.2.11, GPT Hub 5.2.10, GPT Hub 5.2.9, GPT Hub 5.2.8, GPT Hub 5.2.7, GPT Hub 5.2.6, GPT Hub 5.2.5, GPT Hub 5.2.4, GPT Hub 5.2.3, GPT Hub 5.2.2, GPT Hub 5.2.1, GPT Hub 5.2.0, GPT Hub 5.1.5 or GPT Hub Media 5.1.4. Keep the existing app installed so Android can preserve its private storage. If Android reports a signing conflict, cancel installation and check which package is installed before clearing anything. The original 5.1.1 phone app has its own identity and can remain installed.
+Install **GPT-Hub-5.2.18.apk** on an ARM64 phone over GPT Hub 5.2.17, GPT Hub 5.2.16, GPT Hub 5.2.15, GPT Hub 5.2.14, GPT Hub 5.2.13, GPT Hub 5.2.12, GPT Hub 5.2.11, GPT Hub 5.2.10, GPT Hub 5.2.9, GPT Hub 5.2.8, GPT Hub 5.2.7, GPT Hub 5.2.6, GPT Hub 5.2.5, GPT Hub 5.2.4, GPT Hub 5.2.3, GPT Hub 5.2.2, GPT Hub 5.2.1, GPT Hub 5.2.0, GPT Hub 5.1.5 or GPT Hub Media 5.1.4. Keep the existing app installed so Android can preserve its private storage. If Android reports a signing conflict, cancel installation and check which package is installed before clearing anything. The original 5.1.1 phone app has its own identity and can remain installed.
 
 Close the previous Windows app before launching **GPT-Hub-5.2.15.exe** on Windows x64. Both apps keep separate libraries. Existing Windows 5.1.5 installations still work with **Transfers** and **Laptop tools**. The **Downloads** tool works with the laptop switched off. Internet is required for checking links and downloading.
 
 For the first install, use the [Android download page](../ANDROID.md). On Windows, **Settings → Get Android app** displays a QR code for the public GitHub downloads folder.
 
-From Android 5.2.11, open **App updates → Check now**. Enable daily checks to read the GitHub checksum list on app launch once a day. Hub follows the **Wi-Fi only** preference in Downloads. Tap **Download APK** to fetch a newer version. Keep Hub open. It checks SHA-256, the package, version and signing certificate before opening the save picker. Open the saved APK in Android Files to install it. The check contacts GitHub and never uploads your library.
+Open **Settings → App updates → Check now**. In Android builds 5.2.11 through 5.2.17, open **App updates** from the home screen. Enable daily checks to read the GitHub checksum list on app launch once a day. Hub follows the **Wi-Fi only** preference in Downloads. Tap **Download APK** to fetch a newer version. Keep Hub open. It checks SHA-256, the package, version and signing certificate before opening the save picker. Open the saved APK in Android Files to install it. The check contacts GitHub and never uploads your library.
 
 ## Library and playlists
 
@@ -31,6 +31,15 @@ To update an existing playlist, choose it under **Destination playlist** and tap
 Open a playlist and tap **Select** to move a group to the top or bottom in its original playlist order. **Move to playlist** moves entries to another existing playlist after confirmation. **Add to playlist** keeps them in both. Neither action deletes media files.
 
 Both devices can import Hub playlist ZIPs offline. Older Hub archives use the ZIP filename and embedded media tags. The limit is 199 files and 512 MB including the index. Leave extra free space for the archive and imported files. Only Hub playlist ZIPs are supported here. Use the file manager to extract other archives.
+
+## Settings
+
+Tap the sliders at the top right of the Android toolbox or any of its built-in tools. Changes save on this phone. Tap **Done** or press Back to return to your current tool.
+
+- **Appearance** lets you choose Mint, Sky, Lilac or Peach. Turn on **Compact toolbox** for smaller shortcut tiles and a tool list without descriptions.
+- **Downloads** sets the video format and a destination for new reviews. For a folder, tap **Choose folder** and grant Android access to the location. Direct files use their original format. Queued tasks keep their own destination.
+- With **Remember last format and destination** on, the next download uses your latest choices. A mixed-format batch keeps your existing format default. Turn the switch off to keep your chosen defaults across downloads.
+- **Wi-Fi only** controls downloads, online checks and updates. The same switch appears in Downloads. **App updates** displays the installed version, daily check preference and manual update controls. A dot on the Settings button indicates an available update.
 
 ## Toolbox
 
@@ -153,11 +162,11 @@ On both devices, **Up to 1080p** allows lower resolutions. **1080p only** requir
 
 On **Android**, paste a single public video link and tap **Check links**, or choose **Options → Check available quality**. This checks the source online before queuing a download. Review the title, estimated source size when available and dimensions for each compatible preset. Selecting an unavailable saved format requires choosing another format before the job can start. **Refresh qualities** checks again. For capped MP4 presets, Android ranks available sources by the shorter edge first. For example, **Up to 1080p** prefers 720×1280 over 360×640 when those are the available sizes. Sizes are estimates before conversion. Availability can change by the time you download.
 
-**Download** still uses the saved preset immediately unless you have reviewed choices. Batches and playlists use presets without fetching format lists for every video. YouTube may require human verification even on a public video. Android Hub does not share a browser sign-in. Changing quality cannot resolve an access restriction.
+**Download** still uses the saved preset immediately unless you have reviewed choices. Use **Check selected** for a quick playlist review with presets, or **Check qualities** for an online format check. YouTube may require human verification even on a public video. Android Hub does not share a browser sign-in. Changing quality cannot resolve an access restriction.
 
 On **Android**, the first video page job unpacks tools to private storage. Allow extra free space for the engine, separate streams and the finished file. Internet is required. Public video pages use MP4 up to 1080p by default. Choose a lower resolution, 1440p, 2160p, original quality, MP3 or M4A under **Options**. These are requests. The site determines availability when the job runs. Original quality can merge separate tracks into MKV. Playback depends on the phone's codecs.
 
-1. In **Downloads**, paste a public HTTPS link or share it to **GPT Hub 5.2.17**. Tap **Download** for the displayed video preset and destination, or **Options** to review them. Direct files retain their original format by default. Shared links never start automatically.
+1. In **Downloads**, paste a public HTTPS link or share it to **GPT Hub 5.2.18**. Tap **Download** for the displayed video preset and destination, or **Options** to review them. Direct files retain their original format by default. Shared links never start automatically.
 2. Enable **Wi-Fi only** if you want to avoid mobile downloads. Choose **Check links**. Hub contacts the source and may check multiple media variants to identify file types and sizes. This uses some data even before saving.
 3. Review the available choices and select one per link. Uncheck any you want to skip. Original preserves the source. On compatible files you can extract an AAC track into M4A or repackage H.264 and AAC into MP4 without re-encoding. These options depend on the codecs present. Try Original if conversion fails.
 4. Choose **Offline library** for supported audio or video, or **Selected folder** for files such as PDFs and ZIPs. Use Android's folder picker to grant access to a folder you control. The folder is remembered for later jobs.
@@ -169,7 +178,7 @@ For a video with separate streams, the progress bar tracks one stream at a time.
 
 1. In **Downloads**, paste one public YouTube playlist, podcast feed or playlist URL, or paste multiple HTTPS links on separate lines. **Open list file** fills the box from a selected UTF-8 M3U, M3U8, PLS or TXT file. Use absolute HTTPS links in local files. You can edit the text before continuing.
 2. Choose **Load playlist**. Hub reads the index and shows up to 200 unique entries, ten at a time. Invalid links, duplicates and unsupported entries may be skipped. Pasted or local text is limited to 83,000 characters. Remote indexes are limited to 2 MiB per response.
-3. For supported video pages, set a common format during review or change individual choices. Use **Clear page** or uncheck individual items, then tap **Check selected**. The app checks only those links. Review formats and file sizes before choosing **Download selected**. Use **Check links** for a single direct file.
+3. Use **Clear page** or uncheck individual items. Tap **Check selected** for a quick review or **Check qualities** to look up each selected video in order. The latter takes longer and requires internet. Once one link finishes, **Review checked** stops the remaining checks and opens the results so far. **Cancel** discards the review and keeps your page selections. The common format menu offers choices usable across the reviewed videos. You can set individual formats instead. An unavailable video never blocks the others. The size estimate counts known source sizes before conversion and lists how many are unknown. Tap **Download selected** when ready.
 4. To build a playlist as you download, choose **Offline library** and select a playlist, or tap **+ New playlist**. You can also leave **Library only** selected. A folder destination saves separate files outside the library.
 5. Submitted items are marked on this page. Use **Next 10** for more. The review is temporary and resets when you replace the input or close the app. Submitted jobs keep their destination. Completed items join the chosen playlist as they import. Deleting the playlist leaves the files in the library.
 6. In **Playlists**, open a list to rename or duplicate it. Both copies share the same local media and can be edited independently.
