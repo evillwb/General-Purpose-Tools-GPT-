@@ -4,6 +4,10 @@ One private toolbox for a Windows laptop and Android Chrome. The Pi is an indepe
 
 ## GPT Hub 5.2.19
 
+[Download Windows x64 5.2.19 (264 MB ZIP)](https://codeload.github.com/evillwb/General-Purpose-Tools-GPT-/zip/refs/heads/windows-5.2.19)
+
+Choose **Extract All**, open the folder and double-click **Create GPT Hub.cmd**. Windows PowerShell joins the six parts locally and verifies the EXE checksum. After verification, open **GPT-Hub-5.2.19.exe**. The desktop app requires Microsoft Edge WebView2 Runtime.
+
 Run the updated Hub on your laptop or Pi to use the shared features. Installing the Android APK alone updates phone features and the paired dashboard. The signed Android APK is available on GitHub. [Download GPT Hub 5.2.19 for Android](ANDROID.md).
 
 - **Android sharing** routes text links to Downloader and images or PDFs to offline Scan. Choose Read text to run English OCR. Under Transfers, save the Home LAN address and the HTTPS Tailscale Serve address, for example `https://host.tailnet.ts.net:8770`. Use the PIN only on a trusted home network. The app probes LAN when pairing and falls back to Serve if unreachable. Leave the PIN empty for Serve only. Follow the [private server setup](systemd/README.md) and configure the allowed login first.
@@ -14,7 +18,7 @@ Run the updated Hub on your laptop or Pi to use the shared features. Installing 
 - **Universal Downloader** can watch a public YouTube playlist. Check for new items reviews up to 200 entries and filters successful downloads recorded by this version. Removing history also removes that deduplication record. A check only retrieves metadata.
 - **Media → Transfers** lets the laptop publish playlist names and track hashes. Pair the phone, refresh downloads and import a published list. The library reuses matching local tracks and requests missing files while they remain available in download history. For files outside history use playlist ZIP transfer.
 
-## Published Android 5.2.18 and Windows 5.2.15 preview
+## Android and Windows features
 
 Open **Settings → Get Android app** in Windows to scan the GitHub QR code. On Android, open **Settings → App updates** for signed updates. Daily GitHub checks are opt-in.
 
