@@ -279,7 +279,7 @@ def android():
             env=env,
         )
         key.chmod(0o600)
-    apk = OUT / "GPT-Hub-5.2.19.apk"
+    apk = OUT / "GPT-Hub-5.2.20.apk"
     run(
         t / "apksigner",
         "sign",

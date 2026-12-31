@@ -1209,17 +1209,20 @@ async function openSettings() {
   const names = h('datalist', {id: 'model-names'});
   const model = h('input', {type: 'text', value: current.ai_model, list: 'model-names', placeholder: 'Empty = first available model', autocomplete: 'off'});
   const key = h('input', {type: 'password', autocomplete: 'new-password', placeholder: current.ai_api_key_set ? `Saved ${current.ai_api_key_hint}` : 'Not needed for Ollama'});
+  const spotify=['spotify_client_id','spotify_client_secret','spotify_access_token'].map(name=>h('input',{name,type:'password',autocomplete:'new-password',placeholder:current[name+'_set']?'Saved':'Optional'}));
   const google = h('textarea', {rows: 3, placeholder: current.google_service_account_set ? 'Saved: ' + current.google_service_account_email : 'Paste the service account JSON'});
   const note = h('p', {role: 'status'});
   provider.addEventListener('change', () => { url.value = current.providers[provider.value]; model.value = ''; });
   const put = body => api('/api/settings', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
   async function save(extra = {}) {
     const body = {whisper_model:whisper.value,whisper_device:device.value,ai_provider: provider.value, ai_base_url: url.value, ai_model: model.value, ...extra};
+    for(const input of spotify)if(input.value)body[input.name]=input.value;
     if (key.value) body.ai_api_key = key.value;
     // A saved key belongs to one service, so never send it to a different one.
     else if (url.value.replace(/\/+$/, '') !== current.ai_base_url) body.ai_api_key = '';
     if (google.value.trim()) body.google_service_account_json = google.value;
     current = await put(body);
+    for(const input of spotify){input.value='';input.placeholder=current[input.name+'_set']?'Saved':'Optional'}
     key.value = google.value = '';
     url.value = current.ai_base_url;
     key.placeholder = current.ai_api_key_set ? `Saved ${current.ai_api_key_hint}` : 'No key saved';
@@ -1228,6 +1231,8 @@ async function openSettings() {
   const attempt = action => async e => { try { note.className = 'good'; note.textContent = await action(e); } catch (error) { note.className = 'bad'; note.textContent = error.message; } };
   const field = (label, input, help) => h('label', {class: 'field'}, h('span', {}, label), input, help ? h('small', {class: 'muted'}, help) : null);
   openDialog('Settings',
+    h('h3',{},'Spotify playlist metadata'),...spotify.map((input,i)=>field(['Client ID','Client secret','User access token for private playlists'][i],input)),
+    h('button',{onclick:attempt(async()=>{for(const input of spotify)input.value='';await save(Object.fromEntries(spotify.map(input=>[input.name,''])));return 'Spotify credentials removed.'})},'Remove Spotify credentials'),
     h('h3',{},'Whisper'),field('Model size',whisper,'Models download on first use.'),field('Device',device),
     h('h3', {}, 'AI'), field('Service', provider), field('Endpoint', url), field('Model', model), names,
     field('API key', key, 'Leave empty to keep the saved key. Changing the endpoint removes it.'),

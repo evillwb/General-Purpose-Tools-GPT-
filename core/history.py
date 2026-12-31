@@ -163,7 +163,7 @@ class DownloadHistory:
                     continue
                 db.execute("DELETE FROM downloads WHERE id=?", (row["id"],))
                 job = queue.jobs.get(row["job"])
-                if job and job.tool in ("download", "anime") and job.status == "done":
+                if job and job.tool in ("download", "anime", "spotify-import") and job.status == "done":
                     for item in job.files:
                         if item.history_id == row["id"]:
                             item.deleted = True

@@ -112,10 +112,16 @@ export async function openPlaylistZip(file, supported, signal) {
         entry && /^\d{3} - .+\.[a-zA-Z0-9]+$/.test(entry.filename) && supported.test(entry.filename),
       );
       entries.delete(entry.filename);
+      const side = entries.get(entry.filename.replace(/\.[^.]+$/, '.lrc'));
+      if (side) {
+        requireValid(side.uncompressedSize <= 256000);
+        entries.delete(side.filename);
+      }
       seen.add(id);
       rows.push({
         id,
         tags,
+        lyrics: side ? async () => (await extract(side, null, 'text/plain', signal)).text() : null,
         name: entry.filename.slice(6),
         size: entry.uncompressedSize,
         read: (type, progress) => extract(entry, id, type, signal, progress),

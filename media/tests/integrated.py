@@ -126,7 +126,7 @@ with TemporaryDirectory() as directory:
             # Exercise the exact paired dashboard HTML shipped inside the signed APK.
             from zipfile import ZipFile
 
-            apk = ROOT / "media/.build/release/GPT-Hub-5.2.19.apk"
+            apk = ROOT / "media/.build/release/GPT-Hub-5.2.20.apk"
             with ZipFile(apk) as package:
                 dashboard = package.read("assets/tools/index.html")
             phone = browser.new_page(viewport=dict(width=360, height=780))
@@ -160,6 +160,94 @@ with TemporaryDirectory() as directory:
             phone.get_by_role("button", name="Save offline").click()
             phone.wait_for_url(url + "/back-to-library?action=1")
             print("Paired dashboard returned to the correct media history entry")
+
+            page = browser.new_page(viewport=dict(width=1280, height=850))
+            page.set_default_timeout(10000)
+            page.goto(url + "/media.html")
+            locate = page.locator
+
+            def click(sel, label):
+                locate(sel).get_by_role("button", name=label, exact=True).click()
+
+            locate("#files").set_input_files(
+                dict(
+                    name="Artist - Signal.wav",
+                    mimeType="audio/wav",
+                    buffer=path.read_bytes(),
+                )
+            )
+            locate(".track .name").first.click()
+            locate(".cover-button").click()
+            click(".now-sheet", "Lyrics")
+            locate(".lyric-tools input[type=file]").set_input_files(
+                dict(
+                    name="test.lrc",
+                    mimeType="text/plain",
+                    buffer=b"[00:00.00][00:08.00]First\n[00:00.00]Second\n[00:10.00]Third",
+                )
+            )
+            expect(locate(".lyric")).to_have_count(4)
+            expect(locate(".lyric small")).to_have_text("Second")
+            with page.expect_response(
+                lambda r: (
+                    "/api/library/lyrics/" in r.url
+                    and r.request.method == "PUT"
+                    and r.request.post_data_json["offset_ms"] == 250
+                )
+            ):
+                click(".lyric-tools", "+0.25s")
+            page.eval_on_selector("video", "e=>e.pause()")
+            locate(".lyric").last.click()
+            assert (
+                abs(page.eval_on_selector("video", "e=>e.currentTime") - 10.25) < 0.05
+            )
+            page.reload()
+            locate(".track .name").first.click()
+            locate(".cover-button").click()
+            click(".now-sheet", "Lyrics")
+            expect(locate(".lyric.dots")).to_have_count(1)
+            page.set_viewport_size(dict(width=390, height=844))
+            assert page.evaluate("document.body.scrollWidth<=innerWidth")
+            page.reload()
+            click(".music-hero", "Import Playlist")
+            click("#editor", "Upload CSV (Exportify)")
+            locate("#editor input[accept*=csv]").set_input_files(
+                dict(
+                    name="Test.csv",
+                    mimeType="text/csv",
+                    buffer=b"Track Name,Artist Name(s),Album Name,Duration (ms)\nSignal,Artist,Test,14000",
+                )
+            )
+            click("#editor", "Match Preview")
+            expect(locate(".match-pill")).to_have_text("Already in Library")
+            locate("#editor label input[type=checkbox]").first.uncheck()
+            click("#editor", "Import Playlist")
+            expect(locate("#editor")).to_be_hidden()
+
+            with page.expect_download() as full:
+                page.get_by_role("button", name="Save playlist ZIP", exact=True).click()
+            with ZipFile(full.value.path()) as z:
+                side = next(x for x in z.namelist() if x.endswith(".lrc"))
+                assert b"[offset:250]" in z.read(side)
+            receiver = browser.new_page()
+            receiver.goto(page.url)
+            receiver.context.set_offline(True)
+            receiver.get_by_role("button", name="Playlists", exact=True).click()
+            receiver.locator("#tools input[type=file]").set_input_files(
+                dict(
+                    name="Offline.zip",
+                    mimeType="application/zip",
+                    buffer=full.value.path().read_bytes(),
+                )
+            )
+            receiver.get_by_role("button", name="Import selected", exact=True).click()
+            receiver.locator(".track .name").first.click(timeout=8000)
+            receiver.locator(".cover-button").click()
+            receiver.locator(".now-sheet").get_by_role(
+                "button", name="Lyrics", exact=True
+            ).click()
+            expect(receiver.locator(".lyric small")).to_have_text("Second")
+            print("Offline ZIP lyrics passed")
             browser.close()
     finally:
         server.should_exit = True

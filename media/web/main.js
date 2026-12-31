@@ -1,3 +1,4 @@
+import { parseLyrics } from './lyrics.js';
 import { openPlaylistZip } from './playlist-zip.js';
 import { normalize, matches, exportList, exportZip, previewImport, backup } from './library-files.js';
 import { scans } from './scans.js';
@@ -90,10 +91,10 @@ let db,
 const selected = () => lists.find((x) => x.id === listId);
 function openDB() {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open('gpt-hub-media', 1);
+    const req = indexedDB.open('gpt-hub-media', 2);
     req.onupgradeneeded = () => {
-      for (const name of ['songs', 'bodies', 'lists', 'queue', 'parts'])
-        req.result.createObjectStore(name);
+      for (const name of ['songs', 'bodies', 'lists', 'queue', 'parts', 'lyrics'])
+        if (!req.result.objectStoreNames.contains(name)) req.result.createObjectStore(name);
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -485,6 +486,7 @@ let songIndex = new Map();
 const songById = (id) => songIndex.get(id);
 function labelPlayer() {
   const s = songById(current);
+  updatePlayer(s);
   $('playing').textContent = s?.title || '';
   $('by').textContent = s ? [s.artist, s.album].filter(Boolean).join(' · ') : '';
   document
@@ -537,14 +539,21 @@ async function play(id, sequence) {
 function step(delta, auto = false) {
   const ids = order.filter(songById),
     idx = ids.indexOf(current) + delta;
-  if (!ids.length || (auto && idx >= ids.length)) return;
+  if (!ids.length || (auto && repeat === 'off' && idx >= ids.length)) return;
   play(ids[(idx + ids.length) % ids.length]).catch(fail);
 }
-$('close').onclick = stop;
+$('close').onclick = () => {
+  sheet.hidden = true;
+  stop();
+};
 $('prev').onclick = () => step(-1);
 $('next').onclick = () => step(1);
+let repeat = 'off';
 $('loop').onclick = () => {
-  $('loop').setAttribute('aria-pressed', String((media.loop = !media.loop)));
+  repeat = { off: 'all', all: 'one', one: 'off' }[repeat];
+  media.loop = repeat === 'one';
+  $('loop').textContent = 'Repeat · ' + repeat;
+  $('loop').setAttribute('aria-pressed', String(repeat !== 'off'));
 };
 media.onended = () => {
   remember();
@@ -882,6 +891,21 @@ async function importArchive(file) {
             const body = await row.read(mediaType(row.name), (n) => (progress.value = completed + n));
             completed += row.size;
             const existing = await read('songs', row.id);
+            if (row.lyrics && !(await read('lyrics', row.id))) {
+              const { lrc, offsetMs } = parseLyrics(await row.lyrics());
+              changes.push([
+                'lyrics',
+                row.id,
+                {
+                  trackId: row.id,
+                  lrc,
+                  offsetMs,
+                  updatedAt: Date.now() / 1000,
+                  source: 'manual',
+                  local: true,
+                },
+              ]);
+            }
             if (existing) {
               if (existing.size !== row.size) throw Error('Existing file size does not match.');
               reused++;
@@ -1143,7 +1167,7 @@ function tracks() {
       tracks();
     };
     const star = btn(
-      s.favorite ? '★' : '☆',
+      s.favorite ? '♥' : '♡',
       async () => {
         await write(['songs', s.id, { ...s, favorite: !s.favorite }]);
         songs = await read('songs');
@@ -1176,6 +1200,7 @@ function tracks() {
       ),
       picking ? text('small', s.name.split('.').pop().toUpperCase()) : star,
       picking ? null : btn('Edit', () => edit(s)),
+      picking ? null : btn('•••', () => queueActions(s), 'track-actions'),
     );
     if (picking && picked.has(s.id)) t.classList.add('marked');
     t.dataset.id = s.id;
@@ -1257,6 +1282,7 @@ function render() {
     content = $('content');
   if (listId && !list) listId = null;
   home?.header(view);
+  libraryNav(list);
   $('title').textContent =
     list?.name ||
     tabs[view] ||
@@ -1352,14 +1378,6 @@ function render() {
         },
         picking ? 'primary' : '',
       ),
-      btn('Shuffle', () => {
-        const ids = filtered().map((x) => x.id);
-        for (let i = ids.length - 1; i > 0; i--) {
-          const j = Math.floor(Math.random() * (i + 1));
-          [ids[i], ids[j]] = [ids[j], ids[i]];
-        }
-        if (ids.length) return play(ids[0], ids);
-      }),
     ),
   );
   tracks();
@@ -1424,6 +1442,8 @@ async function connect(address, pin, tail = '') {
         const hashes = new Map(manifest.tracks.map((t) => [t.job + '-' + t.track_id, t.sha256]));
         for (const row of history) row.sha256 = hashes.get(keyOf(row));
         remoteLists = manifest.playlists;
+        lyricStamps = manifest.lyrics || {};
+        for (const song of songs) await pullLyrics(song.id).catch(() => {});
       } catch {} // Older hosts support history only.
     }
     connected = true;
@@ -1614,8 +1634,8 @@ function transfers() {
       const missing = available.filter((row) => list.ids.includes(row.sha256));
       const box = block(
         'box stack',
-        text('strong', list.name + ' · ' + missing.length + ' new files available'),
-        btn('Import playlist', async () => {
+        text('strong', list.name + ' · ' + (missing.length ? 'Hub Only' : 'Cached on Device')),
+        btn('Download Playlist to Device', async () => {
           if (busy) return;
           if (missing.length) await runQueue(missing.map((r) => ({ ...r, offset: 0 })));
           const ids = list.ids.filter((id) => songs.some((s) => s.id === id));
@@ -1782,6 +1802,7 @@ async function runQueue(rows, recover = false) {
       const blob = native ? await androidCopy(q) : await desktopCopy(q);
       if (blob.size !== q.size) throw Error('Incomplete file. Try resuming.');
       if (await importFile(blob, q.name, null, keyOf(q), q.sha256)) added++;
+      if (q.sha256) await pullLyrics(q.sha256).catch(() => {});
       await clearRow(q);
       await refresh();
     }
@@ -1878,4 +1899,686 @@ async function start() {
   window.receiveScan();
   if (pending.length) note('Open Transfers to resume unfinished downloads.');
 }
+
+const sidebar = block('music-nav'),
+  hero = block('music-hero'),
+  bar = $('player'),
+  coverButton = btn('♫', () => expand('cover'), 'cover-button');
+document.querySelector('main').before(sidebar);
+$('tools').before(hero);
+const panel = block('now-panel'),
+  sheet = block(
+    'now-sheet',
+    block(
+      'row',
+      btn('↓ Close', () => (sheet.hidden = true)),
+      btn('Now playing', () => expand('cover')),
+      btn('Lyrics', () => expand('lyrics')),
+      btn('Up Next', () => expand('queue')),
+      btn('Sleep', () => expand('sleep')),
+    ),
+    panel,
+  );
+sheet.hidden = true;
+document.body.append(sheet);
+let mode = 'cover',
+  sleepTimer,
+  lyricStamps = {},
+  syncLine = () => {};
+const playPause = () => (media.paused ? media.play() : media.pause());
+const togglePlay = btn('Play', playPause, 'primary play-toggle');
+media.addEventListener('play', () => (togglePlay.textContent = 'Pause'));
+media.addEventListener('pause', () => (togglePlay.textContent = 'Play'));
+bar.querySelector('.row').prepend(coverButton);
+$('prev').after(togglePlay);
+$('loop').after(
+  btn('Lyrics', () => expand('lyrics'), 'bar-extra'),
+  btn('Up Next', () => expand('queue'), 'bar-extra'),
+);
+$('playing').parentNode.onclick = () => expand('cover');
+function libraryNav(list) {
+  const active = ['library', 'lists'].includes(view);
+  document.body.classList.toggle('music-view', active);
+  sidebar.hidden = !active;
+  hero.hidden = !active || (!list && view !== 'library');
+  if (!active) return;
+  const liked = () => {
+    go('library');
+    kind = 'favorites';
+    render();
+  };
+  sidebar.replaceChildren(
+    btn('All tracks', () => go('library')),
+    btn('♥ Liked Songs', liked),
+    btn('Browse playlists', () => go('lists')),
+    integrated || native?.libraryRequest
+      ? btn('Import Playlist', importSpotify, 'primary')
+      : btn('Import playlist ZIP', () => go('lists')),
+    ...lists.map((l) => btn('♫ ' + l.name, () => go('lists', l.id))),
+  );
+  const title = list?.name || (kind === 'favorites' ? 'Liked Songs' : 'Your library');
+  const first = filtered()[0];
+  hero.replaceChildren(
+    artwork(first),
+    block(
+      'stack',
+      text('small', 'Cached on Device'),
+      text('h2', title),
+      block(
+        'row',
+        btn(
+          'Play',
+          () => {
+            const ids = filtered().map((s) => s.id);
+            if (ids.length) return play(ids[0], ids);
+          },
+          'primary',
+        ),
+        btn('Shuffle', shuffleLibrary),
+        integrated || native?.libraryRequest
+          ? btn('Import Playlist', importSpotify, 'mobile-import')
+          : null,
+      ),
+    ),
+  );
+}
+function shuffleLibrary() {
+  const ids = filtered().map((s) => s.id);
+  for (let i = ids.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+  }
+  if (ids.length) return play(ids[0], ids);
+}
+function queueActions(song) {
+  function add(next) {
+    dialog.close();
+    if (!current) return play(song.id, [song.id]);
+    if (current === song.id) return;
+    order = order.filter((id) => id !== song.id);
+    order.splice(next ? order.indexOf(current) + 1 : order.length, 0, song.id);
+    note(song.title + ' added to Up Next.');
+  }
+  modal(
+    text('h2', song.title),
+    btn('Play Next', () => add(true)),
+    btn('Add to Queue', () => add(false)),
+  );
+}
+function updatePlayer(song) {
+  syncLine = () => {};
+  if (!song) {
+    if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;
+    return;
+  }
+  coverButton.replaceChildren(artwork(song));
+  sheet.style.removeProperty('--cover');
+  if (song.art) {
+    const img = new Image();
+    img.onload = () => {
+      if (current !== song.id) return;
+      const c = document.createElement('canvas');
+      c.width = c.height = 16;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(img, 0, 0, 16, 16);
+      const pixels = ctx.getImageData(0, 0, 16, 16).data,
+        bins = new Map();
+      for (let i = 0; i < pixels.length; i += 4) {
+        const color = Array.from(pixels.slice(i, i + 3), (x) => Math.floor(x / 32) * 32).join(' ');
+        bins.set(color, (bins.get(color) || 0) + 1);
+      }
+      sheet.style.setProperty('--cover', 'rgb(' + [...bins].sort((a, b) => b[1] - a[1])[0][0] + ')');
+    };
+    img.src = song.art;
+  }
+  if ('mediaSession' in navigator && window.MediaMetadata) {
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: song.title,
+      artist: song.artist,
+      album: song.album,
+      artwork: song.art ? [{ src: song.art }] : [],
+    });
+    for (const [key, fn] of Object.entries({
+      play: () => media.play(),
+      pause: () => media.pause(),
+      nexttrack: () => step(1),
+      previoustrack: () => step(-1),
+      seekto: (e) => (media.currentTime = e.seekTime),
+    })) {
+      try {
+        navigator.mediaSession.setActionHandler(key, fn);
+      } catch {}
+    }
+  }
+  if (!sheet.hidden) expand(mode);
+}
+let startTouch;
+sheet.ontouchstart = (e) => (startTouch = e.touches[0]);
+sheet.ontouchend = (e) => {
+  const p = e.changedTouches[0];
+  if (!startTouch || mode !== 'cover') return;
+  const dx = p.clientX - startTouch.clientX;
+  if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(p.clientY - startTouch.clientY) * 2)
+    step(dx < 0 ? 1 : -1);
+};
+function expand(next) {
+  const song = songById(current);
+  if (!song) return;
+  mode = next;
+  sheet.hidden = false;
+  syncLine = () => {};
+  panel.replaceChildren();
+  if (mode === 'lyrics') return lyricView(song).catch(fail);
+  if (mode === 'cover') {
+    panel.append(
+      block(
+        'now-cover',
+        artwork(song),
+        text('h2', song.title),
+        text('p', song.artist),
+        btn(song.favorite ? '♥ Liked' : '♡ Like', async () => {
+          await saveTags(song, { favorite: !song.favorite });
+        }),
+      ),
+    );
+  } else if (mode === 'queue') {
+    order = order.filter(songById);
+    const first = order.indexOf(current) + 1;
+    panel.append(text('h2', 'Up Next'));
+    order.slice(first).forEach((id, n) => {
+      const index = first + n;
+      const move = (d) => {
+        if (index + d < first || index + d >= order.length) return;
+        order.splice(index + d, 0, ...order.splice(index, 1));
+        expand(mode);
+      };
+      panel.append(
+        block(
+          'row',
+          btn(songById(id).title, () => play(id), 'grow'),
+          btn('↑', () => move(-1)),
+          btn('↓', () => move(1)),
+        ),
+      );
+    });
+    if (first >= order.length) panel.append(text('p', 'Queue empty'));
+  } else {
+    panel.append(
+      text('h2', 'Sleep timer'),
+      ...[15, 30, 45, 60, 0].map((m) =>
+        btn(m ? m + ' min' : 'Cancel timer', () => {
+          clearTimeout(sleepTimer);
+          if (m) sleepTimer = setTimeout(() => media.pause(), m * 60000);
+          panel.replaceChildren(
+            text('p', m ? 'Playback stops in ' + m + ' minutes.' : 'Timer cancelled.'),
+          );
+        }),
+      ),
+    );
+  }
+}
+const pendingRequests = new Map();
+window.libraryReply = (id, status, data) => {
+  const callback = pendingRequests.get(id);
+  if (callback) {
+    pendingRequests.delete(id);
+    callback(status, data);
+  }
+};
+async function hub(path, body, method = 'POST') {
+  if (native && body !== undefined) {
+    if (!native.paired()) throw Error('Pair your Hub in Transfers first.');
+    return new Promise((resolve, reject) => {
+      const key = crypto.randomUUID();
+      const timeout = setTimeout(() => {
+        pendingRequests.delete(key);
+        reject(Error('Hub timed out.'));
+      }, 65000);
+      pendingRequests.set(key, (status, raw) => {
+        clearTimeout(timeout);
+        try {
+          const result = JSON.parse(raw);
+          if (status >= 200 && status < 300) resolve(result);
+          else
+            reject(Error(typeof result.detail === 'string' ? result.detail : 'Check your paired Hub.'));
+        } catch {
+          reject(Error('Hub request failed.'));
+        }
+      });
+      if (!native.libraryRequest(key, path, method, JSON.stringify(body)))
+        window.libraryReply(key, 400, '{}');
+    });
+  }
+  const form = body instanceof FormData;
+  const res = await fetch(
+    '/api/library/' + path,
+    body === undefined
+      ? {}
+      : {
+          method,
+          headers: form ? {} : { 'Content-Type': 'application/json' },
+          body: form ? body : JSON.stringify(body),
+        },
+  );
+  const data = await res.json();
+  if (!res.ok)
+    throw Error(typeof data.detail === 'string' ? data.detail : 'Check the Hub connection and input.');
+  return data;
+}
+async function pullLyrics(id, force = false) {
+  const cached = await read('lyrics', id);
+  if (!force && (!lyricStamps[id] || cached?.local || cached?.updatedAt >= lyricStamps[id])) return;
+  const value = await hub('lyrics/' + id);
+  if (
+    cached?.updatedAt === value.updated_at ||
+    (await read('lyrics', id))?.updatedAt !== cached?.updatedAt
+  )
+    return;
+  await write([
+    'lyrics',
+    id,
+    {
+      trackId: id,
+      lrc: value.lrc,
+      offsetMs: value.offset_ms,
+      source: value.source,
+      updatedAt: value.updated_at,
+    },
+  ]);
+  if (id === current && mode === 'lyrics' && !sheet.hidden) expand(mode);
+}
+function monitor(job, progress) {
+  return new Promise((resolve, reject) => {
+    const path = '/api/jobs/' + job.id;
+    let stream;
+    function update(state) {
+      progress.textContent = state.message + ' · ' + state.progress + '%';
+      if (['queued', 'running'].includes(state.status)) return false;
+      stream?.close();
+      if (state.status === 'done') resolve(state);
+      else reject(Error(state.error || state.message));
+      return true;
+    }
+    async function poll() {
+      try {
+        const r = await fetch(path);
+        if (!r.ok) throw Error('Job unavailable.');
+        if (!update(await r.json())) setTimeout(poll, 900);
+      } catch (e) {
+        reject(e);
+      }
+    }
+    if (native || !window.EventSource || location.hostname === 'gpt-hub.invalid') return poll();
+    stream = new EventSource(path + '/events');
+    stream.onmessage = (e) => update(JSON.parse(e.data));
+    stream.onerror = () => {
+      stream.close();
+      poll();
+    };
+  });
+}
+media.addEventListener('timeupdate', () => syncLine());
+let revision = 0;
+const checkedLyrics = new Set();
+async function lyricView(song) {
+  const version = ++revision,
+    id = song.id;
+  const record = (await read('lyrics', id)) || { lrc: '', offsetMs: 0, source: 'manual' };
+  if (version !== revision || id !== current || mode !== 'lyrics') return;
+  if (integrated && !record.local && !checkedLyrics.has(id)) {
+    checkedLyrics.add(id);
+    pullLyrics(id, true).catch(() => checkedLyrics.delete(id));
+  }
+  const status = text('small', ''),
+    scroller = block('lyric-lines'),
+    toolbar = block('row lyric-tools');
+  const action = (fn) => async () => {
+    try {
+      await fn();
+    } catch (e) {
+      status.textContent = e.message;
+    }
+  };
+  async function save(lrc, offsetMs, source = 'manual') {
+    if (!lrc.trim() || lrc.length > 60000) throw Error('Choose lyrics up to 60,000 characters.');
+    const local = { trackId: id, lrc, offsetMs, source, updatedAt: Date.now() / 1000, local: true };
+    await write(['lyrics', id, local]);
+    if (integrated || (native?.paired?.() && native?.libraryRequest)) {
+      try {
+        const row = await hub('lyrics/' + id, { lrc, offset_ms: offsetMs, source }, 'PUT');
+        await write([
+          'lyrics',
+          id,
+          (existing) =>
+            existing?.updatedAt === local.updatedAt
+              ? { ...local, local: false, updatedAt: row.updated_at }
+              : existing,
+        ]);
+      } catch {
+        note('Lyrics saved on this device.');
+      }
+    }
+    if (current === id && mode === 'lyrics') expand(mode);
+  }
+  const upload = el('input', {
+    type: 'file',
+    accept: '.lrc,.srt',
+    hidden: true,
+    onchange: action(async () => {
+      const f = upload.files[0];
+      if (!f) return;
+      if (f.size > 256000) throw Error('Lyrics file too large.');
+      const parsed = parseLyrics(await f.text());
+      await save(parsed.lrc, parsed.offsetMs);
+    }),
+  });
+  const nudge = (d) =>
+    save(record.lrc, Math.max(-10000, Math.min(10000, record.offsetMs + d)), record.source);
+  toolbar.append(
+    upload,
+    btn('Import LRC / SRT', () => upload.click()),
+    btn('Edit', () => {
+      const editor = el('textarea', { rows: 12, value: record.lrc, maxLength: 60000 });
+      panel.replaceChildren(
+        editor,
+        btn(
+          'Save',
+          action(() => save(parseLyrics(editor.value).lrc, record.offsetMs)),
+        ),
+        btn('Cancel', () => expand('lyrics')),
+        status,
+      );
+    }),
+    btn(
+      '−0.25s',
+      action(() => nudge(-250)),
+    ),
+    text('small', record.offsetMs / 1000 + 's'),
+    btn(
+      '+0.25s',
+      action(() => nudge(250)),
+    ),
+  );
+  if (integrated || (native?.paired?.() && native?.libraryRequest)) {
+    const isolate = el('input', { type: 'checkbox' });
+    toolbar.append(
+      btn(
+        'Auto-fetch · LRCLIB',
+        action(async () => {
+          const data = await hub('lyrics/lookup', {
+            track_name: song.title,
+            artist_name: song.artist,
+            duration: song.seconds,
+          });
+          if (!data.found) throw Error('Offline or no matching lyrics.');
+          await save(data.synced_lyrics || data.plain_lyrics, 0, 'lrclib');
+        }),
+      ),
+      el('label', {}, isolate, ' Isolate vocals'),
+      btn(
+        'Generate · Whisper',
+        action(async () => {
+          const form = new FormData();
+          form.append('track_id', id);
+          form.append('isolate_vocals', String(isolate.checked));
+          if (!native) form.append('file', await read('bodies', id), 'audio.bin');
+          await monitor(
+            await hub(
+              'lyrics/generate',
+              native ? { track_id: id, isolate_vocals: isolate.checked } : form,
+            ),
+            status,
+          );
+          await pullLyrics(id, true);
+        }),
+      ),
+    );
+  }
+  let last = -1,
+    resumeTimer,
+    paused = 0;
+  const back = btn(
+    'Back to current line',
+    () => {
+      paused = 0;
+      last = -1;
+      syncLine();
+    },
+    'back-line',
+  );
+  back.hidden = true;
+  const { lines } = parseLyrics(record.lrc);
+  panel.replaceChildren(toolbar, status, scroller, back);
+  if (!lines.length) {
+    scroller.append(text('pre', record.lrc || 'Import timed lyrics or add your own.'));
+    return;
+  }
+  const nodes = lines.map((line) => {
+    const b = btn(
+      '',
+      () => {
+        media.currentTime = Math.max(0, (line.at + record.offsetMs) / 1000);
+        paused = 0;
+        last = -1;
+        syncLine();
+      },
+      'lyric' + (line.break ? ' dots' : ''),
+    );
+    b.append(line.parts[0], ...line.parts.slice(1).map((t) => text('small', t)));
+    return b;
+  });
+  scroller.append(...nodes);
+  for (const event of ['wheel', 'touchmove', 'pointerdown', 'keydown'])
+    scroller.addEventListener(
+      event,
+      () => {
+        paused = Date.now() + 4000;
+        clearTimeout(resumeTimer);
+        resumeTimer = setTimeout(() => {
+          if (version === revision && mode === 'lyrics') {
+            paused = 0;
+            syncLine();
+          }
+        }, 4000);
+        back.hidden = false;
+      },
+      { passive: true },
+    );
+  syncLine = () => {
+    if (sheet.hidden) return;
+    const manual = Date.now() < paused;
+    let lo = 0,
+      hi = lines.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (lines[mid].at <= media.currentTime * 1000 - record.offsetMs) lo = mid + 1;
+      else hi = mid;
+    }
+    const index = lo - 1;
+    if (index === last && (manual || back.hidden)) return;
+    last = index;
+    back.hidden = !manual;
+    nodes.forEach((n, i) => {
+      n.classList.toggle('past', i < index);
+      n.classList.toggle('singing', i === index);
+    });
+    if (!manual) nodes[Math.max(0, index)].scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+  syncLine();
+}
 start().catch(fail);
+
+function importSpotify() {
+  const url = el('input', { type: 'url', placeholder: 'https://open.spotify.com/playlist/…' });
+  const csv = el('input', { type: 'file', accept: '.csv,text/csv', hidden: true });
+  const audio = el('input', {
+    type: 'file',
+    accept: '.mp3,.m4a,.wav,.flac,.ogg,.opus,.aac',
+    multiple: true,
+  });
+  const result = block('stack'),
+    status = text('small', '');
+  const cover = el('input', { type: 'file', accept: 'image/jpeg,image/png' });
+  const description = el('label', {}, 'Match audio files from your device (optional)', audio);
+  const endpoint = 'import/spotify/';
+  const tabs = block(
+    'row',
+    btn('Spotify URL', () => switchTab(false)),
+    btn('Upload CSV (Exportify)', () => switchTab(true)),
+  );
+  function switchTab(useCSV) {
+    url.hidden = useCSV;
+    csv.hidden = !useCSV;
+    result.replaceChildren();
+    status.textContent = '';
+    for (const [i, b] of [...tabs.children].entries())
+      b.setAttribute('aria-pressed', String(i === Number(useCSV)));
+  }
+  switchTab(false);
+  const describeSong = (s) => ({
+    title: s.title,
+    artist: s.artist || '',
+    album: s.album || '',
+    duration_sec: s.seconds || 0,
+  });
+  async function preview(button) {
+    button.disabled = true;
+    try {
+      result.replaceChildren();
+      status.textContent = 'Matching library…';
+      const files = [...audio.files],
+        candidates = [];
+      if (files.length > 199) throw Error('Choose up to 199 audio files.');
+      for (const f of files) candidates.push(describeSong(await describe(f, f.name)));
+      const options = {
+        library: songs.filter((s) => !s.video).map((s) => ({ ...describeSong(s), track_id: s.id })),
+        candidates,
+      };
+      let data;
+      if (csv.hidden) data = await hub(endpoint + 'preview', { ...options, url: url.value.trim() });
+      else {
+        if (!csv.files[0]) throw Error('Choose a CSV first.');
+        const form = new FormData();
+        form.append('file', csv.files[0]);
+        form.append('options', JSON.stringify(options));
+        if (csv.files[0].size > 4 * 1024 ** 2) throw Error('Choose a CSV up to 4 MiB.');
+        data = await hub(
+          endpoint + 'preview',
+          native ? { ...options, csv_text: await csv.files[0].text() } : form,
+        );
+      }
+      status.textContent = data.notice || '';
+      const name = el('input', { value: data.name, maxLength: 120 });
+      const auto = el('input', { type: 'checkbox', checked: true });
+      const rows = data.tracks.map((s) => {
+        const check = el('input', { type: 'checkbox', checked: !!s.track_id || s.upload != null });
+        const pill = text('small', '');
+        pill.className = 'match-pill';
+        const file = el(
+          'select',
+          { ariaLabel: 'Audio for ' + s.title },
+          el('option', { value: '' }, 'Choose a local file'),
+          ...files.map((f, i) => el('option', { value: String(i) }, f.name)),
+        );
+        file.value = s.upload == null ? '' : String(s.upload);
+        function update() {
+          check.disabled = !s.track_id && !file.value;
+          check.checked = !check.disabled;
+          pill.textContent = s.track_id
+            ? 'Already in Library'
+            : file.value
+              ? 'Will Fetch · local file'
+              : 'Skip';
+        }
+        file.onchange = update;
+        update();
+        const node = block(
+          'match-row',
+          el('label', {}, check, ' ' + s.title + ' · ' + s.artist),
+          pill,
+          s.track_id || native ? null : file,
+        );
+        return { node, check, file, s };
+      });
+      const run = btn(
+        'Import Playlist',
+        async (b) => {
+          const chosen = rows.filter((r) => r.check.checked && !r.check.disabled);
+          if (!chosen.length) throw Error('Choose matches or provide audio files.');
+          const form = new FormData();
+          if (cover.files[0]) form.append('cover', cover.files[0]);
+          let index = 0;
+          const tracks = chosen.map(({ s, file }) => {
+            if (s.track_id) return s;
+            form.append('files', files[Number(file.value)]);
+            return { ...s, upload: index++ };
+          });
+          form.append(
+            'playlist',
+            JSON.stringify({ name: name.value, tracks, fetch_lyrics: auto.checked }),
+          );
+          b.disabled = true;
+          try {
+            status.textContent = 'Saving playlist…';
+            const job = await monitor(
+              await hub(endpoint + 'run', native ? JSON.parse(form.get('playlist')) : form),
+              status,
+            );
+            const list = job.data.playlist;
+            if (job.files.length) {
+              await connect();
+              const incoming = history.filter((r) => r.job === job.id && !songById(r.sha256));
+              if (incoming.length) await runQueue(incoming.map((r) => ({ ...r, offset: 0 })));
+            }
+            for (const id of list.ids)
+              if (auto.checked && !(await read('lyrics', id))?.local)
+                await pullLyrics(id, true).catch(() => {});
+            const id = 'shared-' + list.id;
+            await write(['lists', id, { id, name: list.name, ids: list.ids }]);
+            await refresh();
+            dialog.close();
+            go('lists', id);
+          } finally {
+            b.disabled = false;
+          }
+        },
+        'primary',
+      );
+      result.append(
+        text('h3', 'Match preview · ' + rows.length),
+        name,
+        el('label', {}, auto, ' Look up missing lyrics on LRCLIB'),
+        block(
+          'row',
+          btn('Select all matches', () => rows.forEach((r) => (r.check.checked = !r.check.disabled))),
+          run,
+        ),
+        block('match-preview', ...rows.map((r) => r.node)),
+      );
+    } catch (e) {
+      status.textContent = e.message;
+    } finally {
+      button.disabled = false;
+    }
+  }
+  modal(
+    text('h2', 'Import Playlist'),
+    tabs,
+    url,
+    csv,
+    native
+      ? text('p', 'Pair in Transfers and add files to your library before matching.')
+      : block(
+          'stack',
+          description,
+          el('label', {}, 'Cover for new files (optional JPEG or PNG)', cover),
+        ),
+    text(
+      'small',
+      'Only add audio you have permission to download. Spotify supplies playlist metadata. Selected audio is sent to this Hub for tagging.',
+    ),
+    btn('Match Preview', preview),
+    status,
+    result,
+  );
+}

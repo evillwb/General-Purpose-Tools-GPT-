@@ -35,6 +35,7 @@ LIGHT = {
 }
 LARGE = {
     "download",
+    "spotify-import",
     "anime",
     "trim",
     "video-compress",
@@ -400,7 +401,7 @@ class JobQueue:
                 if missing:
                     raise ToolError(f"No output was produced for {', '.join(missing)}.")
                 job.files = list(context.outputs)
-                if job.tool in ("download", "anime") and job.files:
+                if job.tool in ("download", "anime", "spotify-import") and job.files:
                     self.history.record(job)
                 if not job.data.get("failed_links"):
                     job.retry.clear()

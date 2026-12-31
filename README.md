@@ -2,13 +2,16 @@
 
 One private toolbox for a Windows laptop and Android Chrome. The Pi is an independent installation. The Windows setup has 48 registered server tools, a workflow builder, a shared shelf, five offline phone tools and local screen recording on supported desktops. The interface uses only local assets.
 
-## GPT Hub 5.2.19
+## GPT Hub 5.2.20
 
-[Download Windows x64 5.2.19 (264 MB ZIP)](https://codeload.github.com/evillwb/General-Purpose-Tools-GPT-/zip/refs/heads/windows-5.2.19)
+[Download Windows x64 5.2.20 (264 MB ZIP)](https://codeload.github.com/evillwb/General-Purpose-Tools-GPT-/zip/refs/heads/windows-5.2.20)
 
-Choose **Extract All**, open the folder and double-click **Create GPT Hub.cmd**. Windows PowerShell joins the six parts locally and verifies the EXE checksum. After verification, open **GPT-Hub-5.2.19.exe**. The desktop app requires Microsoft Edge WebView2 Runtime.
+Choose **Extract All**, open the folder and double-click **Create GPT Hub.cmd**. Windows PowerShell joins the six parts locally and verifies the EXE checksum. After verification, open **GPT-Hub-5.2.20.exe**. The desktop app requires Microsoft Edge WebView2 Runtime.
 
-Run the updated Hub on your laptop or Pi to use the shared features. Installing the Android APK alone updates phone features and the paired dashboard. The signed Android APK is available on GitHub. [Download GPT Hub 5.2.19 for Android](ANDROID.md).
+Run the updated Hub on your laptop or Pi to use the shared features. Installing the Android APK alone updates phone features and the paired dashboard. The signed Android APK is available on GitHub. [Download GPT Hub 5.2.20 for Android](ANDROID.md).
+- **Offline Player** adds a queue, sleep timer and synced lyrics. Import LRC or SRT files locally and transfer lyrics with playlist ZIPs. Use the Hub for Whisper generation or LRCLIB lookup.
+- **Import Playlist** previews Spotify URLs or Exportify CSV files and matches your library. Supply permitted audio for missing songs on the laptop. On Android, pair with the Hub and add files to your library before matching.
+
 
 - **Android sharing** routes text links to Downloader and images or PDFs to offline Scan. Choose Read text to run English OCR. Under Transfers, save the Home LAN address and the HTTPS Tailscale Serve address, for example `https://host.tailnet.ts.net:8770`. Use the PIN only on a trusted home network. The app probes LAN when pairing and falls back to Serve if unreachable. Leave the PIN empty for Serve only. Follow the [private server setup](systemd/README.md) and configure the allowed login first.
 - **Quick Drop** saves text, links and attachments up to 8 MiB. The bar saves for 24 hours. Open Inbox to change expiry or remove items. Authorized clients of this Hub share the inbox, workflow presets, watched playlists and document index. Favorite tools stay on each device.

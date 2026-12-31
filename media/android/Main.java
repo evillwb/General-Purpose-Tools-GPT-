@@ -109,7 +109,7 @@ public class Main extends Activity {
                     if(path.startsWith("/slide/"))return office.raster(path.substring(7));
                     if(path.startsWith("/raster/"))return documents.raster(path.substring(8));
                     if(path.startsWith("/document/"))return documents.source(path.substring(10));
-                    if(path.equals(Transfers.API)||path.equals("/api/library/sync-manifest"))return history(path);
+                    if(path.equals(Transfers.API)||path.equals("/api/library/sync-manifest")||path.matches("/api/library/lyrics/[a-f0-9]{64}")||path.matches("/api/jobs/[a-f0-9]{32}"))return history(path);
                     if(path.matches("/saved/"+Transfers.KEY)){
                         return response("application/octet-stream",new FileInputStream(Transfers.file(Main.this,path.substring(7),true)));
                     }
@@ -196,7 +196,57 @@ public class Main extends Activity {
         web.setVisibility(View.VISIBLE);
         web.evaluateJavascript("window.returnFromTools("+org.json.JSONObject.quote(action)+")",null);
     }
+    private final java.util.concurrent.ExecutorService libraryWorker =
+        java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    private void sendLibrary(Transfers.Session session, String key, String path, String method, byte[] body) {
+        int status = 502;
+        String data = "{}";
+        HttpURLConnection connection = null;
+        try {
+            if (session != Transfers.session || !session.paired()) throw new IOException();
+            connection = session.open("/api/library/" + path);
+            connection.setReadTimeout(60000);
+            connection.setRequestMethod(method);
+            connection.setRequestProperty("Content-Type", "application/json");
+            connection.setDoOutput(true);
+            connection.setFixedLengthStreamingMode(body.length);
+            try (OutputStream out = connection.getOutputStream()) { out.write(body); }
+            status = connection.getResponseCode();
+            try (InputStream input = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
+                 ByteArrayOutputStream buffer = new ByteArrayOutputStream()) {
+                if (input == null) throw new IOException();
+                byte[] chunk = new byte[16384];
+                int n;
+                while ((n = input.read(chunk)) != -1) {
+                    if (buffer.size() + n > 8388608) throw new IOException();
+                    buffer.write(chunk, 0, n);
+                }
+                data = buffer.toString("UTF-8");
+            }
+        } catch (IOException e) {
+            status = 502;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+        String reply = "window.libraryReply('" + key + "'," + status + "," + org.json.JSONObject.quote(data) + ")";
+        runOnUiThread(() -> {
+            if (!isDestroyed() && session == Transfers.session) web.evaluateJavascript(reply, null);
+        });
+    }
+
     public class Bridge {
+        @JavascriptInterface public boolean libraryRequest(String key,String path,String method,String data) {
+            Transfers.Session session = Transfers.session;
+            if (session == null || !session.paired() || key == null || !key.matches("[a-f0-9-]{36}")
+                    || path == null || data == null || data.length() > 8388608) return false;
+            boolean allowed = "POST".equals(method) && path.matches("lyrics/(lookup|generate)|import/spotify/(preview|run)")
+                || "PUT".equals(method) && path.matches("lyrics/[a-f0-9]{64}");
+            if (!allowed) return false;
+            byte[] body = data.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            libraryWorker.execute(() -> sendLibrary(session, key, path, method, body));
+            return true;
+        }
         @JavascriptInterface public boolean takeScan(){
             boolean ready=pendingScan;pendingScan=false;return ready;
         }
@@ -337,5 +387,5 @@ public class Main extends Activity {
         web.evaluateJavascript("(()=>{let d=document.querySelector('dialog');if(d?.open){d.close();return true}return window.hubBack?.()||false})()",
             result->{if(!"true".equals(result))moveTaskToBack(true);});
     }
-    @Override protected void onDestroy(){scans.close();office.close();photos.close();documents.close();editor.close();internet.close();updates.close();if(tools!=null)tools.dispose();cleanup();web.destroy();super.onDestroy();}
+    @Override protected void onDestroy(){libraryWorker.shutdownNow();scans.close();office.close();photos.close();documents.close();editor.close();internet.close();updates.close();if(tools!=null)tools.dispose();cleanup();web.destroy();super.onDestroy();}
 }

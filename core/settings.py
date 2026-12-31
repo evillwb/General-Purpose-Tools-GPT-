@@ -16,7 +16,8 @@ from pydantic import BaseModel, ConfigDict
 
 from .vault import protect, reveal
 
-SECRETS = {"ai_api_key", "google_service_account_json"}
+SPOTIFY_KEYS = ("spotify_client_id", "spotify_client_secret", "spotify_access_token")
+SECRETS = {*SPOTIFY_KEYS, "ai_api_key", "google_service_account_json"}
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 IS_WINDOWS = sys.platform == "win32"
@@ -30,6 +31,7 @@ PROVIDER_URLS = {
 }
 
 DEFAULTS = {
+    **dict.fromkeys(SPOTIFY_KEYS, ""),
     "ai_provider": "ollama",
     "ai_base_url": PROVIDER_URLS["ollama"],
     "ai_model": "",
@@ -121,6 +123,8 @@ class SettingsStore:
     def public(self) -> dict:
         """Settings for the browser. Stored secrets are never returned."""
         values = self.all()
+        for field in SPOTIFY_KEYS:
+            values[field + "_set"] = bool(values.pop(field))
         key = values.pop("ai_api_key")
         account = values.pop("google_service_account_json")
         try:
@@ -144,6 +148,9 @@ class SettingsUpdate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    spotify_client_id: str | None = None
+    spotify_client_secret: str | None = None
+    spotify_access_token: str | None = None
     ai_provider: str | None = None
     ai_base_url: str | None = None
     ai_model: str | None = None
@@ -163,6 +170,12 @@ def validate_update(update: SettingsUpdate) -> dict[str, str]:
         )
     except ValueError as exc:
         raise HTTPException(422, "Unsupported Whisper option.") from exc
+    for field in SPOTIFY_KEYS:
+        value = values.get(field, "")
+        if len(value) > 4096 or (
+            value and (not value.isascii() or not value.isprintable())
+        ):
+            raise ValueError("Invalid Spotify credential.")
     provider = values.get("ai_provider")
     if provider is not None:
         if provider not in PROVIDER_URLS:

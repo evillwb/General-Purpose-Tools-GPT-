@@ -123,9 +123,23 @@ export async function exportZip(name, rows, read, progress, signal) {
   );
   // DocumentFiles uses ZipInputStream. It needs DEFLATED entries for streamed
   // sizes, with room for the playlist within its 200-entry and 512 MiB limits.
+  const sidecars = await Promise.all(
+    rows.map(async (s) => {
+      const cached = await read('lyrics', s.id);
+      return cached?.lrc ? utf8.encode('[offset:' + cached.offsetMs + ']\n' + cached.lrc) : null;
+    }),
+  );
+  if (rows.length + sidecars.filter(Boolean).length > 199)
+    throw Error('Include fewer tracks to leave space for lyrics.');
   const index = utf8.encode(m3u(rows, paths, name));
   if (index.length > maxIndex) throw Error('Playlist details exceed 8 MB. Export smaller groups.');
-  if (rows.reduce((sum, s) => sum + s.size, index.length) > 512 * 1024 * 1024)
+  if (
+    rows.reduce(
+      (sum, s) => sum + s.size,
+      index.length + sidecars.reduce((sum, b) => sum + (b?.length || 0), 0),
+    ) >
+    512 * 1024 * 1024
+  )
     throw Error('Leave room for the playlist within 512 MB.');
   await save('Hub-' + cleanName(name) + '.zip', async (write) => {
     const zip = new Zip((error, data) => {
@@ -139,6 +153,11 @@ export async function exportZip(name, rows, read, progress, signal) {
       progress('Packing ' + (i + 1) + ' of ' + rows.length + ' · ' + song.name);
       const blob = await read('bodies', song.id);
       if (!blob || blob.size !== song.size) throw Error('Missing offline copy of ' + song.name);
+      if (sidecars[i]) {
+        const lyrics = new ZipDeflate(paths[i].replace(/\.[^.]+$/, '.lrc'));
+        zip.add(lyrics);
+        lyrics.push(sidecars[i], true);
+      }
       const file = new ZipDeflate(paths[i], { level: 0 });
       zip.add(file);
       for (let offset = 0; offset < blob.size; offset += 524288) {
