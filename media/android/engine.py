@@ -120,9 +120,17 @@ def options(bin_dir, preset):
     elif preset == "original":
         opts.update(format="bv*+ba/b", merge_output_format="mkv")
     else:
-        height = int(preset)
+        height = 1080 if preset == "exact1080" else int(preset)
+
+        # Resolve the requested height before falling back to lower MP4s.
+        def formats(rule):
+            return f"bv{rule}[ext=mp4]+ba[ext=m4a]/b{rule}[ext=mp4]/bv{rule}+ba/b{rule}"
+
+        selector = formats(f"[height={height}]")
+        if preset != "exact1080":
+            selector += "/" + formats(f"[height<{height}]")
         opts.update(
-            format=f"bv[height<={height}][ext=mp4]+ba[ext=m4a]/b[height<={height}][ext=mp4]/bv[height<={height}]+ba/b[height<={height}]",
+            format=selector,
             merge_output_format="mp4",
             postprocessors=[dict(key="FFmpegVideoConvertor", preferedformat="mp4")],
         )
@@ -155,19 +163,24 @@ def run(bin_dir, preset, url):
         raise ValueError()
     file = files[0]
     ext = file.suffix[1:]
-    if preset != "original" and ext != ("mp4" if preset.isdigit() else preset):
+    if preset != "original" and ext != (
+        "mp4" if preset.isdigit() or preset == "exact1080" else preset
+    ):
         raise ValueError()
     title = (
         re.sub(r"[^\w .()-]", "_", info.get("title") or "Video")[:55].strip(". ")
         or "Video"
     )
     file.rename("finished")
-    return dict(name=f"{title}.{ext}", type=types[ext])
+    result = dict(name=f"{title}.{ext}", type=types[ext])
+    if ext not in ("mp3", "m4a") and info.get("height"):
+        result["resolution"] = str(int(info["height"])) + "p"
+    return result
 
 
 def failure(error):
     # Never send the original exception (possibly including a signed URL) to notifications.
-    reason = str(error).lower()
+    reason = re.sub(r"https?://\S+", "", str(error).lower())
     rules = (
         (
             ("http error 429", "too many requests", "rate limit"),
@@ -175,15 +188,31 @@ def failure(error):
         ),
         (
             (
+                "not a bot",
+                "confirm you’re human",
+                "confirm you are human",
+            ),
+            "The site requested a human verification check. This can affect public videos. Try later. Changing quality will not resolve it.",
+        ),
+        (
+            (
+                "private video",
+                "members only",
+                "members-only",
+                "age-restricted",
+                "age verification",
+            ),
+            "Restricted video. Android supports public links without an account.",
+        ),
+        (
+            (
                 "sign in",
                 "log in",
-                "login",
-                "private video",
-                "age-restricted",
-                "not a bot",
-                "members only",
+                "login required",
+                "require login",
+                "login is required",
             ),
-            "This page requires sign-in or verification. Choose a public post.",
+            "The site requested sign-in or verification. Android downloads public links without a browser session.",
         ),
         (
             ("not available in your country", "geo restricted", "geographic"),

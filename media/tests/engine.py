@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 from unittest.mock import patch
 
-apk = Path(__file__).resolve().parents[1] / ".build/release/GPT-Hub-5.2.13.apk"
+apk = Path(__file__).resolve().parents[1] / ".build/release/GPT-Hub-5.2.14.apk"
 with TemporaryDirectory() as directory, ZipFile(apk) as package:
     os.chdir(directory)
     root = Path(directory)
@@ -63,6 +63,9 @@ with TemporaryDirectory() as directory, ZipFile(apk) as package:
     for error, expected in [
         ("HTTP Error 429", "rate limiting"),
         ("sign in", "verification"),
+        ("Sign in to confirm you’re not a bot", "human verification"),
+        ("private video", "Restricted"),
+        ("HTTP Error 403 https://example.invalid/login", "refused"),
         ("HTTP Error 403", "refused"),
         ("requested format", "resolution"),
     ]:
@@ -75,6 +78,47 @@ with TemporaryDirectory() as directory, ZipFile(apk) as package:
             and not result.get("retry")
         )
     assert run.failure(TimeoutError("timed out"))["retry"]
+
+    # Mixed source formats: a low MP4 must not outrank a full HD stream.
+    def pick(preset, heights):
+        opts = run.options(directory, preset)
+        with yt_dlp.YoutubeDL(opts) as client:
+            formats = [
+                dict(
+                    format_id=str(h),
+                    height=h,
+                    width=h * 16 // 9,
+                    url=f"https://example.invalid/{h}",
+                    ext="webm" if h == 1080 else "mp4",
+                    acodec="none" if h == 1080 else "aac",
+                    vcodec="vp9" if h == 1080 else "h264",
+                )
+                for h in heights
+            ]
+            formats.append(
+                dict(
+                    format_id="audio",
+                    url="https://example.invalid/audio",
+                    ext="m4a",
+                    acodec="aac",
+                    vcodec="none",
+                )
+            )
+            return client.process_ie_result(
+                dict(id="test", title="Test", extractor="fixture", formats=formats),
+                download=False,
+            )
+
+    for preset in ("1080", "exact1080"):
+        choice = pick(preset, [720, 1080, 2160])
+        assert choice["height"] == 1080 and len(choice["requested_formats"]) == 2
+    assert pick("1080", [720, 2160])["height"] == 720
+    try:
+        pick("exact1080", [720, 2160])
+        raise AssertionError("Exact quality fell back")
+    except yt_dlp.utils.ExtractorError as exc:
+        assert "resolution" in run.failure(exc)["error"]
+    print("1080p preference, strict quality and fallback passed")
     sys.addaudithook(run.guard)
 
     def fixture(client, url, download):

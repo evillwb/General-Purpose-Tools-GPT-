@@ -2,7 +2,7 @@
 
 One private toolbox for a Windows laptop and Android Chrome. The Pi is an independent installation. The Windows setup has 48 registered server tools, a workflow builder, a shared shelf, five offline phone tools and local screen recording on supported desktops. The interface uses only local assets.
 
-## Android and Windows 5.2.13 preview
+## Android 5.2.14 and Windows 5.2.13 preview
 
 [Download the Android APK](ANDROID.md) or open **Settings → Get Android app** in Windows to scan the GitHub QR code. On Android, open **App updates** on the home screen for signed updates. Daily GitHub checks are opt-in.
 

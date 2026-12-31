@@ -28,9 +28,9 @@ final class Engine {
   static JSONArray options(String link) throws Exception {
     JSONArray choices = new JSONArray();
     for (String preset :
-        new String[] {"1080", "720", "480", "360", "1440", "2160", "original", "mp3", "m4a"}) {
+        new String[] {"1080", "exact1080", "720", "480", "360", "1440", "2160", "original", "mp3", "m4a"}) {
       String ext = preset.matches("mp3|m4a") ? preset : "mp4";
-      String quality = preset.matches("[0-9]+") ? "MP4 up to " + preset + "p" : preset;
+      String quality = preset.equals("exact1080") ? "1080p only · MP4" : preset.matches("[0-9]+") ? "MP4 up to " + preset + "p" : preset;
       choices.put(
           new JSONObject()
               .put("engine", preset)
@@ -60,7 +60,7 @@ final class Engine {
   static synchronized File install(Context c) throws Exception {
     File root = new File(c.getFilesDir(), "engine-50207");
     // Existing installations already have the same pinned runtime. Refresh only the runner.
-    File runner = new File(root, "run-50211.py");
+    File runner = new File(root, "run-50214.py");
     if (root.isDirectory()) {
       if (!runner.isFile()) {
         File next = new File(root, "runner.tmp");
@@ -119,6 +119,7 @@ final class Engine {
   static void download(Context c, JSONObject job, File part, WebSource.Monitor monitor)
       throws Exception {
     JSONObject result = run(c, job.getString("engine"), job.getString("link"), part, monitor);
+    if (result.has("resolution")) job.put("resolution", result.getString("resolution"));
     job.put("name", result.getString("name")).put("type", result.getString("type"));
   }
 
@@ -140,7 +141,7 @@ final class Engine {
     try {
       monitor.check();
       ProcessBuilder pb =
-          new ProcessBuilder(bin + "/libpython.so", "-B", root + "/run-50211.py", bin, preset);
+          new ProcessBuilder(bin + "/libpython.so", "-B", root + "/run-50214.py", bin, preset);
       pb.directory(work);
       pb.environment()
           .put("LD_LIBRARY_PATH", root + "/library/usr/lib:" + root + "/ffmpeg/usr/lib");

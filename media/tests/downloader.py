@@ -12,7 +12,7 @@ with wave.open(buf, "wb") as sample:
     sample.setparams((1, 2, 8000, 0, "NONE", "NONE"))
     sample.writeframes(bytes(32000))
 data = buf.getvalue()
-with ZipFile(root / ".build/release/GPT-Hub-5.2.13.apk") as apk, sync_playwright() as p:
+with ZipFile(root / ".build/release/GPT-Hub-5.2.14.apk") as apk, sync_playwright() as p:
 
     def serve(route):
         path = route.request.url[len(base) :]
@@ -173,7 +173,7 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.13.apk") as apk, sync_playwright
     click("Downloads")
     page.evaluate("""() => {
       window.chosen=null;
-      let response; HubDownloads.reviewed=()=>response; HubDownloads.preview=()=>{response=JSON.stringify([{host:"youtube.com",choices:["1080","mp3"].map(engine=>({engine,quality:engine,type:"Experimental",size:-1,name:"file.mp4",token:engine}))}]);return ""};
+      let response; HubDownloads.reviewed=()=>response; HubDownloads.preview=()=>{response=JSON.stringify([{host:"youtube.com",choices:["1080","mp3","exact1080"].map(engine=>({engine,quality:engine,type:"Experimental",size:-1,name:"file.mp4",token:engine}))}]);return ""};
     }""")
     page.locator("textarea").fill("https://youtube.com/shorts/abcdefghijk")
     click("Options")
@@ -186,6 +186,17 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.13.apk") as apk, sync_playwright
     click("Download")
     expect(page.locator("textarea")).to_have_value("")
     assert page.evaluate("chosen[0].token") == "mp3"
+    page.locator("textarea").fill("https://youtu.be/abcdefghijk")
+    click("Options")
+    page.get_by_label("Format for 1 · youtube.com").select_option("2")
+    click("Download")
+    assert page.evaluate("chosen[0].token") == "exact1080"
+    page.locator("textarea").fill("https://youtu.be/abcdefghijl")
+    click("Options")
+    expect(page.get_by_label("Format for 1 · youtube.com")).to_have_value("2")
+    page.get_by_label("Format for 1 · youtube.com").select_option("0")
+    click("Download")
+    assert page.evaluate("chosen[0].token") == "1080"
     page.evaluate("""() => {
       let response;
       HubDownloads.reviewed=()=>response;

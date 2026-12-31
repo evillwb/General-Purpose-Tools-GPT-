@@ -123,14 +123,19 @@ export function downloader({
     el('label', {}, 'Add to playlist', target),
     btn('+ New playlist', () => createList(index?.title || '', updateLists)),
   );
-  let quick = false;
+  let quick = false,
+    reviewedSubmit = null;
   const defaults = text('small', '');
   let preset = localStorage.getItem('video-format') || '1080';
   destination.value = localStorage.getItem('download-destination') || 'library';
   function summary() {
     defaults.textContent =
-      (Number(preset) ? 'MP4 up to ' + preset + 'p' : preset.toUpperCase()) +
-      ' for video pages · Direct files keep original format · ' +
+      (preset === 'exact1080'
+        ? '1080p only'
+        : Number(preset)
+          ? 'MP4 up to ' + preset + 'p'
+          : preset.toUpperCase()) +
+      ' saved default · Direct files keep original format · ' +
       (destination.value === 'folder'
         ? selectedFolder.textContent || 'Selected folder'
         : 'Offline library');
@@ -150,6 +155,7 @@ export function downloader({
     waiting = false;
     api.cancelPreview();
     selected = [];
+    reviewedSubmit = null;
     reviewing = [];
     inspect.textContent = 'Check links';
     review.replaceChildren();
@@ -187,6 +193,11 @@ export function downloader({
   });
   function prepare(immediately) {
     if (waiting) return;
+    if (reviewedSubmit) {
+      if (immediately) reviewedSubmit.click();
+      else review.scrollIntoView({ block: 'start' });
+      return;
+    }
     const raw = url.value.trim();
     if (!raw) return showError('Paste a public link first.');
     if (raw.includes('\n') || /https:\/\/(?:[\w-]+\.)*(?:youtube\.com|youtu\.be)\/playlist\?/i.test(raw))
@@ -334,7 +345,7 @@ export function downloader({
       const check = el('input', { type: 'checkbox', checked: true });
       const variants = el(
         'select',
-        {},
+        { ariaLabel: 'Format for ' + title },
         row.choices.map((o, n) =>
           el(
             'option',
@@ -439,7 +450,9 @@ export function downloader({
         playlist,
         text(
           'small',
-          'Only save files you have permission to download. Conversion requires compatible source tracks.',
+          pages.length
+            ? 'Formats are requests. Up to 1080p allows lower quality. Choose 1080p only to stop if unavailable. Only save files you have permission to download.'
+            : 'Only save files you have permission to download. Conversion requires compatible source tracks.',
         ),
         error,
         (submit = btn(
@@ -481,6 +494,8 @@ export function downloader({
         )),
       ),
     );
+    reviewedSubmit = submit;
+    if (!quick) review.scrollIntoView({ block: 'start' });
     if (quick && rows.length === 1 && selected[0].choice()) submit.click();
   }
   function action(j, cmd) {
@@ -504,6 +519,7 @@ export function downloader({
     const stats = [
       listName ? j.destination + ' / ' + listName : j.destination,
       ...(j.engine && j.quality ? [j.quality] : []),
+      ...(j.resolution ? ['Source ' + j.resolution] : []),
       j.state === 'done'
         ? sizes(size)
         : sizes(j.bytes || 0) + ' / ' + (size > 0 ? sizes(size) : 'unknown'),
