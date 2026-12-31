@@ -572,6 +572,8 @@ function go(tab, id = null) {
 }
 const tabs = { library: 'Library', lists: 'Playlists', transfers: 'Transfers' };
 const direct = downloader({
+  dialog,
+  modal,
   $,
   el,
   block,

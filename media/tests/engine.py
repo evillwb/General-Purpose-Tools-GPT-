@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 from unittest.mock import patch
 
-apk = Path(__file__).resolve().parents[1] / ".build/release/GPT-Hub-5.2.16.apk"
+apk = Path(__file__).resolve().parents[1] / ".build/release/GPT-Hub-5.2.17.apk"
 with TemporaryDirectory() as directory, ZipFile(apk) as package:
     os.chdir(directory)
     root = Path(directory)
@@ -80,14 +80,15 @@ with TemporaryDirectory() as directory, ZipFile(apk) as package:
     assert run.failure(TimeoutError("timed out"))["retry"]
 
     # Mixed source formats: a low MP4 must not outrank a full HD stream.
-    def pick(preset, heights):
+    def pick(preset, heights, portrait=False):
         opts = run.options(directory, preset)
         with yt_dlp.YoutubeDL(opts) as client:
+            client.format_selector = run.ranked(client.format_selector, preset)
             formats = [
                 dict(
                     format_id=str(h),
-                    height=h,
-                    width=h * 16 // 9,
+                    height=h * 16 // 9 if portrait else h,
+                    width=h if portrait else h * 16 // 9,
                     url=f"https://example.invalid/{h}",
                     ext="webm" if h == 1080 else "mp4",
                     acodec="none" if h == 1080 else "aac",
@@ -113,6 +114,9 @@ with TemporaryDirectory() as directory, ZipFile(apk) as package:
         choice = pick(preset, [720, 1080, 2160])
         assert choice["height"] == 1080 and len(choice["requested_formats"]) == 2
     assert pick("1080", [720, 2160])["height"] == 720
+    assert pick("1080", [360, 720, 1440], portrait=True)["width"] == 720
+    assert pick("2160", [360, 720, 1080], portrait=True)["width"] == 1080
+    assert pick("1440", [360, 720, 1080])["height"] == 1080
     try:
         pick("exact1080", [720, 2160])
         raise AssertionError("Exact quality fell back")

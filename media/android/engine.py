@@ -149,23 +149,42 @@ def options(bin_dir, preset):
     elif preset == "original":
         opts.update(format="bv*+ba/b", merge_output_format="mkv")
     else:
-        height = 1080 if preset == "exact1080" else int(preset)
-
-        # Match the shorter edge, so a 1080 x 1920 Short is Full HD too.
-        def formats(rule):
-            return f"bv{rule}[ext=mp4]+ba[ext=m4a]/b{rule}[ext=mp4]/bv{rule}+ba/b{rule}"
-
-        selector = formats(f"[height={height}][width>=?{height}]")
-        selector += "/" + formats(f"[width={height}][height>{height}]")
-        if preset != "exact1080":
-            selector += "/" + formats(f"[height<{height}]")
-            selector += "/" + formats(f"[width<{height}][height>={height}]")
         opts.update(
-            format=selector,
+            format="bv[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv+ba/b",
             merge_output_format="mp4",
             postprocessors=[dict(key="FFmpegVideoConvertor", preferedformat="mp4")],
         )
     return opts
+
+
+def ranked(selector, preset):
+    if preset != "exact1080" and not preset.isdigit():
+        return selector
+    limit = 1080 if preset == "exact1080" else int(preset)
+
+    def choose(context):
+        # Rank by shorter edge first. A 360×640 MP4 must not beat 720×1280
+        # just because the latter's height exceeds the requested 1080p cap.
+        by_edge = {}
+        audio = []
+        for fmt in context["formats"]:
+            if fmt.get("vcodec") == "none":
+                audio.append(fmt)
+                continue
+            height = fmt.get("height")
+            if not height:
+                continue
+            edge = min(fmt.get("width") or height, height)
+            if edge == limit or (preset != "exact1080" and edge < limit):
+                by_edge.setdefault(edge, []).append(fmt)
+        for edge in sorted(by_edge, reverse=True):
+            # Within a resolution prefer MP4, retaining the extractor's
+            # codec and bitrate ordering and separate audio candidates.
+            for match in selector(dict(context, formats=audio + by_edge[edge])):
+                yield match
+                return
+
+    return choose
 
 
 def resolution(fmt):
@@ -197,7 +216,7 @@ def probe(client, info, bin_dir):
         "m4a",
     ):
         selector = client.build_format_selector(options(bin_dir, preset)["format"])
-        sources = client._select_formats(formats, selector)
+        sources = client._select_formats(formats, ranked(selector, preset))
         if not sources:
             continue
         source = sources[0]
@@ -223,6 +242,7 @@ def run(bin_dir, preset, url):
 
     plugin_dirs.value = []
     with YoutubeDL(options(bin_dir, preset)) as client:
+        client.format_selector = ranked(client.format_selector, preset)
         info = client.extract_info(url, download=preset not in ("playlist", "probe"))
         if preset == "probe":
             return probe(client, info, bin_dir)

@@ -12,7 +12,7 @@ with wave.open(buf, "wb") as sample:
     sample.setparams((1, 2, 8000, 0, "NONE", "NONE"))
     sample.writeframes(bytes(32000))
 data = buf.getvalue()
-with ZipFile(root / ".build/release/GPT-Hub-5.2.16.apk") as apk, sync_playwright() as p:
+with ZipFile(root / ".build/release/GPT-Hub-5.2.17.apk") as apk, sync_playwright() as p:
 
     def serve(route):
         path = route.request.url[len(base) :]
@@ -291,6 +291,59 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.16.apk") as apk, sync_playwright
             0 if label == "Saving to folder" else 1
         )
     print("Stream progress, merge and folder save indicators passed")
+    page.evaluate("""() => {
+      window.tries=[];
+      window.cancels=0;
+      window.defaultBefore=localStorage.getItem('video-format');
+      Object.assign(activeJob,{state:'failed',engine:'exact1080',quality:'1080p only',
+          saving:false,canChangeFormat:true,message:'That format is unavailable.'});
+      HubDownloads.checkRetry=id=>{window.reviewedId=id;return ''};
+      HubDownloads.retryResult=()=>JSON.stringify({title:'Portrait test',choices:[
+        {engine:'720',quality:'MP4 up to 720p',sourceQuality:'720×1280',sourceBytes:6291456},
+        {engine:'mp3',quality:'MP3',sourceQuality:'Audio',duplicate:true}]});
+      HubDownloads.cancelRetry=()=>cancels++;
+      HubDownloads.retryAs=(id,format)=>{
+        tries.push([id,format]);
+        Object.assign(activeJob,{state:'queued',engine:format,quality:'MP4 up to 720p',
+           canChangeFormat:false,message:'Queued again'});
+        return '';
+      };
+    }""")
+    page.locator("textarea").fill("https://example.org/keep-this-draft")
+    click("Change format")
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_be_visible()
+    replacement = dialog.get_by_label("New format")
+    expect(replacement).to_have_value("")
+    retry = dialog.get_by_role("button", name="Retry with this format")
+    expect(retry).to_be_disabled()
+    expect(replacement.locator("option[value=mp3]")).to_be_disabled()
+    assert page.evaluate("reviewedId") == "separate"
+    replacement.select_option("720")
+    expect(dialog).to_contain_text("720×1280 · about 6.0 MB")
+    assert dialog.evaluate("node=>node.scrollWidth<=node.clientWidth")
+    dialog.screenshot(path=str(root / ".build/retry-preview.png"))
+    dialog.get_by_role("button", name="Close", exact=True).click()
+    page.wait_for_function("cancels===1")
+    assert page.evaluate("tries.length") == 0
+    page.evaluate("""() => {
+      window.goodChoices=HubDownloads.retryResult;
+      HubDownloads.retryResult=()=>JSON.stringify({error:'The site requested a human verification check.'});
+    }""")
+    click("Change format")
+    expect(dialog).to_contain_text("human verification")
+    expect(retry).to_have_count(0)
+    page.evaluate("() => {HubDownloads.retryResult=goodChoices}")
+    dialog.get_by_role("button", name="Check again").click()
+    replacement.select_option("720")
+    retry.click()
+    expect(dialog).not_to_be_visible()
+    expect(page.get_by_text("Queued again", exact=True)).to_be_visible()
+    assert page.evaluate("tries") == [["separate", "720"]]
+    assert page.evaluate("localStorage.getItem('video-format')===defaultBefore && chosen===null")
+    expect(page.locator("textarea")).to_have_value("https://example.org/keep-this-draft")
+    expect(page.get_by_role("button", name="Change format")).to_have_count(0)
+    print("Format retry, cancellation, verification errors and preserved defaults passed")
     assert not errors, errors
     browser.close()
     print(

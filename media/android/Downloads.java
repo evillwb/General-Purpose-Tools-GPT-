@@ -107,6 +107,7 @@ public class Downloads extends Service {
           j.put("state", "paused").put("message", "Interrupted. Resume when ready.");
           save(c, j);
         }
+        if (canChangeFormat(c, j)) j.put("canChangeFormat", true);
         j.remove("link");
         j.remove("folder");
         j.remove("linkKey");
@@ -208,6 +209,30 @@ public class Downloads extends Service {
 
   static void purge(Context c, String id) {
     for (String s : new String[] {".part", ".tag", ".ready", ".output"}) path(c, id, s).delete();
+  }
+
+  private static boolean canChangeFormat(Context c, JSONObject job) throws JSONException {
+    if (!FormatRetry.eligible(job)) return false;
+    String id = job.getString("id");
+    return !active.contains(id) && !path(c, id, ".part").exists() && !path(c, id, ".ready").exists();
+  }
+
+  static FormatRetry reviewFormat(Context c, String id) throws Exception {
+    synchronized (LOCK) {
+      JSONObject job = read(c, id);
+      if (!canChangeFormat(c, job) || !Engine.supports(job.getString("link")))
+        throw new Exception("Only stopped video tasks without a saved copy can change format.");
+      return new FormatRetry(job);
+    }
+  }
+
+  static void changeFormat(Context c, FormatRetry review, String engine) throws Exception {
+    synchronized (LOCK) {
+      JSONObject job = read(c, review.id);
+      if (!canChangeFormat(c, job)) throw new Exception("This task changed. Check Downloads.");
+      save(c, review.replacement(job, engine, rows(c)));
+    }
+    start(c);
   }
 
   static void command(Context c, String id, String action) throws Exception {

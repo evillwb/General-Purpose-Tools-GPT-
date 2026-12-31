@@ -1,8 +1,8 @@
-# GPT Hub preview for Android 5.2.16 and Windows 5.2.15
+# GPT Hub preview for Android 5.2.17 and Windows 5.2.15
 
 ## Update
 
-Install **GPT-Hub-5.2.16.apk** on an ARM64 phone over GPT Hub 5.2.15, GPT Hub 5.2.14, GPT Hub 5.2.13, GPT Hub 5.2.12, GPT Hub 5.2.11, GPT Hub 5.2.10, GPT Hub 5.2.9, GPT Hub 5.2.8, GPT Hub 5.2.7, GPT Hub 5.2.6, GPT Hub 5.2.5, GPT Hub 5.2.4, GPT Hub 5.2.3, GPT Hub 5.2.2, GPT Hub 5.2.1, GPT Hub 5.2.0, GPT Hub 5.1.5 or GPT Hub Media 5.1.4. Keep the existing app installed so Android can preserve its private storage. If Android reports a signing conflict, cancel installation and check which package is installed before clearing anything. The original 5.1.1 phone app has its own identity and can remain installed.
+Install **GPT-Hub-5.2.17.apk** on an ARM64 phone over GPT Hub 5.2.16, GPT Hub 5.2.15, GPT Hub 5.2.14, GPT Hub 5.2.13, GPT Hub 5.2.12, GPT Hub 5.2.11, GPT Hub 5.2.10, GPT Hub 5.2.9, GPT Hub 5.2.8, GPT Hub 5.2.7, GPT Hub 5.2.6, GPT Hub 5.2.5, GPT Hub 5.2.4, GPT Hub 5.2.3, GPT Hub 5.2.2, GPT Hub 5.2.1, GPT Hub 5.2.0, GPT Hub 5.1.5 or GPT Hub Media 5.1.4. Keep the existing app installed so Android can preserve its private storage. If Android reports a signing conflict, cancel installation and check which package is installed before clearing anything. The original 5.1.1 phone app has its own identity and can remain installed.
 
 Close the previous Windows app before launching **GPT-Hub-5.2.15.exe** on Windows x64. Both apps keep separate libraries. Existing Windows 5.1.5 installations still work with **Transfers** and **Laptop tools**. The **Downloads** tool works with the laptop switched off. Internet is required for checking links and downloading.
 
@@ -151,13 +151,13 @@ On **Windows**, paste one link in Universal Downloader and click **Download** to
 
 On both devices, **Up to 1080p** allows lower resolutions. **1080p only** requires a Full HD source with a shorter edge of 1080 pixels, including 1920×1080 videos and 1080×1920 Shorts. It stops if the source cannot provide that quality. Select the format in **Options**.
 
-On **Android**, paste a single public video link and tap **Check links**, or choose **Options → Check available quality**. This checks the source online before queuing a download. Review the title, estimated source size when available and dimensions for each compatible preset. Selecting an unavailable saved format requires choosing another format before the job can start. **Refresh qualities** checks again. Sizes are estimates before conversion. Availability can change by the time you download.
+On **Android**, paste a single public video link and tap **Check links**, or choose **Options → Check available quality**. This checks the source online before queuing a download. Review the title, estimated source size when available and dimensions for each compatible preset. Selecting an unavailable saved format requires choosing another format before the job can start. **Refresh qualities** checks again. For capped MP4 presets, Android ranks available sources by the shorter edge first. For example, **Up to 1080p** prefers 720×1280 over 360×640 when those are the available sizes. Sizes are estimates before conversion. Availability can change by the time you download.
 
 **Download** still uses the saved preset immediately unless you have reviewed choices. Batches and playlists use presets without fetching format lists for every video. YouTube may require human verification even on a public video. Android Hub does not share a browser sign-in. Changing quality cannot resolve an access restriction.
 
 On **Android**, the first video page job unpacks tools to private storage. Allow extra free space for the engine, separate streams and the finished file. Internet is required. Public video pages use MP4 up to 1080p by default. Choose a lower resolution, 1440p, 2160p, original quality, MP3 or M4A under **Options**. These are requests. The site determines availability when the job runs. Original quality can merge separate tracks into MKV. Playback depends on the phone's codecs.
 
-1. In **Downloads**, paste a public HTTPS link or share it to **GPT Hub 5.2.16**. Tap **Download** for the displayed video preset and destination, or **Options** to review them. Direct files retain their original format by default. Shared links never start automatically.
+1. In **Downloads**, paste a public HTTPS link or share it to **GPT Hub 5.2.17**. Tap **Download** for the displayed video preset and destination, or **Options** to review them. Direct files retain their original format by default. Shared links never start automatically.
 2. Enable **Wi-Fi only** if you want to avoid mobile downloads. Choose **Check links**. Hub contacts the source and may check multiple media variants to identify file types and sizes. This uses some data even before saving.
 3. Review the available choices and select one per link. Uncheck any you want to skip. Original preserves the source. On compatible files you can extract an AAC track into M4A or repackage H.264 and AAC into MP4 without re-encoding. These options depend on the codecs present. Try Original if conversion fails.
 4. Choose **Offline library** for supported audio or video, or **Selected folder** for files such as PDFs and ZIPs. Use Android's folder picker to grant access to a folder you control. The folder is remembered for later jobs.
@@ -185,6 +185,8 @@ For a video with separate streams, the progress bar tracks one stream at a time.
 ## Recovery and privacy
 
 - Search Android downloads by filename, destination or format. Choose **Needs attention** for paused or failed jobs.
+- If a video page download fails or you pause it, tap **Change format** on its task. Hub checks the public source again. Pick another available format and tap **Retry with this format**. The same task restarts from the beginning with its original folder or library playlist. Your default stays unchanged. Close the dialog to keep the old task untouched. Formats already in Downloads are disabled.
+- For a direct file or a video that has finished downloading and needs to be saved, use **Resume** or **Retry**. There is no format switch at that stage. Changing format cannot resolve a sign-in or verification request.
 - Check **Queue & history** for speed, time remaining when known, errors and saved files. Temporary connection errors retry up to three times. For multiple failures use **Retry failed** to retry up to ten matching failed jobs at once. Paused jobs stay paused. Rate limits and sign-in requirements need separate attention. Android can stop long-running jobs. Resume interrupted tasks after reopening.
 - Partial downloads can resume when servers supply a stable validator and support byte ranges. Otherwise the file starts over. Hub requests a fresh copy if the server rejects the saved position with HTTP 416. Use **Restart** if a range is invalid. For expired URLs, remove the task and check a fresh link.
 - Duplicate links for the same output are rejected while in history. The library also checks identical file contents. Removing a task discards any pending copy and leaves exported files and imported media intact.

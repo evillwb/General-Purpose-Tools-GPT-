@@ -17,6 +17,7 @@ public class DownloadBridge {
   private final ExecutorService inspector = Executors.newSingleThreadExecutor();
   private final Map<String, JSONObject> options = new ConcurrentHashMap<>();
   private volatile String review = "";
+  private volatile FormatRetry retry;
   private volatile int revision;
   private volatile WebSource current;
   private String share = "";
@@ -280,7 +281,68 @@ public class DownloadBridge {
     }
   }
 
+  // Keep recovery separate from any playlist or pasted-link review in progress.
+  @JavascriptInterface
+  public synchronized String checkRetry(String id) {
+    try {
+      FormatRetry request = Downloads.reviewFormat(host, id);
+      retry = request;
+      inspector.execute(
+          () -> {
+            if (retry != request) return;
+            try {
+              WebSource.Monitor monitor =
+                  new WebSource.Monitor() {
+                    public void check() throws IOException {
+                      if (retry != request) throw new InterruptedIOException();
+                      Downloads.network(host);
+                    }
+
+                    public void progress(String label, long n, long total) {}
+                  };
+              JSONObject info = Engine.probe(host, request.link, monitor);
+              request.prepare(info, Engine.options(request.link), Downloads.rows(host));
+            } catch (Exception e) {
+              String reason =
+                  e instanceof WebSource.Rejected || e instanceof WebSource.Temporary
+                      ? e.getMessage()
+                      : Downloads.issue(host);
+              request.result = "{\"error\":" + JSONObject.quote(reason) + "}";
+            }
+          });
+      return "";
+    } catch (Exception e) {
+      return "Cannot check this task. Refresh Downloads and try again.";
+    }
+  }
+
+  @JavascriptInterface
+  public String retryResult() {
+    FormatRetry request = retry;
+    return request == null ? "" : request.result;
+  }
+
+  @JavascriptInterface
+  public synchronized void cancelRetry() {
+    retry = null;
+  }
+
+  @JavascriptInterface
+  public synchronized String retryAs(String id, String engine) {
+    if (retry == null || !retry.id.equals(id)) return "Check this task again.";
+    try {
+      Downloads.changeFormat(host, retry, engine);
+      retry = null;
+      return "";
+    } catch (JSONException e) {
+      return "Could not update the queue. Check storage and try again.";
+    } catch (Exception e) {
+      return e.getMessage() == null ? "Unable to retry." : e.getMessage();
+    }
+  }
+
   void close() {
+    cancelRetry();
     cancelPreview();
     inspector.shutdownNow();
   }

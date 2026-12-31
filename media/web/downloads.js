@@ -1,5 +1,7 @@
 // The network bridge only exists on the APK's bundled, trusted page.
 export function downloader({
+  dialog,
+  modal,
   $,
   el,
   block,
@@ -556,6 +558,91 @@ export function downloader({
     last = '';
     tick();
   }
+  function changeFormat(j) {
+    if (waiting) return note('Finish or cancel the current link check first.');
+    const label = text('strong', j.name);
+    const list = j.listId && lists().find((l) => l.id === j.listId);
+    const details = text('small', j.quality + ' · ' + j.destination + (list ? ' / ' + list.name : ''));
+    const contents = block('stack');
+    const error = el('small', { className: 'net-warning', role: 'alert' });
+    modal(text('h2', 'Change format'), label, details, contents, error);
+    let poll;
+    function check() {
+      error.textContent = '';
+      contents.replaceChildren(text('p', 'Checking available formats…'));
+      const problem = api.checkRetry(j.id);
+      if (problem) {
+        contents.replaceChildren();
+        error.textContent = problem;
+        return;
+      }
+      poll = setInterval(() => {
+        if (!dialog.open || !dialog.contains(contents)) return;
+        const raw = api.retryResult();
+        if (!raw) return;
+        clearInterval(poll);
+        const result = JSON.parse(raw);
+        const choices = result.choices || [];
+        if (result.title) label.textContent = result.title;
+        if (!choices.some((o) => !o.duplicate)) {
+          contents.replaceChildren(
+            text('p', result.error || 'No other formats are available outside your download history.'),
+            btn('Check again', check),
+          );
+          return;
+        }
+        const select = el(
+          'select',
+          {},
+          el('option', { value: '', selected: true, disabled: true }, 'Choose a different format'),
+          choices.map((o) =>
+            el(
+              'option',
+              { value: o.engine, disabled: !!o.duplicate },
+              o.quality + ' · ' + o.sourceQuality + (o.duplicate ? ' · Already in Downloads' : ''),
+            ),
+          ),
+        );
+        const info = text('small', '');
+        const retry = btn(
+          'Retry with this format',
+          () => {
+            const problem = api.retryAs(j.id, select.value);
+            if (problem) {
+              error.textContent = problem;
+              return;
+            }
+            dialog.close();
+            note('Queued with the new format. Your saved default is unchanged.');
+            last = '';
+            tick();
+          },
+          'primary',
+        );
+        retry.disabled = true;
+        select.onchange = () => {
+          error.textContent = '';
+          const option = choices.find((o) => o.engine === select.value && !o.duplicate);
+          retry.disabled = !option;
+          info.textContent = option
+            ? 'Source · ' + option.sourceQuality +
+              (option.sourceBytes > 0 ? ' · about ' + sizes(option.sourceBytes) : ' · size unknown')
+            : '';
+        };
+        contents.replaceChildren(
+          el('label', {}, 'New format', select),
+          info,
+          text('small', 'Restart this task from the beginning. Keep its destination and saved default.'),
+          retry,
+        );
+      }, 400);
+    }
+    dialog.addEventListener('close', () => {
+      clearInterval(poll);
+      api.cancelRetry();
+    }, { once: true });
+    check();
+  }
   function task(j) {
     const controls = block('row');
     const running = ['running', 'queued'].includes(j.state);
@@ -580,6 +667,8 @@ export function downloader({
       controls.append(
         btn(j.engine ? 'Retry from start' : j.bytes ? 'Resume' : 'Retry', () => action(j, 'resume')),
       );
+      if (j.canChangeFormat && api.checkRetry)
+        controls.append(btn('Change format', () => changeFormat(j)));
       if (j.bytes && !j.engine) controls.append(btn('Restart', () => action(j, 'restart')));
     }
     if (j.state === 'ready' && failed.has(j.id))

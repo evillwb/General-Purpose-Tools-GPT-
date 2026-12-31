@@ -129,7 +129,67 @@ public class WebSourceTest {
         .build();
   }
 
+  private static void testFormatRetry() throws Exception {
+    JSONObject old = new JSONObject().put("id", "job").put("state", "failed")
+        .put("mode", "original").put("engine", "exact1080").put("linkKey", "hash")
+        .put("link", "https://example.org/video?private=hidden")
+        .put("folder", "content://saved/folder").put("created", 45).put("bytes", 123);
+    assert FormatRetry.eligible(old);
+    assert !FormatRetry.eligible(new JSONObject(old.toString()).put("state", "running"));
+    assert !FormatRetry.eligible(new JSONObject(old.toString()).put("completeBytes", 123));
+    assert !FormatRetry.eligible(new JSONObject(old.toString()).put("outputBytes", 123));
+    JSONObject direct = new JSONObject(old.toString());
+    direct.remove("engine");
+    assert !FormatRetry.eligible(direct);
+    JSONObject option = new JSONObject().put("engine", "720").put("quality", "MP4 up to 720p")
+        .put("name", "new.mp4").put("size", -1).put("type", "video/mp4").put("link", old.get("link"));
+    JSONObject match = new JSONObject().put("resolution", "720×1280").put("bytes", 10);
+    JSONObject info = new JSONObject().put("title", "Test").put("matches",
+        new JSONObject().put("720", match).put("exact1080", match));
+    JSONArray presets = new JSONArray().put(option)
+        .put(new JSONObject(option.toString()).put("engine", "exact1080"))
+        .put(new JSONObject(option.toString()).put("engine", "2160"));
+    FormatRetry review = new FormatRetry(old);
+    review.prepare(info, presets, Arrays.asList(old));
+    assert !review.result.contains("private") && !review.result.contains("content://");
+    JSONArray choices = new JSONObject(review.result).getJSONArray("choices");
+    assert choices.length() == 1 && choices.getJSONObject(0).getString("engine").equals("720");
+    JSONObject next = review.replacement(old, "720", Arrays.asList(old));
+    assert next.getString("id").equals("job") && next.getString("engine").equals("720");
+    assert next.getLong("created") == 45 && next.getLong("bytes") == 0;
+    assert next.getString("folder").equals(old.getString("folder"));
+    assert old.getString("state").equals("failed") && next.getString("state").equals("queued");
+    for (String engine : new String[] {"exact1080", "2160", "bad"}) {
+      try {
+        review.replacement(old, engine, Arrays.asList(old));
+        throw new AssertionError("Accepted unavailable format");
+      } catch (Exception expected) {
+        assert expected.getMessage().contains("available");
+      }
+    }
+    JSONObject duplicate = new JSONObject(next.toString()).put("id", "other");
+    try {
+      review.replacement(old, "720", Arrays.asList(old, duplicate));
+      throw new AssertionError("Missed duplicate after preview");
+    } catch (Exception expected) {
+      assert expected.getMessage().contains("already");
+    }
+    try {
+      review.replacement(next, "720", Arrays.asList(next));
+      throw new AssertionError("Accepted stale preview");
+    } catch (Exception expected) {
+      assert expected.getMessage().contains("changed");
+    }
+    JSONObject paused = new JSONObject(old.toString()).put("state", "paused")
+        .put("folder", "").put("listId", "list");
+    FormatRetry playlist = new FormatRetry(paused);
+    playlist.prepare(info, presets, Arrays.asList(paused));
+    assert playlist.replacement(paused, "720", Arrays.asList(paused)).getString("listId").equals("list");
+    System.out.println("Retry privacy, destinations, missing formats, duplicates and stale tasks passed.");
+  }
+
   public static void main(String[] args) throws Exception {
+    testFormatRetry();
     WebSource source =
         new WebSource(
             WebSource.CLIENT.newBuilder().addInterceptor(WebSourceTest::mock).build(),

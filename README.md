@@ -2,9 +2,11 @@
 
 One private toolbox for a Windows laptop and Android Chrome. The Pi is an independent installation. The Windows setup has 48 registered server tools, a workflow builder, a shared shelf, five offline phone tools and local screen recording on supported desktops. The interface uses only local assets.
 
-## Android 5.2.16 and Windows 5.2.15 preview
+## Android 5.2.17 and Windows 5.2.15 preview
 
 [Download the Android APK](ANDROID.md) or open **Settings → Get Android app** in Windows to scan the GitHub QR code. On Android, open **App updates** on the home screen for signed updates. Daily GitHub checks are opt-in.
+
+On Android, tap **Change format** on a failed or paused video to check available alternatives and restart it in the same folder or playlist. The change applies to that task only.
 
 Android now shows when it is downloading video, downloading audio, combining tracks or saving the file. Transfer percentages apply to the current stream.
 

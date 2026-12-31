@@ -1,5 +1,7 @@
 # GPT Hub media and Android build
 
+Android 5.2.17 lets you retry a stopped video with a different format while keeping the original destination and queue entry. The native bridge checks the source without exposing the stored URL to the page. Run `python3 tests/network.py` to check destination retention, duplicates and stale reviews. The APK tests cover the retry dialog and portrait resolution ranking.
+
 Android 5.2.16 reports video and audio transfers, merging, conversion and saving separately in the download queue. The engine test checks progress events during a real local merge, and the phone UI test checks that processing clears the stream percentage and ETA.
 
 Android 5.2.15 checks available video formats on request using the bundled extractor in metadata-only mode. Tests in `tests/engine.py` exercise the pinned selector API and merge synthetic portrait video and audio. The APK UI checks in `tests/downloader.py` simulate unavailable formats and verification requests. Real site availability and the native runtime require device testing.
