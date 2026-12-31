@@ -9,6 +9,7 @@ from core.queue import JobContext, ToolError
 LIMITS = {
     "best": None,
     "full": 1080,
+    "exact1080": 1080,
     "hd": 720,
     "low": 360,
     "sd": 480,
@@ -99,6 +100,11 @@ async def compatible_mp4(ctx, source, mode, gpu=False, replacement=None):
     video, tracks = await streams(ctx, source)
     if not video:
         raise ToolError("This source has no video stream. Choose an audio preset.")
+    width, height = video.get("width", 0), video.get("height", 0)
+    if mode == "exact1080" and min(width, height) != 1080:
+        raise ToolError(
+            "1080p unavailable. Choose Up to 1080p to allow a lower resolution."
+        )
     extra = []
     if replacement:
         _, tracks = await streams(ctx, replacement)
@@ -106,7 +112,7 @@ async def compatible_mp4(ctx, source, mode, gpu=False, replacement=None):
     if not tracks:
         raise MissingAudio("No audio track in this video.")
     limit = LIMITS[mode]
-    resize = limit and video.get("height", 0) > limit
+    resize = limit and min(width or height, height) > limit
     copy_video = (
         video.get("codec_name") == "h264"
         and video.get("pix_fmt") == "yuv420p"
@@ -158,7 +164,9 @@ async def compatible_mp4(ctx, source, mode, gpu=False, replacement=None):
         if copy_video:
             command += ["-c:v", "copy"]
         else:
-            scale = f"scale=-2:{limit}" if resize else "pad=ceil(iw/2)*2:ceil(ih/2)*2"
+            scale = "pad=ceil(iw/2)*2:ceil(ih/2)*2"
+            if resize:
+                scale = f"scale={limit}:-2" if width < height else f"scale=-2:{limit}"
             command += ["-vf", scale, "-pix_fmt", "yuv420p"]
         end = ["-disposition:a:0", "default", "-movflags", "+faststart", target]
         encoders = (

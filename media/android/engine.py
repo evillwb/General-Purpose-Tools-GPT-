@@ -106,6 +106,8 @@ def options(bin_dir, preset):
         opts.update(
             extract_flat=True, playlistend=201, noplaylist=False, skip_download=True
         )
+    elif preset == "probe":
+        opts.update(format="b/bv/ba", skip_download=True, check_formats=False)
     elif preset in ("mp3", "m4a"):
         opts.update(
             format="ba/b",
@@ -122,13 +124,15 @@ def options(bin_dir, preset):
     else:
         height = 1080 if preset == "exact1080" else int(preset)
 
-        # Resolve the requested height before falling back to lower MP4s.
+        # Match the shorter edge, so a 1080 x 1920 Short is Full HD too.
         def formats(rule):
             return f"bv{rule}[ext=mp4]+ba[ext=m4a]/b{rule}[ext=mp4]/bv{rule}+ba/b{rule}"
 
-        selector = formats(f"[height={height}]")
+        selector = formats(f"[height={height}][width>=?{height}]")
+        selector += "/" + formats(f"[width={height}][height>{height}]")
         if preset != "exact1080":
             selector += "/" + formats(f"[height<{height}]")
+            selector += "/" + formats(f"[width<{height}][height>={height}]")
         opts.update(
             format=selector,
             merge_output_format="mp4",
@@ -137,13 +141,64 @@ def options(bin_dir, preset):
     return opts
 
 
+def resolution(fmt):
+    width, height = fmt.get("width"), fmt.get("height")
+    if width and height:
+        return f"{int(width)}×{int(height)}"
+    return f"{int(height)}p" if height else ""
+
+
+def probe(client, info, bin_dir):
+    # Use the same selectors as the actual download. Never pass stream URLs,
+    # headers or the full extractor result across the Android bridge.
+    if not info or info.get("_type", "video") != "video" or select(info):
+        return {"error": "Choose one public, recorded video."}
+    formats = [f for f in info.get("formats", []) if not f.get("has_drm")]
+    if not formats:
+        return {"error": "No public formats found for this video."}
+    matches = {}
+    for preset in (
+        "1080",
+        "exact1080",
+        "720",
+        "480",
+        "360",
+        "1440",
+        "2160",
+        "original",
+        "mp3",
+        "m4a",
+    ):
+        selector = client.build_format_selector(options(bin_dir, preset)["format"])
+        sources = client._select_formats(formats, selector)
+        if not sources:
+            continue
+        source = sources[0]
+        parts = source.get("requested_formats") or [source]
+        audio = preset in ("mp3", "m4a")
+        if audio and all(part.get("acodec") == "none" for part in parts):
+            continue
+        if not audio and preset != "original" and source.get("vcodec") == "none":
+            continue
+        sizes = [part.get("filesize") or part.get("filesize_approx") for part in parts]
+        matches[preset] = {
+            "resolution": "Audio" if audio else resolution(source) or "Original",
+            "bytes": int(sum(sizes)) if all(sizes) else -1,
+        }
+    if not matches:
+        return {"error": "No usable formats found for this video."}
+    return {"title": (info.get("title") or "Video")[:140], "matches": matches}
+
+
 def run(bin_dir, preset, url):
     from yt_dlp import YoutubeDL
     from yt_dlp.globals import plugin_dirs
 
     plugin_dirs.value = []
     with YoutubeDL(options(bin_dir, preset)) as client:
-        info = client.extract_info(url, download=preset != "playlist")
+        info = client.extract_info(url, download=preset not in ("playlist", "probe"))
+        if preset == "probe":
+            return probe(client, info, bin_dir)
     if preset == "playlist":
         return playlist(info)
     types = {
@@ -174,7 +229,7 @@ def run(bin_dir, preset, url):
     file.rename("finished")
     result = dict(name=f"{title}.{ext}", type=types[ext])
     if ext not in ("mp3", "m4a") and info.get("height"):
-        result["resolution"] = str(int(info["height"])) + "p"
+        result["resolution"] = resolution(info)
     return result
 
 

@@ -162,7 +162,8 @@ async def proxy(client, out):
 
 presets = {
     "best": "Best MP4 · H.264 + AAC",
-    "full": "1080p MP4 · H.264 + AAC",
+    "full": "Up to 1080p MP4 · H.264 + AAC",
+    "exact1080": "1080p only · MP4 · H.264 + AAC",
     "low": "360p MP4",
     "sd": "480p MP4",
     "qhd": "1440p MP4",
@@ -449,6 +450,25 @@ def check_results(files, budget):
     return files
 
 
+def video_selector(mode):
+    height = LIMITS.get(mode)
+    if not height:
+        return "bv*+ba/b/bv"
+
+    # A portrait stream is classified by its width. Keep strict mode free
+    # of unrestricted fallbacks, including when dimensions are unknown.
+    exact = [
+        f"[height={height}][width>=?{height}]",
+        f"[width={height}][height>{height}]",
+    ]
+    selectors = [f"bv*{rule}+ba/b{rule}" for rule in exact]
+    if mode == "exact1080":
+        return "/".join(selectors + [f"bv{rule}" for rule in exact])
+    limit = f"[height<=?{height}]"
+    selectors.extend([f"bv*{limit}+ba/b{limit}/bv{limit}", "bv*+ba/b"])
+    return "/".join(selectors)
+
+
 async def retrieve(
     ctx, url, mode, p, budget, scratch, *, audio_retry=False, publisher=None
 ):
@@ -527,11 +547,7 @@ async def retrieve(
                 "srt",
             ]
         else:
-            height = LIMITS.get(mode)
-            limit = f"[height<=?{height}]" if height else ""
-            selector = f"bv*{limit}+ba/b{limit}/bv{limit}"
-            if height:
-                selector += "/bv*+ba/b"
+            selector = video_selector(mode)
             cmd += ["-f", selector, "--merge-output-format", "mkv"]
             if mode in LIMITS:
                 cmd += ["-S", "res,vcodec:h264,acodec:aac"]

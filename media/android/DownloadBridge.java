@@ -154,6 +154,15 @@ public class DownloadBridge {
 
   @JavascriptInterface
   public String preview(String input) {
+    return inspect(input, false);
+  }
+
+  @JavascriptInterface
+  public String checkFormats(String input) {
+    return inspect(input, true);
+  }
+
+  private String inspect(String input, boolean checkFormats) {
     if (input.length() > 83000) return "Shorten the list of links.";
     final Set<String> links = new LinkedHashSet<>();
     for (String raw : input.split("\n")) {
@@ -188,15 +197,27 @@ public class DownloadBridge {
               WebSource source = inspectorSource(token);
               JSONArray found = Engine.supports(url) ? Engine.options(url) : source.inspect(url),
                   safe = new JSONArray();
+              JSONObject matches = null;
+              if (checkFormats && links.size() == 1 && Engine.supports(url)) {
+                JSONObject details = Engine.probe(host, url, source.monitor);
+                row.put("title", details.getString("title"));
+                matches = details.getJSONObject("matches");
+              }
               String key = Downloads.duplicateKey(url);
               for (int i = 0; i < found.length(); i++) {
                 JSONObject opt = found.getJSONObject(i).put("source", url);
+                if (matches != null && !matches.has(opt.getString("engine"))) continue;
                 String id = UUID.randomUUID().toString();
                 if (token != revision) return;
                 options.put(id, opt);
                 JSONObject visible = new JSONObject(opt.toString());
                 if (opt.has("engine") && existing.contains(key + ":" + opt.getString("engine")))
                   visible.put("duplicate", true);
+                if (matches != null) {
+                  JSONObject match = matches.getJSONObject(opt.getString("engine"));
+                  visible.put("sourceQuality", match.getString("resolution"));
+                  visible.put("sourceBytes", match.getLong("bytes"));
+                }
                 visible.remove("source");
                 visible.remove("link");
                 safe.put(visible.put("token", id));

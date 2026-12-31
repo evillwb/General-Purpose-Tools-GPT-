@@ -73,9 +73,12 @@ with TemporaryDirectory() as directory:
                 expect(pane.locator(".check:visible")).to_have_count(10)
                 preset = pane.get_by_label("Format for link 1", exact=True)
                 preset.select_option("m4a")
+                second = pane.get_by_label("Format for link 2", exact=True)
+                second.select_option("exact1080")
                 pane.get_by_role("button", name="Next 10").click()
                 pane.get_by_role("button", name="Previous").click()
                 expect(preset).to_have_value("m4a")
+                expect(second).to_have_value("exact1080")
                 pane.get_by_role("button", name="Next 10").click()
                 expect(pane.locator(".check:visible")).to_have_count(2)
                 pane.get_by_role("button", name="Clear page").click()
@@ -123,7 +126,7 @@ with TemporaryDirectory() as directory:
             # Exercise the exact paired dashboard HTML shipped inside the signed APK.
             from zipfile import ZipFile
 
-            apk = ROOT / "media/.build/release/GPT-Hub-5.2.14.apk"
+            apk = ROOT / "media/.build/release/GPT-Hub-5.2.15.apk"
             with ZipFile(apk) as package:
                 dashboard = package.read("assets/tools/index.html")
             phone = browser.new_page(viewport=dict(width=360, height=780))

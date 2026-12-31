@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 from unittest.mock import patch
 
-apk = Path(__file__).resolve().parents[1] / ".build/release/GPT-Hub-5.2.14.apk"
+apk = Path(__file__).resolve().parents[1] / ".build/release/GPT-Hub-5.2.15.apk"
 with TemporaryDirectory() as directory, ZipFile(apk) as package:
     os.chdir(directory)
     root = Path(directory)
@@ -119,6 +119,57 @@ with TemporaryDirectory() as directory, ZipFile(apk) as package:
     except yt_dlp.utils.ExtractorError as exc:
         assert "resolution" in run.failure(exc)["error"]
     print("1080p preference, strict quality and fallback passed")
+
+    # A metadata check must run without fetching a video or returning its link.
+    def preview_fixture(client, url, download):
+        assert not download and client.params["skip_download"]
+        return client.process_ie_result(
+            {
+                "id": "short",
+                "title": "Portrait test",
+                "extractor": "fixture",
+                "formats": [
+                    dict(
+                        format_id="video",
+                        url="https://example.invalid/watch?private=key",
+                        width=1080,
+                        height=1920,
+                        ext="mp4",
+                        vcodec="h264",
+                        acodec="none",
+                        filesize=2400,
+                    ),
+                    dict(
+                        format_id="audio",
+                        url="https://example.invalid/sound",
+                        ext="m4a",
+                        acodec="aac",
+                        vcodec="none",
+                        filesize=800,
+                    ),
+                ],
+            },
+            download=False,
+        )
+
+    with patch.object(yt_dlp.YoutubeDL, "extract_info", preview_fixture):
+        preview = run.run(directory, "probe", "https://example.invalid")
+        assert preview["title"] == "Portrait test" and "example.invalid" not in str(
+            preview
+        )
+        for mode in ("exact1080", "1080", "2160"):
+            assert preview["matches"][mode] == {
+                "resolution": "1080×1920",
+                "bytes": 3200,
+            }, preview
+        assert "720" not in preview["matches"]
+        assert preview["matches"]["m4a"]["bytes"] == 800
+    with yt_dlp.YoutubeDL(run.options(directory, "probe")) as client:
+        check = run.probe(client, pick("1080", [720]), directory)
+        assert "exact1080" not in check["matches"]
+        assert check["matches"]["1080"]["resolution"] == "1280×720"
+        assert "error" in run.probe(client, {"is_live": True}, directory)
+    print("Metadata-only inspection, portrait support and missing qualities passed")
     sys.addaudithook(run.guard)
 
     def fixture(client, url, download):
@@ -150,3 +201,84 @@ with TemporaryDirectory() as directory, ZipFile(apk) as package:
             )
             Path("finished").unlink()
             print(preset, "passed")
+
+    # Check a complete two-stream merge with local FFmpeg and silent media.
+    subprocess.run(
+        [
+            str(root / "libffmpeg.so"),
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=size=1080x1920:duration=1:rate=2",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "vertical.mp4",
+        ],
+        check=True,
+    )
+    subprocess.run(
+        [
+            str(root / "libffmpeg.so"),
+            "-v",
+            "error",
+            "-i",
+            "clip.mp4",
+            "-vn",
+            "-c:a",
+            "copy",
+            "sound.m4a",
+        ],
+        check=True,
+    )
+
+    def split_fixture(client, url, download):
+        client.params["enable_file_urls"] = True
+        return client.process_ie_result(
+            dict(
+                id="split",
+                title="Test short",
+                extractor="fixture",
+                formats=[
+                    dict(
+                        format_id="v",
+                        url=(root / "vertical.mp4").as_uri(),
+                        width=1080,
+                        height=1920,
+                        ext="mp4",
+                        vcodec="h264",
+                        acodec="none",
+                    ),
+                    dict(
+                        format_id="a",
+                        url=(root / "sound.m4a").as_uri(),
+                        ext="m4a",
+                        vcodec="none",
+                        acodec="aac",
+                    ),
+                ],
+            ),
+            download=download,
+        )
+
+    with patch.object(yt_dlp.YoutubeDL, "extract_info", split_fixture):
+        result = run.run(directory, "exact1080", "https://example.invalid")
+        assert result["resolution"] == "1080×1920"
+        streams = subprocess.check_output(
+            [
+                str(root / "libffprobe.so"),
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=codec_type,width,height",
+                "-of",
+                "csv=p=0",
+                "finished",
+            ],
+            text=True,
+        )
+        assert "video,1080,1920" in streams and "audio" in streams, streams
+        print("Full HD portrait video and audio merge passed")

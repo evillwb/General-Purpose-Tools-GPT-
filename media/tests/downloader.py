@@ -12,7 +12,7 @@ with wave.open(buf, "wb") as sample:
     sample.setparams((1, 2, 8000, 0, "NONE", "NONE"))
     sample.writeframes(bytes(32000))
 data = buf.getvalue()
-with ZipFile(root / ".build/release/GPT-Hub-5.2.14.apk") as apk, sync_playwright() as p:
+with ZipFile(root / ".build/release/GPT-Hub-5.2.15.apk") as apk, sync_playwright() as p:
 
     def serve(route):
         path = route.request.url[len(base) :]
@@ -222,6 +222,53 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.14.apk") as apk, sync_playwright
     page.locator("select").first.select_option("1")
     click("Download selected")
     assert page.evaluate("chosen[0].token") == "mp3"
+    page.evaluate("""() => {
+      let response;
+      window.chosen = null;
+      HubDownloads.reviewed=()=>response;
+      HubDownloads.preview=()=>{response=JSON.stringify([{host:'youtube.com',choices:['1080','mp3','exact1080'].map(engine=>({engine,quality:engine,type:'Video',size:-1,name:'video.mp4',token:engine}))}]);return ''};
+      HubDownloads.checkFormats=()=>{
+        response=JSON.stringify([{title:"Portrait test",host:"youtube.com",choices:[
+          {engine:"1080",quality:"MP4 up to 1080p",type:"Public video",sourceQuality:"720×1280",sourceBytes:6291456,name:"file.mp4",token:"limited"}
+        ]}]);
+        return "";
+      };
+    }""")
+    page.locator("textarea").fill("https://youtu.be/abcdefghijk")
+    click("Options")
+    page.get_by_label("Format for 1 · youtube.com").select_option("2")
+    click("Check available quality")
+    expect(page.get_by_text("1080p only unavailable.", exact=False)).to_be_visible()
+    click("Download")
+    assert page.evaluate("chosen===null")
+    page.get_by_label("Format for Portrait test · youtube.com").select_option("0")
+    expect(
+        page.get_by_text("Source · 720×1280 · about 6.0 MB", exact=False)
+    ).to_be_visible()
+    assert page.evaluate("document.body.scrollWidth<=innerWidth")
+    expect(page.get_by_text("Select at least one file.")).to_have_count(0)
+    expect(page.locator("#notice")).to_be_empty()
+    click("Close player")
+    page.locator("select").first.locator("..").screenshot(
+        path=str(root / ".build/quality-preview.png")
+    )
+    click("Download selected")
+    assert page.evaluate("chosen[0].token") == "limited"
+    page.evaluate("""() => {
+        window.chosen = null;
+        HubDownloads.checkFormats=()=>{HubDownloads.reviewed=()=>JSON.stringify([
+        {host:'youtube.com',error:'The site requested a human verification check.'}]);return ''};
+    }""")
+    page.locator("textarea").fill("https://youtu.be/abcdefghijk")
+    click("Check links")
+    expect(
+        page.get_by_text("The site requested a human verification check.")
+    ).to_be_visible()
+    expect(page.get_by_role("button", name="Download selected")).to_have_count(0)
+    assert page.evaluate("chosen===null")
+    print(
+        "Quality checks, missing presets, manual fallback and verification messages passed"
+    )
     assert not errors, errors
     browser.close()
     print(

@@ -468,3 +468,40 @@ def test_playlist_preview_is_bounded_metadata_only(ctx, monkeypatch):
     ]:
         with pytest.raises(ToolError):
             asyncio.run(dl.review_playlist(ctx, url))
+
+
+def test_strict_1080_selection():
+    yt_dlp = pytest.importorskip("yt_dlp")
+    with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True}) as client:
+
+        def choose(dimensions, mode="exact1080"):
+            sources = [
+                dict(
+                    format_id=str(i),
+                    width=w,
+                    height=h,
+                    vcodec="h264",
+                    acodec="aac",
+                    ext="mp4",
+                    url=f"https://example.invalid/{i}",
+                )
+                for i, (w, h) in enumerate(dimensions)
+            ]
+            selector = client.build_format_selector(dl.video_selector(mode))
+            return client._select_formats(sources, selector)
+
+        for wh in [(1920, 1080), (1080, 1920)]:
+            result = choose([(1280, 720), wh, (3840, 2160)])
+            assert (result[0]["width"], result[0]["height"]) == wh
+        assert not choose([(720, 1080), (3840, 2160)])
+        assert choose([(1280, 720)], "full")[0]["height"] == 720
+
+
+def test_strict_1080_validates_downloaded_file(ctx):
+    media_tools(ctx)
+
+    async def check():
+        with pytest.raises(ToolError, match="1080p unavailable"):
+            await compatible_mp4(ctx, await sample(ctx), "exact1080")
+
+    asyncio.run(check())
