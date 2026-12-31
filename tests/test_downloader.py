@@ -505,3 +505,18 @@ def test_strict_1080_validates_downloaded_file(ctx):
             await compatible_mp4(ctx, await sample(ctx), "exact1080")
 
     asyncio.run(check())
+
+
+def test_paused_batch_preserves_completed_links(ctx, monkeypatch):
+    clip = ctx.temp(".mp4")
+    clip.write_bytes(b"ok")
+    ctx.data["paused"] = True
+    mock = AsyncMock(side_effect=[[clip], asyncio.CancelledError()])
+    monkeypatch.setattr(dl, "fetch", mock)
+    asyncio.run(
+        dl.download(
+            ctx, [], {"url": "https://a.invalid\nhttps://b.invalid\nhttps://c.invalid"}
+        )
+    )
+    assert ctx.data["failed_links"] == [1, 2]
+    assert ctx.outputs[0].path.read_bytes() == b"ok"

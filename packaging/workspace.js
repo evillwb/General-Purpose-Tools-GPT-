@@ -9,6 +9,21 @@
   });
   const sharing = h('button',{id:'desktop-share',onclick:()=>phone()},'Phone sharing');
   $('#open-settings').before(sharing);
+  function updateWindows(){
+    const label=h('p',{role:'status'});
+    const button=h('button',{onclick:()=>check('POST')},'Download and verify update');
+    async function check(method){
+      button.disabled=true;
+      try{
+        const status=await api('/api/desktop/update',{method});
+        label.textContent=status.message;
+        button.disabled=status.running;
+        if(status.running&&label.isConnected)setTimeout(()=>check('GET'),1200);
+      }catch(e){label.textContent=e.message;button.disabled=false}
+    }
+    openDialog('Windows updates',h('p',{},'Check GitHub and save the latest verified portable app in Downloads. Unchanged parts are reused. You choose when to launch it.'),button,label);
+    check('GET');
+  }
   function androidApp(){
     const url='https://github.com/evillwb/General-Purpose-Tools-GPT-/tree/downloads';
     const preview=h('div',{role:'status',style:'text-align:center'},'Preparing QR code…');
@@ -54,7 +69,7 @@
     await original();
     if($('#dialog-title').textContent==='Settings'){
       $('#dialog-body').prepend(h('h3',{},'Desktop'),
-        h('div',{class:'row'}, h('button',{onclick:androidApp},'Get Android app'), h('button',{onclick:()=>send({action:'gpu'})},'Connect GPU tools'),
+        h('div',{class:'row'}, h('button',{onclick:androidApp},'Get Android app'), h('button',{onclick:updateWindows},'Windows updates'), h('button',{onclick:()=>send({action:'gpu'})},'Connect GPU tools'),
         h('small',{class:'muted'},'Use a trusted local ML environment after restart.')));
     }
   };

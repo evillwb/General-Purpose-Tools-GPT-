@@ -1,10 +1,10 @@
-OCR uses Tesseract.js Core 6.1.2 (Apache-2.0) and English trained data
-from the 4.0.0_best_int set distributed by @tesseract.js-data/eng 1.0.0.
+OCR uses Tesseract.js Core 6.1.2 (Apache-2.0) and English, Malay and Simplified Chinese trained data
+from the 4.0.0_best_int set distributed by @tesseract.js-data/{eng,msa,chi_sim} 1.0.0.
 https://github.com/naptha/tesseract.js-core
 https://github.com/tesseract-ocr/tessdata_fast
 See Apache-2.0.txt and NOTICE.txt for license terms.
 
-@tesseract.js-data/eng (MIT)
+@tesseract.js-data/{eng,msa,chi_sim} (MIT)
 Copyright (c) Balearica and contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy

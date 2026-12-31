@@ -95,6 +95,15 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
     ),
   );
   const raster = () => ['jpg', 'compact', 'compare'].includes(format.value);
+  const profile = el(
+    'select',
+    { ariaLabel: 'Compression quality' },
+    ...Object.entries({
+      compact: 'Balanced · 1300 px',
+      small: 'Small · 950 px',
+      clear: 'Clear text · 1800 px',
+    }).map(([value, label]) => el('option', { value }, label)),
+  );
   const warning = text('small', '');
   const limits = text('small', '');
   function refreshOptions() {
@@ -113,6 +122,7 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
     extras.hidden = !api.beginAsset || raster() || fixed();
     if (mode === 'pdf') draft.show(checked(), format.value);
     for (const range of root.querySelectorAll('.doc-options input')) range.disabled = fixed();
+    profile.hidden = format.value !== 'compact';
     warning.hidden = !raster() && !fixed();
     warning.textContent =
       format.value === 'compact'
@@ -162,6 +172,7 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
     if (state.share && !previous.share) draft.reset();
     const incoming = new Map(state.items.map((x) => [x.id, x]));
     items = items.filter((x) => incoming.has(x.id));
+    for (const item of items) item.duplicateGroup = incoming.get(item.id).duplicateGroup;
     const old = new Set(items.map((x) => x.id));
     for (const entry of state.items)
       if (!old.has(entry.id)) items.push({ ...entry, range: '', rotation: 0, checked: true });
@@ -189,6 +200,7 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
       outputs();
     };
     const detail = [
+      item.duplicateGroup ? 'Duplicate group ' + item.duplicateGroup : '',
       item.size >= 0 ? sizes(item.size) : 'Unknown size',
       item.pages ? item.pages + (item.pages === 1 ? ' page' : ' pages') : '',
     ]
@@ -261,6 +273,7 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
           summary,
           el('label', {}, 'Export as', format),
           warning,
+          profile,
           credentials,
           draft.panel,
           extras,
@@ -274,6 +287,7 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
         block(
           'box stack',
           summary,
+          count > 1 ? btn('Check duplicates', () => operate('duplicates', '')) : null,
           count === 1 ? btn('Save As', () => operate('save', '')) : null,
           count === 1 && /\.zip$/i.test(selection[0].name)
             ? block(
@@ -466,6 +480,7 @@ export function documents({ $, el, block, btn, text, sizes, visible }) {
       repair: repairing(),
       compare: format.value === 'compare',
       raster: raster(),
+      profile: profile.value,
       mark: mark.value.trim(),
       numbers: numbers.checked,
       margin: +margin.value,

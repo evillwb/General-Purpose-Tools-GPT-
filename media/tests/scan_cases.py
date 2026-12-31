@@ -63,6 +63,12 @@ def check_scans(page, base, click, launch, result):
     click("Read text")
     click("Cancel")
     expect(page.locator(".scan-panel [role=status]")).to_contain_text("Canceled")
+    for code in ["msa+eng", "chi_sim+eng"]:
+        page.get_by_role("combobox", name="Language").select_option(code)
+        recognize()
+        assert page.get_by_label("Recognized text").input_value()
+        click("Rescan")
+    page.get_by_role("combobox", name="Language").select_option("eng")
     recognize()
     assert "GREEN MARKET" in page.get_by_label("Recognized text").input_value()
     assert page.evaluate("document.body.scrollWidth<=innerWidth")

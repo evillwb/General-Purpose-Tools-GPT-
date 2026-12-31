@@ -84,10 +84,18 @@ async function add(doc, source, picks, rotation, settings) {
     doc.addPage(page);
   }
 }
-async function raster(doc, item, pick, compact) {
-  const res = await fetch('/raster/' + item.id + '/' + pick + '/' + (compact ? 'compact' : 'full'), {
-    cache: 'no-store',
-  });
+async function raster(doc, item, pick, compact, profile) {
+  const res = await fetch(
+    '/raster/' +
+      item.id +
+      '/' +
+      pick +
+      '/' +
+      (compact ? (['small', 'clear'].includes(profile) ? profile : 'compact') : 'full'),
+    {
+      cache: 'no-store',
+    },
+  );
   if (!res.ok) throw Error('Page rendering failed. Choose a local, readable PDF.');
   const bytes = new Uint8Array(await res.arrayBuffer());
   if (!compact) return emit(bytes);
@@ -400,7 +408,7 @@ onmessage = async ({ data: { items, split, countOnly, settings, inspect } }) => 
       if (settings.raster) {
         for (const pick of picks) {
           postMessage({ progress: 'Rendering page ' + (pick + 1) + ' of ' + count });
-          await raster(merged, item, pick, !split);
+          await raster(merged, item, pick, !split, settings.profile);
         }
       } else if (split) {
         for (const pick of picks) {

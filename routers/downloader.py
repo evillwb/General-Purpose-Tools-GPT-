@@ -271,6 +271,10 @@ ERRORS = [
         "The publisher restricts this video in your region.",
     ),
     (
+        ("not a bot", "confirm you are human", "confirm you’re human"),
+        "The site requested human verification, even for a public link. This does not necessarily mean an account is required. Try later. Changing the resolution will not fix this.",
+    ),
+    (
         (
             "login required",
             "log in",
@@ -464,8 +468,16 @@ def video_selector(mode):
     selectors = [f"bv*{rule}+ba/b{rule}" for rule in exact]
     if mode == "exact1080":
         return "/".join(selectors + [f"bv{rule}" for rule in exact])
-    limit = f"[height<=?{height}]"
-    selectors.extend([f"bv*{limit}+ba/b{limit}/bv{limit}", "bv*+ba/b"])
+    # yt-dlp's res sort compares the shorter edge (including vertical Shorts).
+    limit = f"[height<={height}]"
+    portrait = f"[width<={height}][height>{height}]"
+    selectors.extend(
+        [
+            f"bv*{portrait}+ba/b{portrait}",
+            f"bv*{limit}+ba/b{limit}/bv{limit}",
+            "bv*+ba/b",
+        ]
+    )
     return "/".join(selectors)
 
 
@@ -874,6 +886,13 @@ async def download(ctx, files, p, *, publisher=None):
                     ctx.outputs[-1].source_hash = source_hash(url)
             if len(urls) > 1:
                 results.append(f"Link {i + 1} · {len(items)} saved")
+        except asyncio.CancelledError:
+            if not ctx.data.get("paused"):
+                raise
+            # Completed items are already in ctx.outputs. Commit those and
+            # carry only interrupted, pending and previously failed links forward.
+            ctx.data.setdefault("failed_links", []).extend(range(i, len(urls)))
+            return
         except ToolError as exc:
             if len(urls) == 1:
                 raise

@@ -202,9 +202,26 @@ public final class Updates {
               OutputStream out = host.getContentResolver().openOutputStream(uri, "wt")) {
             if (out == null) throw new IOException();
             DocumentFiles.copy(in, out, () -> {});
-            message = "Saved. Open the APK in Files to update Hub.";
+            out.flush();
           } catch (Exception e) {
             message = "Could not save. Check for an incomplete file.";
+            file.delete();
+            state = "idle";
+            return;
+          }
+          try (InputStream stored=host.getContentResolver().openInputStream(uri);
+               InputStream expected=new FileInputStream(file)) {
+            if(stored==null) throw new IOException();
+            byte[] chunk=new byte[65536], reference=new byte[65536];
+            DataInputStream original=new DataInputStream(expected);
+            for(int n; (n=stored.read(chunk))!=-1;){
+              original.readFully(reference,0,n);
+              for(int i=0;i<n;i++)if(reference[i]!=chunk[i])throw new IOException();
+            }
+            if(original.read()!=-1)throw new IOException();
+            message="Saved and verified. Open the APK in Files to update Hub.";
+          } catch (Exception e) {
+            message="Cannot verify the saved APK. Save again to a local folder before installing.";
           } finally {
             file.delete();
             state = "idle";

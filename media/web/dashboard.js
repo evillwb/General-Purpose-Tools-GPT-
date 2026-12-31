@@ -131,6 +131,8 @@ export function dashboard({
   photos,
   converter,
   scanner,
+  applyTheme,
+  librarySearch,
   direct,
   modal,
 }) {
@@ -142,7 +144,9 @@ export function dashboard({
   const heading = block('row hub-heading');
   const tools = [...personal, ...extras, ...catalog];
   const pins = new Set(JSON.parse(localStorage.getItem('hub-pins') || '[]'));
-  let filter = 'All',
+  let filter = ['All', 'Offline', 'Pinned'].includes(localStorage.getItem('hub-start'))
+      ? localStorage.getItem('hub-start')
+      : 'All',
     scroll = 0;
   const route = (id) =>
     scanner && ['ocr', 'receipt'].includes(id)
@@ -241,9 +245,45 @@ export function dashboard({
     ...[...new Set(tools.map((x) => x[2]))].sort().map((x) => el('option', { value: x }, x)),
   );
   category.setAttribute('aria-label', 'Category');
+  const results = block('stack');
+  const dock = block('row quick-dock');
+  document.body.append(dock);
+  function refreshDock() {
+    const choice = localStorage.getItem('hub-dock') || 'off';
+    dock.hidden = choice === 'off';
+    dock.replaceChildren(
+      ...[
+        ['home', 'Home'],
+        ['internet', 'Download'],
+        ['library', 'Music'],
+        choice === 'files' ? ['documents', 'Files'] : ['lists', 'Lists'],
+      ].map(([tab, label]) => btn(label, () => go(tab))),
+    );
+  }
+  refreshDock();
+  function preference(name, key, choices) {
+    const control = el(
+      'select',
+      { ariaLabel: name },
+      ...Object.entries(choices).map(([value, label]) => el('option', { value }, label)),
+    );
+    control.value = localStorage.getItem(key) || Object.keys(choices)[0];
+    control.onchange = () => {
+      localStorage.setItem(key, control.value);
+      applyTheme();
+      refreshDock();
+      if (key === 'hub-start') {
+        filter = control.value;
+        paint();
+      }
+    };
+    return el('label', { className: 'row' }, name, control);
+  }
   function paint() {
     $('stats').textContent = tools.length + ' tools · ' + pins.size + ' pinned';
     const query = search.value.trim().toLowerCase();
+    results.replaceChildren(...(query ? librarySearch(query) : []));
+    results.hidden = !results.childElementCount;
     const remote = filter === 'Laptop';
     quick.hidden = !!query || filter !== 'All' || !!category.value;
     for (const b of filters.children) b.setAttribute('aria-pressed', String(b.textContent === filter));
@@ -353,6 +393,13 @@ export function dashboard({
     const appearance = block(
       'stack hub-preferences',
       text('h3', 'Appearance'),
+      preference('Theme', 'hub-theme', { dark: 'Dark', light: 'Light', black: 'AMOLED black' }),
+      preference('Home', 'hub-start', { All: 'All tools', Pinned: 'Pinned', Offline: 'Offline' }),
+      preference('Bottom navigation', 'hub-dock', {
+        off: 'Hidden',
+        files: 'Home · Download · Music · Files',
+        lists: 'Home · Download · Music · Lists',
+      }),
       text('small', 'Accent color'),
       colors,
       el('label', { className: 'row net-toggle' }, compact, 'Compact toolbox'),
@@ -381,7 +428,7 @@ export function dashboard({
       { once: true },
     );
   }
-  home.append(block('hub-search', icon('search'), search), filters, quick, heading, list);
+  home.append(block('hub-search', icon('search'), search), results, filters, quick, heading, list);
   return {
     header(view) {
       back.hidden = view === 'home';

@@ -2,7 +2,9 @@
   "dependencies": {
     "@neslinesli93/qpdf-wasm": "0.3.1",
     "@noble/hashes": "^1.8.0",
+    "@tesseract.js-data/chi_sim": "1.0.0",
     "@tesseract.js-data/eng": "1.0.0",
+    "@tesseract.js-data/msa": "1.0.0",
     "@zip.js/zip.js": "2.31.1",
     "browser-id3-writer": "^6.3.1",
     "esbuild": "^0.25.10",
@@ -15,6 +17,6 @@
     "tesseract.js-core": "6.1.2"
   },
   "name": "gpt-hub-media",
-  "version": "5.2.20",
+  "version": "5.2.21",
   "private": true
 }

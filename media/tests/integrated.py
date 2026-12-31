@@ -126,7 +126,7 @@ with TemporaryDirectory() as directory:
             # Exercise the exact paired dashboard HTML shipped inside the signed APK.
             from zipfile import ZipFile
 
-            apk = ROOT / "media/.build/release/GPT-Hub-5.2.20.apk"
+            apk = ROOT / "media/.build/release/GPT-Hub-5.2.21.apk"
             with ZipFile(apk) as package:
                 dashboard = package.read("assets/tools/index.html")
             phone = browser.new_page(viewport=dict(width=360, height=780))
@@ -248,6 +248,47 @@ with TemporaryDirectory() as directory:
             ).click()
             expect(receiver.locator(".lyric small")).to_have_text("Second")
             print("Offline ZIP lyrics passed")
+            page.on("dialog", lambda d: d.accept())
+            page.get_by_role("button", name="Library", exact=True).click()
+            click("#tools", "Storage")
+            with page.expect_download() as saved:
+                click("#editor", "Save profile")
+            profile = saved.value.path().read_bytes()
+            assert json.loads(profile)["tracks"][0]["plays"] >= 1
+            locate("#editor input[accept*=json]").set_input_files(
+                dict(name="profile.json", mimeType="application/json", buffer=profile)
+            )
+            expect(locate("#editor")).to_be_hidden()
+            click(".track", "Edit")
+            click("#editor", "Remove offline copy")
+            expect(locate(".track")).to_have_count(0)
+            click("#tools", "Storage")
+            click("#editor", "Restore")
+            expect(locate(".track")).to_have_count(1)
+            page.get_by_role("button", name="Close", exact=True).click()
+            locate(".track .name").first.click()
+            locate(".cover-button").click()
+            click(".now-sheet", "Sound")
+            locate("#editor select").select_option("2")
+            expect(locate("#editor input[type=range]")).to_have_count(5)
+            print("Profile, recycle bin, playback settings passed")
+            locate("#cancel").click()
+            click(".now-sheet", "↓ Close")
+            locate("#close").click()
+            locate("#files").set_input_files(
+                dict(
+                    name="Artist - Second.wav",
+                    mimeType="audio/wav",
+                    buffer=path.read_bytes() + b"\0\0",
+                )
+            )
+            expect(locate(".track")).to_have_count(2)
+            locate(".track .name").first.click()
+            page.wait_for_function("document.querySelector('#media').readyState>=3")
+            page.evaluate("document.querySelector('#media').currentTime=10")
+            expect(locate("#playing")).to_have_text("Signal", timeout=12000)
+            assert page.evaluate("document.querySelector('#media').currentTime>0.3")
+            print("Crossfade advanced into the preloaded track")
             browser.close()
     finally:
         server.should_exit = True

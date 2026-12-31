@@ -278,7 +278,7 @@ public class Downloads extends Service {
                 .setAction("hub.DOWNLOADS")
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-    return new Notification.Builder(this, CHANNEL)
+    Notification.Builder builder = new Notification.Builder(this, CHANNEL)
         .setContentIntent(open)
         .setSmallIcon(
             ongoing
@@ -290,11 +290,26 @@ public class Downloads extends Service {
         .setOngoing(ongoing)
         .setAutoCancel(!ongoing)
         .setProgress(ongoing ? 100 : 0, Math.max(progress, 0), ongoing && progress < 0)
-        .build();
+        .setStyle(new Notification.BigTextStyle().bigText(detail));
+    String id = running;
+    if (ongoing && id != null) {
+      Intent action = new Intent(this, Downloads.class).setAction("hub.PAUSE")
+          .setData(Uri.parse("hub:pause/" + id)).putExtra("job", id);
+      builder.addAction(new Notification.Action.Builder(
+          android.R.drawable.ic_media_pause, "Pause", PendingIntent.getService(
+              this, 0, action, PendingIntent.FLAG_IMMUTABLE)).build());
+    }
+    return builder.build();
   }
 
   @Override
   public int onStartCommand(Intent intent, int flags, int startId) {
+    if (intent != null && "hub.PAUSE".equals(intent.getAction())) {
+      String id = intent.getStringExtra("job");
+      if (id != null && id.equals(running)) {
+        try { command(this, id, "pause"); } catch (Exception ignored) { /* Already saving. */ }
+      }
+    }
     notifications = getSystemService(NotificationManager.class);
     notifications.createNotificationChannel(
         new NotificationChannel(CHANNEL, "Internet downloads", NotificationManager.IMPORTANCE_LOW));

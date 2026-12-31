@@ -38,7 +38,7 @@ class Workspace : Form {
     }
     Workspace(bool testing) {
         check=testing;
-        Text="GPT  //  General Purpose Tools    5.2.20";
+        Text="GPT  //  General Purpose Tools    5.2.21";
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         BackColor=Color.FromArgb(14,16,22);
         StartPosition=FormStartPosition.CenterScreen;
@@ -83,6 +83,18 @@ class Workspace : Form {
                 e.Handled=true;
                 if(e.IsUserInitiated && e.Uri.StartsWith("https://docs.google.com/spreadsheets/"))
                     Process.Start(new ProcessStartInfo(e.Uri){UseShellExecute=true});
+            };
+            DateTime recovered=DateTime.MinValue;
+            web.ProcessFailed+=(s,e)=>{
+                if(closed)return;
+                try{
+                    File.WriteAllText(Path.Combine(home,"last-renderer-error.txt"), DateTime.UtcNow.ToString("o")+" "+e.ProcessFailedKind);
+                }catch(IOException){}
+                if(e.ProcessFailedKind==CoreWebView2ProcessFailedKind.RenderProcessExited &&
+                    (DateTime.UtcNow-recovered).TotalSeconds>60){
+                    recovered=DateTime.UtcNow;
+                    BeginInvoke(new Action(()=>{if(!closed)web.Reload();}));
+                }
             };
             web.WebMessageReceived+=Message;
             web.DownloadStarting+=DownloadBlob;
@@ -219,7 +231,7 @@ class Workspace : Form {
             if(msg["action"]=="media"){
                 string message=msg["message"];
                 if(message.Length>60)return;
-                Text="GPT Hub 5.2.20  ·  "+message;
+                Text="GPT Hub 5.2.21  ·  "+message;
                 if(!message.StartsWith("Progress ") && WindowState==FormWindowState.Minimized){
                     var tray=new NotifyIcon{Icon=Icon,Text="GPT Hub",Visible=true};
                     tray.ShowBalloonTip(4000,"Media transfers",message,ToolTipIcon.Info);

@@ -34,6 +34,17 @@ export function scans({ $, el, block, text, btn, sizes }) {
   const field = (name, input) => el('label', {}, name, input);
   const title = el('input', { maxLength: 64, placeholder: 'Scan' });
   const range = el('input', { placeholder: 'All pages', maxLength: 200 });
+  const language = el(
+    'select',
+    {},
+    ...Object.entries({
+      eng: 'English',
+      'msa+eng': 'Malay + English',
+      'chi_sim+eng': '简体中文 + English',
+    }).map(([value, label]) => el('option', { value }, label)),
+  );
+  language.value = localStorage.getItem('hub-ocr') || 'eng';
+  language.onchange = () => localStorage.setItem('hub-ocr', language.value);
   const layout = el(
     'select',
     {},
@@ -136,7 +147,7 @@ export function scans({ $, el, block, text, btn, sizes }) {
         body.append(
           text(
             'small',
-            'Corrections apply to TXT only. The PDF keeps the original OCR positions and text over flattened page images. Links and interactive fields are lost.',
+            'Use TXT for Chinese characters. The PDF text layer supports Latin characters only. Corrections apply to TXT only. The PDF keeps the original OCR positions and text over flattened page images. Links and interactive fields are lost.',
           ),
         );
       body.append(field('Output name', title));
@@ -156,7 +167,7 @@ export function scans({ $, el, block, text, btn, sizes }) {
       body.append(
         text(
           'small',
-          'Printed English · PDF, JPG, PNG or WebP up to 32 MiB. Use a clear upright scan. Recognition runs entirely on this phone.',
+          'Printed English, Malay or Simplified Chinese · PDF, JPG, PNG or WebP up to 32 MiB. Use a clear upright scan. Recognition runs entirely on this phone.',
         ),
       );
       if (item) body.append(text('strong', item.name));
@@ -169,7 +180,14 @@ export function scans({ $, el, block, text, btn, sizes }) {
       if (item) {
         if (item.pdf)
           body.append(field(receipt ? 'Page number' : 'Pages · up to 10, e.g. 1, 3-5', range));
-        body.append(block('cut-grid', field('Layout', layout), field('Rotation', angle)));
+        body.append(
+          block(
+            'cut-grid',
+            field('Language', language),
+            field('Layout', layout),
+            field('Rotation', angle),
+          ),
+        );
         if (item.size > 32 * 1048576) status.textContent = 'Choose a smaller scan.';
         else if (!item.pdf && !/\.(jpe?g|png|webp)$/i.test(item.name))
           status.textContent = 'Choose a PDF, JPG, PNG or WebP.';
@@ -224,6 +242,7 @@ export function scans({ $, el, block, text, btn, sizes }) {
         receipt,
         range: range.value,
         layout: layout.value,
+        language: language.value,
         turn: +angle.value,
       });
     } catch {
@@ -276,7 +295,7 @@ export function scans({ $, el, block, text, btn, sizes }) {
       }
     },
     render() {
-      $('stats').textContent = 'English OCR · Offline';
+      $('stats').textContent = 'OCR · Offline';
       $('content').append(root);
       draw();
     },

@@ -1,6 +1,14 @@
 import { parseLyrics } from './lyrics.js';
 import { openPlaylistZip } from './playlist-zip.js';
-import { normalize, matches, exportList, exportZip, previewImport, backup } from './library-files.js';
+import {
+  saveProfile,
+  normalize,
+  matches,
+  exportList,
+  exportZip,
+  previewImport,
+  backup,
+} from './library-files.js';
 import { scans } from './scans.js';
 import { office } from './office.js';
 import { dashboard } from './dashboard.js';
@@ -14,13 +22,20 @@ import { ID3Writer } from 'browser-id3-writer';
 
 const $ = (id) => document.getElementById(id),
   native = window.HubMedia;
+function applyTheme() {
+  const theme = localStorage.getItem('hub-theme');
+  if (['light', 'black'].includes(theme)) document.documentElement.dataset.theme = theme;
+  else delete document.documentElement.dataset.theme;
+}
+applyTheme();
+window.addEventListener('storage', applyTheme);
 const integrated = location.pathname === '/media.html';
 const report = (message) => {
   if (integrated) parent.postMessage({ action: 'media', message }, location.origin);
   else window.chrome?.webview?.postMessage(message);
 };
-const media = $('media'),
-  dialog = document.querySelector('dialog');
+let media = $('media');
+const dialog = document.querySelector('dialog');
 const sizes = (n) => (n < 1048576 ? Math.ceil(n / 1024) + ' KB' : (n / 1048576).toFixed(1) + ' MB');
 const duration = (n) =>
   n ? Math.floor(n / 60) + ':' + String(Math.floor(n % 60)).padStart(2, '0') : '';
@@ -91,9 +106,9 @@ let db,
 const selected = () => lists.find((x) => x.id === listId);
 function openDB() {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open('gpt-hub-media', 2);
+    const req = indexedDB.open('gpt-hub-media', 3);
     req.onupgradeneeded = () => {
-      for (const name of ['songs', 'bodies', 'lists', 'queue', 'parts', 'lyrics'])
+      for (const name of ['songs', 'bodies', 'lists', 'queue', 'parts', 'lyrics', 'trash'])
         if (!req.result.objectStoreNames.contains(name)) req.result.createObjectStore(name);
     };
     req.onsuccess = () => resolve(req.result);
@@ -246,7 +261,11 @@ async function importFile(file, name, toList, origin = null, expected = null) {
       added: Date.now(),
       ...(await describe(file, name)),
     };
-    changes.push(['songs', id, song], ['bodies', id, file.slice(0, file.size, file.type)]);
+    changes.push(
+      ['trash', id],
+      ['songs', id, song],
+      ['bodies', id, file.slice(0, file.size, file.type)],
+    );
   }
   if (existing && origin && !existing.origins.includes(origin))
     changes.push(['songs', id, { ...existing, origins: existing.origins.concat(origin) }]);
@@ -458,14 +477,24 @@ function edit(song) {
       async () => {
         if (
           !confirm(
-            'Remove this library copy and all its playlist entries? Your original file stays in place.',
+            'Move this library copy to the recycle bin? Restore it in Storage. The original file stays in place.',
           )
         )
           return;
         if (current === song.id) stop();
         await write(
           ['songs', song.id],
-          ['bodies', song.id],
+          [
+            'trash',
+            song.id,
+            {
+              ...song,
+              removed: Date.now(),
+              positions: lists
+                .filter((l) => l.ids.includes(song.id))
+                .map((l) => [l.id, l.ids.indexOf(song.id)]),
+            },
+          ],
           ...lists
             .filter((x) => x.ids.includes(song.id))
             .map((x) => ['lists', x.id, { ...x, ids: x.ids.filter((id) => id !== song.id) }]),
@@ -500,6 +529,8 @@ function remember() {
   }
 }
 function stop() {
+  clearDeck();
+  native?.playback?.('', '', false);
   remember();
   ticket++;
   current = null;
@@ -516,6 +547,7 @@ async function play(id, sequence) {
   if (!songById(id)) return;
   if (sequence) order = sequence;
   stop();
+  if (localStorage.getItem('hub-eq') === 'on') enableEQ();
   const request = ticket,
     body = await read('bodies', id);
   if (!body || ticket !== request) return;
@@ -523,6 +555,7 @@ async function play(id, sequence) {
   labelPlayer();
   $('player').hidden = false;
   $('player').classList.toggle('video', songById(id).video);
+  counted = false;
   media.src = url = URL.createObjectURL(body);
   media.currentTime = Number(localStorage.getItem(id)) || 0;
   try {
@@ -555,11 +588,6 @@ $('loop').onclick = () => {
   $('loop').textContent = 'Repeat · ' + repeat;
   $('loop').setAttribute('aria-pressed', String(repeat !== 'off'));
 };
-media.onended = () => {
-  remember();
-  step(1, true);
-};
-media.onpause = remember;
 window.addEventListener('pagehide', remember);
 setInterval(remember, 5000);
 
@@ -626,6 +654,24 @@ const home = native?.openTool
       photos,
       converter,
       scanner,
+      applyTheme,
+      librarySearch(query) {
+        return [
+          ...lists
+            .filter((l) => normalize(l.name).includes(normalize(query)))
+            .slice(0, 5)
+            .map((l) => btn('Playlist · ' + l.name, () => go('lists', l.id))),
+          ...songs
+            .filter((s) => matches(s, query))
+            .slice(0, 8)
+            .map((s) =>
+              btn('Media · ' + s.title, () => {
+                go('library');
+                return play(s.id, [s.id]);
+              }),
+            ),
+        ];
+      },
       direct,
       modal,
     })
@@ -804,6 +850,284 @@ function selectionBar(items) {
       : null,
   );
 }
+const preferenceValues = {
+  'hub-theme': ['dark', 'light', 'black'],
+  'hub-dock': ['off', 'files', 'lists'],
+  'hub-start': ['All', 'Offline', 'Pinned'],
+  'hub-compact': ['on', 'off'],
+  'hub-ocr': ['eng', 'msa+eng', 'chi_sim+eng'],
+  'hub-home': ['Favorites', 'All'],
+  'hub-fade': ['0', '2', '4', '6'],
+  'hub-eq': ['on', 'off'],
+  'remember-downloads': ['off', 'on'],
+  'video-format': ['1080', 'exact1080', '720', '480', '360', '1440', '2160', 'mp3', 'm4a', 'original'],
+  'hub-accent': ['Mint', 'Sky', 'Peach', 'Lilac', 'Rose', 'Blue', 'Violet', 'Amber'],
+};
+for (let i = 0; i < 5; i++)
+  preferenceValues['hub-band-' + i] = Array.from({ length: 19 }, (_, n) => String(n - 9));
+async function profileBackup() {
+  const preferences = {};
+  for (const key of [...Object.keys(preferenceValues), 'hub-stars', 'hub-pins']) {
+    const value = localStorage.getItem(key);
+    if (value !== null) preferences[key] = value;
+  }
+  await saveProfile({
+    format: 'hub-playlists-v1',
+    preferences,
+    lists: lists.map(({ name, ids }) => ({ name, ids })),
+    tracks: songs.map(({ id, plays, lastPlayed, favorite }) => ({ id, plays, lastPlayed, favorite })),
+  });
+}
+async function profileRestore(file) {
+  if (file.size > 8 * 1024 ** 2) throw Error('Choose a profile up to 8 MiB.');
+  const data = JSON.parse(await file.text());
+  if (data.format !== 'hub-playlists-v1' || !data.preferences || !Array.isArray(data.tracks))
+    throw Error('Choose a Hub profile.');
+  const { ready } = await previewImport(file, songs);
+  const settings = [];
+  for (const [k, v] of Object.entries(data.preferences)) {
+    if (typeof v !== 'string') continue;
+    if (['hub-pins', 'hub-stars'].includes(k)) {
+      const pins = JSON.parse(v);
+      if (
+        Array.isArray(pins) &&
+        pins.length <= 200 &&
+        pins.every((s) => typeof s === 'string' && /^[\w-]{1,70}$/.test(s))
+      )
+        settings.push([k, v]);
+    } else if (Object.hasOwn(preferenceValues, k) && preferenceValues[k].includes(v))
+      settings.push([k, v]);
+  }
+  const names = new Set(lists.map((l) => l.name.toLowerCase()));
+  const changes = ready.map(({ name, ids }) => {
+    const id = randomId();
+    return ['lists', id, { id, ids, name: uniqueName(name, names) }];
+  });
+  for (const r of data.tracks) {
+    const song = songById(r.id);
+    if (!song) continue;
+    const valid = (n) => (Number.isSafeInteger(n) && n > 0 ? n : 0);
+    changes.push([
+      'songs',
+      song.id,
+      { ...song, plays: valid(r.plays), lastPlayed: valid(r.lastPlayed), favorite: r.favorite === true },
+    ]);
+  }
+  if (
+    !confirm(
+      'Restore preferences and listening history for matching files and add ' +
+        ready.length +
+        ' playlists?',
+    )
+  )
+    return;
+  if (changes.length) await write(...changes);
+  for (const [key, value] of settings) localStorage.setItem(key, value);
+  dialog.close();
+  applyTheme();
+  await refresh();
+  note('Profile restored. Reopen Hub to apply all settings.');
+}
+async function storagePanel() {
+  const trash = await read('trash'),
+    sum = (rows) => sizes(rows.reduce((n, s) => n + s.size, 0));
+  const profile = el('input', {
+    type: 'file',
+    accept: '.json,application/json',
+    hidden: true,
+    onchange: () => profileRestore(profile.files[0]).catch((e) => alert(e.message)),
+  });
+  const archive = el('input', {
+    type: 'file',
+    accept: '.zip,application/zip',
+    hidden: true,
+    onchange: () => importArchive(archive.files[0]).catch(fail),
+  });
+  const choose = el('input', { type: 'file', multiple: true, hidden: true });
+  choose.setAttribute('webkitdirectory', '');
+  choose.onchange = () =>
+    browse(
+      [...choose.files]
+        .filter((f) => supported.test(f.name))
+        .map((file) => ({ name: file.name, size: file.size, file })),
+    );
+  async function folder() {
+    const api = window.HubFiles;
+    if (!api) return choose.click();
+    const before = JSON.parse(api.status());
+    if (before.state !== 'idle') throw Error('Finish the current file task first.');
+    api.pick('folder');
+    for (let i = 0; i < 1200; i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      const s = JSON.parse(api.status());
+      if (s.state !== 'idle') continue;
+      if (!dialog.open) return;
+      return browse(
+        s.items
+          .filter((f) => supported.test(f.name) && f.size > 0 && f.size <= 128 * 1024 ** 2)
+          .map((f) => ({
+            ...f,
+            load: async () => {
+              const response = await fetch('/library-file/' + f.id, { cache: 'no-store' });
+              if (!response.ok) throw Error('Could not read ' + f.name);
+              const blob = await response.blob();
+              if (blob.size !== f.size) throw Error('File changed. Choose it again.');
+              return new File([blob], f.name, { type: mediaType(f.name) });
+            },
+          })),
+      );
+    }
+  }
+  async function restoreSong(entry) {
+    const { positions, removed, ...song } = entry;
+    if (songById(song.id)) throw Error('Already restored.');
+    const changes = [
+      ['songs', song.id, song],
+      ['trash', song.id],
+    ];
+    for (const [key, index] of positions) {
+      const list = lists.find((l) => l.id === key);
+      if (!list || list.ids.includes(song.id)) continue;
+      const ids = list.ids.slice();
+      ids.splice(index, 0, song.id);
+      changes.push(['lists', key, { ...list, ids }]);
+    }
+    await write(...changes);
+    await refresh();
+    await storagePanel();
+  }
+  modal(
+    text('h2', 'Storage & backup'),
+    text(
+      'p',
+      'Music ' +
+        sum(songs.filter((s) => !s.video)) +
+        ' · Video ' +
+        sum(songs.filter((s) => s.video)) +
+        ' · Bin ' +
+        sum(trash),
+    ),
+    choose,
+    btn('Browse media folder', folder),
+    text(
+      'small',
+      'Android shows selected files and the top level of selected folders in Files & PDF. Up to 200 items, 128 MiB each.',
+    ),
+    btn('Clear cached artwork', async () => {
+      const rows = songs.filter((s) => s.art);
+      if (!rows.length || !confirm('Clear cached thumbnails? Your audio and video files stay intact.'))
+        return;
+      await write(...rows.map((s) => ['songs', s.id, { ...s, art: '' }]));
+      dialog.close();
+      await refresh();
+    }),
+    text('h3', 'Backup & restore'),
+    text(
+      'small',
+      'Save media and profile separately. Restore the ZIP first, then the profile for playlists, favorites, listening history and preferences. Credentials are excluded. For large libraries use Select to export smaller ZIPs.',
+    ),
+    profile,
+    archive,
+    block(
+      'row',
+      btn('Back up media ZIP', () => saveArchive('Library', songs)),
+      btn('Save profile', profileBackup),
+      btn('Restore media ZIP', () => archive.click()),
+      btn('Restore profile', () => profile.click()),
+    ),
+    text('h3', 'Recycle bin · ' + trash.length),
+    text('small', 'Removed copies use space until you empty the bin.'),
+    trash.map((s) =>
+      block(
+        'row',
+        text('span', s.name + ' · ' + sizes(s.size)),
+        btn('Restore', () => restoreSong(s)),
+      ),
+    ),
+    trash.length
+      ? btn(
+          'Empty recycle bin',
+          async () => {
+            if (!confirm('Permanently remove these offline copies and their lyrics?')) return;
+            const changes = [];
+            for (const s of trash)
+              if (!(await read('songs', s.id)))
+                changes.push(['trash', s.id], ['bodies', s.id], ['lyrics', s.id]);
+            if (changes.length) await write(...changes);
+            await storagePanel();
+          },
+          'bad',
+        )
+      : null,
+  );
+}
+function browse(entries) {
+  const status = text('small', entries.length + ' media files'),
+    panel = block('stack'),
+    query = el('input', { type: 'search', placeholder: 'Filter by file name' });
+  const rows = entries.map((f) => ({
+    ...f,
+    check: el('input', { type: 'checkbox', checked: true }),
+    tag: text('small', ''),
+  }));
+  const visible = () => rows.filter((r) => r.name.toLowerCase().includes(query.value.toLowerCase()));
+  query.oninput = () =>
+    panel.replaceChildren(
+      ...visible().map((r) =>
+        el('label', { className: 'row' }, r.check, r.name + ' · ' + sizes(r.size), r.tag),
+      ),
+    );
+  query.oninput();
+  let busy = false;
+  async function scan(add) {
+    if (busy) return;
+    busy = true;
+    try {
+      const seen = new Set(songs.map((s) => s.id));
+      let dupes = 0,
+        added = 0;
+      const selected = visible().filter((r) => r.check.checked);
+      for (const [i, r] of selected.entries()) {
+        if (!dialog.open || !panel.isConnected) return;
+        status.textContent = i + 1 + ' / ' + selected.length + ' · ' + r.name;
+        const file = r.file || (await r.load());
+        if (add) {
+          if (await importFile(file, r.name, null)) {
+            added++;
+            r.tag.textContent = 'Added';
+            continue;
+          }
+        } else {
+          const { id } = await fingerprint(file);
+          if (!seen.has(id)) {
+            seen.add(id);
+            r.tag.textContent = 'New';
+            continue;
+          }
+        }
+        r.check.checked = false;
+        r.tag.textContent = 'Duplicate';
+        dupes++;
+      }
+      status.textContent = dupes + ' duplicates skipped · ' + added + ' added';
+    } finally {
+      busy = false;
+      if (add) await refresh();
+    }
+  }
+  modal(
+    text('h2', 'Media folder'),
+    query,
+    status,
+    block(
+      'row',
+      btn('Find duplicates', () => scan(false)),
+      btn('Import checked', () => scan(true), 'primary'),
+    ),
+    panel,
+  );
+}
+
 function randomId() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
     b.toString(16).padStart(2, '0'),
@@ -920,7 +1244,7 @@ async function importArchive(file) {
               ...(await describe(body, row.name)),
               ...row.tags,
             };
-            changes.push(['songs', row.id, song], ['bodies', row.id, body]);
+            changes.push(['trash', row.id], ['songs', row.id, song], ['bodies', row.id, body]);
           }
           signal.throwIfAborted();
           if (!dialog.open) return;
@@ -1132,13 +1456,17 @@ function filtered() {
   const result = items.filter(
     (s) =>
       (kind === 'all' ||
+        (kind === 'played' && !!s.lastPlayed) ||
+        (kind === 'missing' && !s.art) ||
+        (kind === 'fresh' && !s.plays) ||
         (kind === 'favorites'
           ? s.favorite
           : kind === 'unlisted'
             ? !assigned.has(s.id)
-            : s.video === (kind === 'video'))) &&
+            : ['video', 'audio'].includes(kind) && s.video === (kind === 'video'))) &&
       (!search || matches(s, search)),
   );
+  if (sort === 'plays' || sort === 'lastPlayed') result.sort((a, b) => (b[sort] || 0) - (a[sort] || 0));
   if (sort === 'size') result.sort((a, b) => b.size - a.size);
   if (sort === 'length') result.sort((a, b) => b.seconds - a.seconds);
   if (sort === 'recent') result.sort((a, b) => b.added - a.added);
@@ -1333,6 +1661,7 @@ function render() {
         'bad',
       ),
     );
+  if (!list) tools.append(btn('Storage', storagePanel));
   tools.append(
     block(
       'row library-options',
@@ -1350,6 +1679,9 @@ function render() {
           all: 'All media',
           audio: 'Music',
           video: 'Video',
+          played: 'Listening history',
+          fresh: 'Never played',
+          missing: 'Missing artwork',
           favorites: 'Favorites',
           ...(!list ? { unlisted: 'No playlist' } : {}),
         },
@@ -1360,6 +1692,8 @@ function render() {
         {
           ...(list ? { custom: 'Playlist order' } : {}),
           recent: 'Newest first',
+          lastPlayed: 'Recently played',
+          plays: 'Most played',
           size: 'Largest first',
           length: 'Longest first',
           title: 'Title',
@@ -1827,6 +2161,11 @@ async function start() {
     if (ready.length) await runQueue(ready, true);
   }
   async function fromHistory(id) {
+    if (id?.store === 'lists' && lists.some((l) => l.id === id.key)) return go('lists', id.key);
+    if (id?.store === 'songs' && songById(id.key)) {
+      go('library');
+      return play(id.key, [id.key]);
+    }
     if (Array.isArray(id)) {
       if (busy || !id.length || id.length > 200 || !id.every(Number.isSafeInteger))
         return note('Check the batch or wait for current transfers.');
@@ -1916,6 +2255,7 @@ const panel = block('now-panel'),
       btn('Lyrics', () => expand('lyrics')),
       btn('Up Next', () => expand('queue')),
       btn('Sleep', () => expand('sleep')),
+      btn('Sound', soundSettings),
     ),
     panel,
   );
@@ -1927,8 +2267,7 @@ let mode = 'cover',
   syncLine = () => {};
 const playPause = () => (media.paused ? media.play() : media.pause());
 const togglePlay = btn('Play', playPause, 'primary play-toggle');
-media.addEventListener('play', () => (togglePlay.textContent = 'Pause'));
-media.addEventListener('pause', () => (togglePlay.textContent = 'Play'));
+attachControls(media);
 bar.querySelector('.row').prepend(coverButton);
 $('prev').after(togglePlay);
 $('loop').after(
@@ -1950,13 +2289,32 @@ function libraryNav(list) {
   sidebar.replaceChildren(
     btn('All tracks', () => go('library')),
     btn('♥ Liked Songs', liked),
+    ...[
+      ['Recently played', 'lastPlayed'],
+      ['Most played', 'plays'],
+    ].map(([name, key]) =>
+      btn(name, () => {
+        go('library');
+        kind = 'played';
+        sort = key;
+        render();
+      }),
+    ),
     btn('Browse playlists', () => go('lists')),
     integrated || native?.libraryRequest
       ? btn('Import Playlist', importSpotify, 'primary')
       : btn('Import playlist ZIP', () => go('lists')),
     ...lists.map((l) => btn('♫ ' + l.name, () => go('lists', l.id))),
   );
-  const title = list?.name || (kind === 'favorites' ? 'Liked Songs' : 'Your library');
+  const title =
+    list?.name ||
+    {
+      favorites: 'Liked Songs',
+      played: sort === 'plays' ? 'Most played' : 'Listening history',
+      missing: 'Missing artwork',
+      fresh: 'Never played',
+    }[kind] ||
+    'Your library';
   const first = filtered()[0];
   hero.replaceChildren(
     artwork(first),
@@ -2217,7 +2575,7 @@ function monitor(job, progress) {
     };
   });
 }
-media.addEventListener('timeupdate', () => syncLine());
+
 let revision = 0;
 const checkedLyrics = new Set();
 async function lyricView(song) {
@@ -2406,6 +2764,204 @@ async function lyricView(song) {
   };
   syncLine();
 }
+let counted = false,
+  audioContext,
+  filters = [],
+  deck = null,
+  deckToken = 0;
+const eqSources = new WeakSet();
+const gainAt = (i) => Math.max(-9, Math.min(9, Number(localStorage.getItem('hub-band-' + i)) || 0));
+function enableEQ(player = media) {
+  if (!window.AudioContext) return;
+  if (!audioContext) {
+    audioContext = new AudioContext();
+    let dest = audioContext.destination;
+    for (const [i, f] of [90, 350, 1200, 4000, 11000].entries()) {
+      const band = audioContext.createBiquadFilter();
+      band.type = i === 0 ? 'lowshelf' : i === 4 ? 'highshelf' : 'peaking';
+      band.frequency.value = f;
+      band.gain.value = gainAt(i);
+      band.connect(dest);
+      dest = band;
+      filters.push(band);
+    }
+  }
+  if (!eqSources.has(player)) {
+    audioContext.createMediaElementSource(player).connect(filters[4]);
+    eqSources.add(player);
+  }
+  audioContext.resume().catch(fail);
+}
+function soundSettings() {
+  const cross = el(
+    'select',
+    {
+      onchange: (e) => {
+        localStorage.setItem('hub-fade', e.target.value);
+        clearDeck();
+      },
+    },
+    ...[0, 2, 4, 6].map((n) =>
+      el('option', { value: String(n) }, n ? n + ' seconds' : 'Off · preload next'),
+    ),
+  );
+  cross.value = localStorage.getItem('hub-fade') || '0';
+  const bands = [90, 350, 1200, 4000, 11000].map((f, i) => {
+    const level = text('span', gainAt(i) + ' dB');
+    const slider = el('input', {
+      type: 'range',
+      min: -9,
+      max: 9,
+      value: gainAt(i),
+      oninput: () => {
+        localStorage.setItem('hub-eq', 'on');
+        enableEQ();
+        localStorage.setItem('hub-band-' + i, slider.value);
+        filters[i].gain.value = Number(slider.value);
+        level.textContent = slider.value + ' dB';
+      },
+    });
+    return el('label', { className: 'row' }, f + ' Hz', slider, level);
+  });
+  modal(
+    text('h2', 'Sound'),
+    el('label', {}, 'Crossfade ', cross),
+    text('h3', 'Equalizer'),
+    bands,
+    btn('Reset equalizer', () => {
+      filters.forEach((b) => (b.gain.value = 0));
+      bands.forEach((_, i) => localStorage.removeItem('hub-band-' + i));
+      localStorage.removeItem('hub-eq');
+      soundSettings();
+    }),
+  );
+}
+function clearDeck() {
+  deckToken++;
+  if (!deck) return;
+  media.volume = deck.volume;
+  deck.node.pause();
+  deck.node.removeAttribute('src');
+  deck.node.load();
+  URL.revokeObjectURL(deck.url);
+  deck = null;
+}
+function nextId() {
+  const ids = order.filter(songById),
+    idx = ids.indexOf(current);
+  return repeat === 'one' || idx < 0
+    ? null
+    : ids[idx + 1] || (repeat === 'all' && ids.length > 1 ? ids[0] : null);
+}
+function preload() {
+  const left = media.duration - media.currentTime,
+    id = nextId();
+  if (deck && (deck.id !== id || left > 13)) clearDeck();
+  if (!id || media.paused || !(left <= 12) || songById(current)?.video || songById(id)?.video) return;
+  if (!deck) {
+    const token = ++deckToken,
+      node = el('video', { controls: true, playsInline: true, preload: 'auto' });
+    deck = { id, node, volume: media.volume };
+    read('bodies', id)
+      .then((blob) => {
+        if (token !== deckToken || !blob) return;
+        node.src = deck.url = URL.createObjectURL(blob);
+        if (audioContext) enableEQ(node);
+      })
+      .catch(() => clearDeck());
+    return;
+  }
+  if (!deck.fading) deck.volume = media.volume;
+  const fade = Math.min(
+    Number(localStorage.getItem('hub-fade')) || 0,
+    media.duration / 2,
+    deck.node.duration / 2,
+  );
+  if (!(fade > 0 && left <= fade) || deck.node.readyState < 3) return;
+  const incoming = deck.node;
+  incoming.muted = media.muted;
+  incoming.volume = deck.volume * (1 - left / fade);
+  media.volume = (deck.volume * left) / fade;
+  if (!deck.fading) {
+    deck.fading = true;
+    incoming.play().catch(() => {
+      if (deck?.node === incoming) clearDeck();
+    });
+  }
+}
+function attachControls(node) {
+  node.onplay = () => {
+    if (node !== media) return;
+    togglePlay.textContent = 'Pause';
+    const song = songById(current);
+    if (!song) return;
+    native?.playback?.(song.title, song.artist, true);
+    if (!counted) {
+      counted = true;
+      song.plays = (song.plays || 0) + 1;
+      song.lastPlayed = Date.now();
+      write([
+        'songs',
+        song.id,
+        (s) => (s ? { ...s, plays: song.plays, lastPlayed: song.lastPlayed } : s),
+      ]).catch(fail);
+    }
+  };
+  node.onpause = () => {
+    if (node !== media || !node.paused) return;
+    remember();
+    togglePlay.textContent = 'Play';
+    if (!node.ended) {
+      if (deck?.fading) clearDeck();
+      const song = songById(current);
+      if (song) native?.playback?.(song.title, song.artist, false);
+    }
+  };
+  node.onseeking = () => {
+    if (node === media && deck?.fading) clearDeck();
+  };
+  node.ontimeupdate = () => {
+    if (node === media) {
+      syncLine();
+      preload();
+    }
+  };
+  node.onended = () => {
+    if (node !== media) return;
+    remember();
+    if (!deck || nextId() !== deck.id || !deck.url || deck.node.readyState < 2) {
+      clearDeck();
+      native?.playback?.('', '', false);
+      step(1, true);
+      return;
+    }
+    const next = deck;
+    deck = null;
+    deckToken++;
+    ticket++;
+    node.replaceWith(next.node);
+    node.removeAttribute('src');
+    node.load();
+    URL.revokeObjectURL(url);
+    media = next.node;
+    media.id = 'media';
+    media.volume = next.volume;
+    media.muted = node.muted;
+    current = next.id;
+    url = next.url;
+    counted = false;
+    labelPlayer();
+    attachControls(media);
+    if (media.paused) media.play().catch(fail);
+    else media.onplay();
+  };
+}
+window.playerCommand = (cmd) => {
+  if (cmd === 'next') step(1);
+  else if (cmd === 'previous') step(-1);
+  else if (cmd === 'pause') media.pause();
+  else if (cmd === 'play') media.play().catch(fail);
+};
 start().catch(fail);
 
 function importSpotify() {

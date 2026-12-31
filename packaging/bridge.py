@@ -105,6 +105,9 @@ async def serve(app):
     from contextlib import AsyncExitStack
     from phone import Sharing
 
+    from core.windows_update import WindowsUpdate
+
+    updater = WindowsUpdate()
     sharing = Sharing(app)
     async with app.router.lifespan_context(app), AsyncExitStack() as stack:
         stack.push_async_callback(sharing.stop)
@@ -122,6 +125,16 @@ async def serve(app):
                     try:
                         if req["path"].startswith("/api/desktop/upload/"):
                             status, headers = uploads.append(req, upload)
+                        elif req["path"] == "/api/desktop/update" and req["method"] in (
+                            "GET",
+                            "POST",
+                        ):
+                            result.write(
+                                json.dumps(
+                                    updater.status(req["method"] == "POST")
+                                ).encode()
+                            )
+                            status, headers = 200, {"content-type": "application/json"}
                         elif req.get("upload"):
                             status, headers = await uploads.process(app, req, result)
                         elif req["path"].partition("?")[0] == "/api/desktop/phone":

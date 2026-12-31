@@ -149,14 +149,13 @@ def android():
     shutil.copy("android/documents-worker.js", ASSETS)
     # The npm distribution of saxes 6.0.0 omits its upstream license.
     shutil.copy("android/saxes-LICENSE.txt", ASSETS)
-    # Package a single baseline LSTM engine and English model for offline first use.
+    # Package a single baseline LSTM engine and three recognition models for offline first use.
     engine = Path("node_modules/tesseract.js-core/tesseract-core-lstm.js")
     shutil.copy(engine, ASSETS / "ocr-core.js")
     shutil.copy(engine.with_suffix(".wasm"), ASSETS / "ocr-core.wasm")
-    model = Path(
-        "node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz"
-    )
-    (ASSETS / "eng.traineddata").write_bytes(gzip.decompress(model.read_bytes()))
+    for language in ("eng", "msa", "chi_sim"):
+        model = Path(f"node_modules/@tesseract.js-data/{language}/4.0.0_best_int/{language}.traineddata.gz")
+        (ASSETS / f"{language}.traineddata").write_bytes(gzip.decompress(model.read_bytes()))
     shutil.copy("android/ocr-NOTICE.txt", ASSETS)
     for module in ("office-worker", "text-reader", "scan-worker", "creative-worker"):
         run(
@@ -279,7 +278,7 @@ def android():
             env=env,
         )
         key.chmod(0o600)
-    apk = OUT / "GPT-Hub-5.2.20.apk"
+    apk = OUT / "GPT-Hub-5.2.21.apk"
     run(
         t / "apksigner",
         "sign",

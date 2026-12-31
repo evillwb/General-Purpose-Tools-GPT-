@@ -353,7 +353,9 @@ class JobQueue:
         }
         info["files"] = [(f.path.name, f.name, f.history_id) for f in j.files]
         info["data"] = {
-            k: j.data[k] for k in ("failed_links", "retry_episodes") if k in j.data
+            k: j.data[k]
+            for k in ("failed_links", "retry_episodes", "paused")
+            if k in j.data
         }
         db.execute(
             "INSERT OR REPLACE INTO recent_jobs VALUES(?,?,?)",
@@ -415,6 +417,8 @@ class JobQueue:
             job.status, job.message = "error", "Failed"
             job.error = f"{type(exc).__name__}: Processing failed. Check the input and installed dependencies."
         finally:
+            if job.data.get("paused") and job.retry:
+                job.message = "Paused · Resume restarts the unfinished link"
             job.finished = time.time()
             self.persist(job)
 
@@ -423,6 +427,8 @@ class JobQueue:
             return
         if job.status == "queued":
             job.status, job.message = "cancelled", "Cancelled"
+            if job.data.get("paused") and job.retry:
+                job.message = "Paused · Resume restarts the unfinished link"
             job.finished = time.time()
             self.persist(job)
         else:

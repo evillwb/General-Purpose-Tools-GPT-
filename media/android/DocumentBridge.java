@@ -28,6 +28,7 @@ public final class DocumentBridge {
   private final Main host;
   private final ContentResolver resolver;
   private final ExecutorService worker = Executors.newSingleThreadExecutor();
+  private final Map<Item,Integer> duplicateGroups = new HashMap<>();
   private final Map<String, Item> items = new LinkedHashMap<>();
   private String state = "idle", message = "", name, type;
   private volatile boolean canceled, closed;
@@ -104,6 +105,7 @@ public final class DocumentBridge {
                 .put("id", e.getKey())
                 .put("name", i.name)
                 .put("size", i.size)
+                .put("duplicateGroup",duplicateGroups.get(i))
                 .put("pdf", i.pdf()));
       }
       return new JSONObject()
@@ -275,6 +277,16 @@ public final class DocumentBridge {
     }
   }
 
+  WebResourceResponse libraryFile(String id) throws IOException {
+    Item item;
+    synchronized(this) { item=items.get(id); }
+    if(item==null || item.size<=0 || item.size>128L*1024*1024 ||
+        !item.name.toLowerCase(Locale.ROOT).matches(".*\\.(mp3|m4a|wav|flac|ogg|opus|aac|mp4|m4v|webm|mov|mkv)"))
+      throw new IOException();
+    return new WebResourceResponse("application/octet-stream",null,200,"OK",
+        Collections.singletonMap("Cache-Control","no-store"),open(item));
+  }
+
   WebResourceResponse source(String id) throws IOException {
     Item item;
     synchronized (this) {
@@ -297,6 +309,7 @@ public final class DocumentBridge {
 
   @JavascriptInterface
   public synchronized void remove(String id) {
+    duplicateGroups.clear();
     if (!idle()) return;
     if (id.equals("*")) {
       items.clear();
@@ -365,7 +378,11 @@ public final class DocumentBridge {
       if (extract
           && (files.size() != 1 || !files.get(0).name.toLowerCase(Locale.ROOT).endsWith(".zip")))
         return "Select a single ZIP file.";
-      if (mode.equals("copy") || extract) {
+      if (mode.equals("duplicates")) {
+        duplicateGroups.clear();
+        state = "working";
+        worker.execute(() -> duplicates(files));
+      } else if (mode.equals("copy") || extract) {
         pendingPassword = password == null ? null : password.toCharArray();
         pending = files;
         prefix = title.trim();
@@ -386,6 +403,40 @@ public final class DocumentBridge {
     } catch (Exception e) {
       fail("Cannot prepare files. Check free storage.");
       return message;
+    }
+  }
+
+  private void duplicates(List<Item> files) {
+    Map<String,List<Item>> byHash = new LinkedHashMap<>();
+    byte[] bytes = new byte[65536];
+    long total=0;
+    try {
+      java.security.MessageDigest hash=java.security.MessageDigest.getInstance("SHA-256");
+      for(Item file:files){
+        check();
+        try(InputStream in=open(file)){
+          int n;
+          while((n=in.read(bytes))!=-1){
+            check();
+            if((total+=n)>2L*1024*1024*1024)throw new IOException();
+            hash.update(bytes,0,n);
+          }
+        }
+        String key=Base64.encodeToString(hash.digest(),Base64.NO_WRAP);
+        byHash.computeIfAbsent(key,k->new ArrayList<>()).add(file);
+      }
+      synchronized(this){
+        int group=0;
+        for(List<Item> duplicates:byHash.values()){
+          if(duplicates.size()<2)continue;
+          group++;
+          for(Item file:duplicates)duplicateGroups.put(file,group);
+        }
+        state="idle";
+        message=group+" duplicate groups found. No files were removed.";
+      }
+    }catch(Exception e){
+      fail(canceled?"Canceled.":"Check folder access and select up to 2 GiB.");
     }
   }
 
@@ -638,7 +689,8 @@ public final class DocumentBridge {
     }
     if (item == null || !item.pdf() || item.size > DocumentFiles.PDF_LIMIT) throw new IOException();
     boolean compact = parts[2].equals("compact");
-    int edge = compact || parts[2].equals("compare") ? 1300 : 2200;
+    boolean small=parts[2].equals("small"), clear=parts[2].equals("clear");
+    int edge = small ? 950 : clear ? 1800 : compact || parts[2].equals("compare") ? 1300 : 2200;
     android.os.ParcelFileDescriptor fd = resolver.openFileDescriptor(item.uri, "r");
     if (fd == null) throw new IOException();
     PdfRenderer doc;
@@ -663,7 +715,7 @@ public final class DocumentBridge {
         boolean lossless = parts[2].equals("redact");
         if (!bmp.compress(
             lossless ? Bitmap.CompressFormat.PNG : Bitmap.CompressFormat.JPEG,
-            compact ? 62 : 90,
+            small ? 48 : clear ? 80 : compact ? 62 : 90,
             data)) throw new IOException();
         return new WebResourceResponse(
             lossless ? "image/png" : "image/jpeg",

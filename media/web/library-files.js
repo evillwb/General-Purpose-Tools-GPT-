@@ -61,6 +61,10 @@ function indexFile(name, body) {
   return save(name, (write) => write(bytes));
 }
 
+export function saveProfile(profile) {
+  return indexFile('Hub-profile.json', JSON.stringify(profile));
+}
+
 export function backup(lists) {
   if (lists.length > 2000) throw Error('Back up at most 2,000 playlists.');
   return indexFile(

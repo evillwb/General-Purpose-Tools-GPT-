@@ -2,18 +2,27 @@
 
 One private toolbox for a Windows laptop and Android Chrome. The Pi is an independent installation. The Windows setup has 48 registered server tools, a workflow builder, a shared shelf, five offline phone tools and local screen recording on supported desktops. The interface uses only local assets.
 
-## GPT Hub 5.2.20
+## GPT Hub 5.2.21
 
-[Download Windows x64 5.2.20 (264 MB ZIP)](https://codeload.github.com/evillwb/General-Purpose-Tools-GPT-/zip/refs/heads/windows-5.2.20)
+[Download Windows x64 5.2.21 (264 MB ZIP)](https://codeload.github.com/evillwb/General-Purpose-Tools-GPT-/zip/refs/heads/windows-5.2.21)
 
-Choose **Extract All**, open the folder and double-click **Create GPT Hub.cmd**. Windows PowerShell joins the six parts locally and verifies the EXE checksum. After verification, open **GPT-Hub-5.2.20.exe**. The desktop app requires Microsoft Edge WebView2 Runtime.
+Choose **Extract All**, open the folder and double-click **Create GPT Hub.cmd**. Windows PowerShell joins the six parts locally and verifies the EXE checksum. After verification, open **GPT-Hub-5.2.21.exe**. The desktop app requires Microsoft Edge WebView2 Runtime.
 
-Run the updated Hub on your laptop or Pi to use the shared features. Installing the Android APK alone updates phone features and the paired dashboard. The signed Android APK is available on GitHub. [Download GPT Hub 5.2.20 for Android](ANDROID.md).
+Run the updated Hub on your laptop or Pi to use the shared features. Installing the Android APK alone updates phone features and the paired dashboard. The signed Android APK is available on GitHub. [Download GPT Hub 5.2.21 for Android](ANDROID.md).
+### New in 5.2.21
+
+- **Downloads** on Windows can pause a job, keep completed items and restart unfinished links with Resume. Previously downloaded links start unchecked in batch review. Android has a notification pause action and prefers AVC video at the selected resolution. Strict 1080p still requires an available source. Account and verification requirements still apply.
+- **Appearance** in Settings offers Dark, Light and AMOLED black. On Android you can customize the bottom bar and default tool filter. Search includes local media and playlists.
+- **Player** → **Sound** offers preloading, crossfade and a five-band equalizer. Listening statistics stay on this device. On Android keep the app running to use playback controls while locked.
+- **Library** → **Storage** lets you check for duplicate media, restore deleted copies and save a media ZIP and profile. Restore the ZIP first, then the profile. Use multiple smaller selections for libraries over the ZIP limit. The profile excludes secrets and server settings.
+- **Files & PDF** on Android can compare selected files by SHA-256 and compress PDF pages at three quality levels. OCR runs locally in English, Malay and Simplified Chinese. Keep TXT for Chinese text because the PDF text layer supports Latin characters.
+- **Windows updates** in Settings checks this repository, downloads missing parts and verifies the assembled portable EXE. Close the old app and open the verified file from your Downloads folder. The Android updater now reads back the saved APK to verify the copy.
+
 - **Offline Player** adds a queue, sleep timer and synced lyrics. Import LRC or SRT files locally and transfer lyrics with playlist ZIPs. Use the Hub for Whisper generation or LRCLIB lookup.
 - **Import Playlist** previews Spotify URLs or Exportify CSV files and matches your library. Supply permitted audio for missing songs on the laptop. On Android, pair with the Hub and add files to your library before matching.
 
 
-- **Android sharing** routes text links to Downloader and images or PDFs to offline Scan. Choose Read text to run English OCR. Under Transfers, save the Home LAN address and the HTTPS Tailscale Serve address, for example `https://host.tailnet.ts.net:8770`. Use the PIN only on a trusted home network. The app probes LAN when pairing and falls back to Serve if unreachable. Leave the PIN empty for Serve only. Follow the [private server setup](systemd/README.md) and configure the allowed login first.
+- **Android sharing** routes text links to Downloader and images or PDFs to offline Scan. Choose a language and tap Read text. Under Transfers, save the Home LAN address and the HTTPS Tailscale Serve address, for example `https://host.tailnet.ts.net:8770`. Use the PIN only on a trusted home network. The app probes LAN when pairing and falls back to Serve if unreachable. Leave the PIN empty for Serve only. Follow the [private server setup](systemd/README.md) and configure the allowed login first.
 - **Quick Drop** saves text, links and attachments up to 8 MiB. The bar saves for 24 hours. Open Inbox to change expiry or remove items. Authorized clients of this Hub share the inbox, workflow presets, watched playlists and document index. Favorite tools stay on each device.
 - **Ask Your Docs** indexes PDF text, TXT, Markdown and DOCX on this Hub. Run OCR first on scans. Select documents and ask a question to send the question and matching excerpts to the configured AI. Expand a citation to read the source. Remove indexed documents when finished. Install additional Tesseract language data on the host and restart to update language choices.
 - **Compress PDF** offers strict 2 or 5 MB portal limits. Compress video targets 8 or 25 MB. Split or trim files when the limit cannot be met. Scan to PDF can straighten photos and run OCR in one job. Compare PDF lists changed text by page and highlights visual differences with PyMuPDF.

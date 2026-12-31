@@ -93,6 +93,15 @@ public class Main extends Activity {
         web.addJavascriptInterface(internet,"HubDownloads");
         web.addJavascriptInterface(new Bridge(),"HubMedia");
         web.setWebViewClient(new WebViewClient(){
+            @Override public boolean onRenderProcessGone(WebView view,RenderProcessGoneDetail info){
+                SharedPreferences prefs=getSharedPreferences("health",MODE_PRIVATE);
+                long now=System.currentTimeMillis(),last=prefs.getLong("renderer",0);
+                prefs.edit().putLong("renderer",now).putBoolean("crash",info.didCrash()).apply();
+                container.removeView(view);
+                if(now-last>60000){message("Player interrupted. Restoring your library.");recreate();}
+                else{message("Renderer stopped twice. Reopen Hub to retry.");finish();}
+                return true;
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest req){return true;}
             @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest req){
                 if(!req.getMethod().equals("GET")||!req.getUrl().toString().startsWith(ORIGIN+"/"))return error(403);
@@ -108,6 +117,7 @@ public class Main extends Activity {
                     if(path.startsWith("/office/"))return office.source(path.substring(8));
                     if(path.startsWith("/slide/"))return office.raster(path.substring(7));
                     if(path.startsWith("/raster/"))return documents.raster(path.substring(8));
+                    if(path.matches("/library-file/[a-f0-9-]{36}"))return documents.libraryFile(path.substring(14));
                     if(path.startsWith("/document/"))return documents.source(path.substring(10));
                     if(path.equals(Transfers.API)||path.equals("/api/library/sync-manifest")||path.matches("/api/library/lyrics/[a-f0-9]{64}")||path.matches("/api/jobs/[a-f0-9]{32}"))return history(path);
                     if(path.matches("/saved/"+Transfers.KEY)){
@@ -118,7 +128,7 @@ public class Main extends Activity {
                         case "/index.html":type="text/html";break;
                         case "/qpdf.wasm":type="application/wasm";break;
                         case "/ocr-core.wasm":
-                        case "/eng.traineddata":type="application/octet-stream";break;
+                        case "/msa.traineddata":case "/chi_sim.traineddata":case "/eng.traineddata":type="application/octet-stream";break;
                         case "/qpdf.js":
                         case "/documents-worker.js":
                         case "/creative-worker.js":
@@ -143,7 +153,7 @@ public class Main extends Activity {
                 picker=callback;
                 boolean multi=params.getMode()==FileChooserParams.MODE_OPEN_MULTIPLE;
                 boolean images=w==web&&multi&&Arrays.toString(params.getAcceptTypes()).contains("image/");
-                boolean playlist=Arrays.toString(params.getAcceptTypes()).contains("text/plain");
+                boolean playlist=Arrays.toString(params.getAcceptTypes()).matches(".*(text/|csv|lrc|srt|json|zip).*");
                 editPicker=w==web&&!multi&&Arrays.toString(params.getAcceptTypes()).contains("video/");
                 Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType(w!=web||multi||playlist||editPicker?"*/*":"image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,multi);
@@ -235,7 +245,23 @@ public class Main extends Activity {
         });
     }
 
+    void control(String action){
+        web.evaluateJavascript("window.playerCommand("+org.json.JSONObject.quote(action)+")",null);
+    }
     public class Bridge {
+        @JavascriptInterface public void playback(String song,String artist,boolean playing){
+            if(song==null||artist==null)return;
+            runOnUiThread(()->{
+                if(isDestroyed())return;
+                Intent update=new Intent(Main.this,Playback.class);
+                if(song.isEmpty()){stopService(update);return;}
+                Playback.owner=new java.lang.ref.WeakReference<>(Main.this);
+                update.putExtra("title",song.substring(0,Math.min(song.length(),200)))
+                    .putExtra("artist",artist.substring(0,Math.min(artist.length(),200))).putExtra("playing",playing);
+                try{if(playing) startForegroundService(update);else startService(update);}
+                catch(IllegalStateException e){message("Open Hub to resume background controls.");}
+            });
+        }
         @JavascriptInterface public boolean libraryRequest(String key,String path,String method,String data) {
             Transfers.Session session = Transfers.session;
             if (session == null || !session.paired() || key == null || !key.matches("[a-f0-9-]{36}")
@@ -387,5 +413,5 @@ public class Main extends Activity {
         web.evaluateJavascript("(()=>{let d=document.querySelector('dialog');if(d?.open){d.close();return true}return window.hubBack?.()||false})()",
             result->{if(!"true".equals(result))moveTaskToBack(true);});
     }
-    @Override protected void onDestroy(){libraryWorker.shutdownNow();scans.close();office.close();photos.close();documents.close();editor.close();internet.close();updates.close();if(tools!=null)tools.dispose();cleanup();web.destroy();super.onDestroy();}
+    @Override protected void onDestroy(){stopService(new Intent(this,Playback.class));libraryWorker.shutdownNow();scans.close();office.close();photos.close();documents.close();editor.close();internet.close();updates.close();if(tools!=null)tools.dispose();cleanup();web.destroy();super.onDestroy();}
 }

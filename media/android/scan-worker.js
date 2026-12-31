@@ -1,11 +1,16 @@
 import { pages, readFile } from './local-files.js';
 importScripts('/tools/pdf.js', '/ocr-core.js');
 
-async function recognizer(layout) {
+async function recognizer(layout, language) {
+  if (!['eng', 'msa+eng', 'chi_sim+eng'].includes(language))
+    throw Error('Choose an installed language.');
   const core = await TesseractCore({ wasmBinary: await readFile('/ocr-core.wasm', 5 * 1048576) });
-  core.FS.writeFile('/eng.traineddata', await readFile('/eng.traineddata', 8 * 1048576));
+  for (const code of language.split('+')) {
+    const file = '/' + code + '.traineddata';
+    core.FS.writeFile(file, await readFile(file, 8 * 1048576));
+  }
   const api = new core.TessBaseAPI();
-  if (api.Init('/', 'eng', 1) !== 0) throw Error('Could not start English recognition.');
+  if (api.Init('/', language, 1) !== 0) throw Error('Could not start offline recognition.');
   api.SetPageSegMode(layout === 'block' ? 6 : 3);
   return async (canvas) => {
     const png = await canvas.convertToBlob();
@@ -72,13 +77,13 @@ async function render(blob, turn) {
     image.close();
   }
 }
-self.onmessage = async ({ data: { item, range, layout, turn, receipt } }) => {
+self.onmessage = async ({ data: { item, range, layout, language = 'eng', turn, receipt } }) => {
   try {
     const bytes = await readFile('/scan/' + item.id, 32 * 1048576);
     const source = item.pdf ? await PDFLib.PDFDocument.load(bytes, { updateMetadata: false }) : null;
     const picks = source ? pages(range, source.getPageCount(), receipt ? 1 : 10) : [1];
-    postMessage({ progress: 'Starting offline English OCR…' });
-    const recognize = await recognizer(layout);
+    postMessage({ progress: 'Starting offline OCR…' });
+    const recognize = await recognizer(layout, language);
     const output = await PDFLib.PDFDocument.create();
     const font = await output.embedFont(PDFLib.StandardFonts.Helvetica);
     const results = [];

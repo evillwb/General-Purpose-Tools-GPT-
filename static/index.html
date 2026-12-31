@@ -184,6 +184,13 @@ header{gap:8px}header button{padding:7px 10px;min-height:44px}
   #daily input{grid-column:1/-1;grid-row:1}
   #daily button{padding:9px}
 }
+html[data-theme=black]{--bg:black;--glass:#090909;--line:#2a2a2a}
+html[data-theme=light]{color-scheme:light;--bg:#f3f5fb;--glass:white;--text:#182039;--line:#d5dcea;--accent:#5039aa;--muted:#485975;--bad:#a62040;--good:#106642}
+html[data-theme] :is(body,header,dialog,.chips,footer,.tile,.finder,#queue,main){background:var(--bg);color:var(--text)}
+html[data-theme] :is(.card,.glass,.chips button,button,input,select,textarea,#search,.field,.tile){background:var(--glass);color:var(--text);border-color:var(--line)}
+html[data-theme] :is(button.main,.chips button.on){background:var(--accent);color:var(--bg)}
+html[data-theme=light] :is(.source,.card b,h1,h2,h3,.finder kbd,.tile b,.brand){color:var(--text)}
+@media(prefers-reduced-motion:no-preference){button,.card{transition:background-color .15s,border-color .15s,transform .15s}}
 </style>
 </head>
 <body>
@@ -301,7 +308,13 @@ function icon(id) {
   return svg;
 }
 
-let tools = [], category = 'All';
+function appearance(){
+  const value=localStorage.getItem('hub-theme');
+  if(['light','black'].includes(value))document.documentElement.dataset.theme=value;
+  else delete document.documentElement.dataset.theme;
+}
+appearance();
+let tools = [], category = localStorage.getItem('hub-home')==='Favorites'?'Favorites':'All';
 
 function h(tag, props = {}, ...kids) {
   const el = document.createElement(tag);
@@ -482,7 +495,33 @@ function renderGrid() {
       h('small',{class:unavailable?'bad':'source',title:unavailable?'Needs '+tool.missing.join(', '):''},unavailable?'Unavailable':(tool.mode||tool.local)?'On device':!connected?'Server required':tool.category));
     return h('article',{class:'card','data-tool':tool.id,style:'--tone:'+tone(tool.category)},action,star);
   }));
+  if(query && category==='All'&&!window.androidTools)searchLibrary(query);
   if(!shown.length) $('#grid').append(h('p',{class:'empty'},category==='Favorites'&&!query?'Star a tool to keep it here.':'No tools match this search.'));
+}
+let searchEpoch=0;
+async function searchLibrary(query){
+  const epoch=++searchEpoch,grid=$('#grid');
+  const fresh=()=>epoch===searchEpoch && category==='All' && $('#search').value.trim().toLowerCase()===query;
+  const show=(label,fn)=>{if(!fresh())return;grid.querySelector('.empty')?.remove();grid.append(h('button',{onclick:fn},label))};
+  await new Promise(done=>setTimeout(done,160));
+  if(!fresh())return;
+  if(connected)api('/api/download-history').then(rows=>{
+    if(Array.isArray(rows)&&rows.some(r=>r.name.toLowerCase().includes(query)))show('View matching downloads',()=>{category='History';renderGrid()});
+  }).catch(()=>{});
+  const req=indexedDB.open('gpt-hub-media');
+  req.onupgradeneeded=()=>req.transaction.abort();
+  req.onsuccess=()=>{
+    const db=req.result;
+    try{
+      for(const store of ['lists','songs']){
+        if(!db.objectStoreNames.contains(store))continue;
+        db.transaction(store).objectStore(store).getAll().onsuccess=e=>{
+          for(const item of e.target.result.filter(x=>[x.title,x.artist,x.album,x.name].join(' ').toLowerCase().includes(query)).slice(0,6))
+            show((store==='lists'?'Playlist · ':'Media · ')+(item.title||item.name),()=>showMedia({store,key:item.id}));
+        }
+      }
+    }finally{db.close()}
+  }
 }
 $('#queue summary').prepend(icon('queue'));
 $('.finder').prepend(icon('search'));
@@ -941,9 +980,14 @@ function openDownloader(tool) {
         h('button',{disabled:n+10>=items.length,onclick:()=>page(n+10)},'Next 10')));
     run.textContent='Download selected';
   }
-  function present(data){
+  async function present(data){
     if(!data?.items?.length)return;
-    items=data.items.map(item=>({...item,checked:true}));
+    const batch=items=data.items.map(item=>({...item,checked:true}));
+    try{
+      const seen=await api('/api/downloader/duplicates',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(batch.map(x=>x.link))});
+      if(items!==batch)return;
+      for(const i of seen){batch[i].checked=false;batch[i].title+=' · In history';}
+    }catch{if(items!==batch)return;}
     source=(data.capped?' · First 200 only':'')+(data.skipped?' · '+data.skipped+' skipped':'');
     page(0);
   }
@@ -1114,6 +1158,10 @@ function openWorkflow() {
 /* Queue */
 const jobs = new Map(), watchers = new Map(), retries = new Map();
 function retryButtons(job) {
+  if(job.data?.paused&&job.retryable&&!active(job))return h('button',{onclick:async e=>{
+    e.target.disabled=true;
+    try{track(await api('/api/jobs/'+job.id+'/retry',{method:'POST'}))}catch(err){e.target.disabled=false;$('#notice').textContent=err.message}
+  }},'Resume');
   const previous=retries.get(job.id);
   if(!previous&&job.retryable)return h('button',{onclick:async()=>{try{track(await api('/api/jobs/'+job.id+'/retry',{method:'POST'}))}catch(e){$('#notice').textContent=e.message}}},'Retry download');
   if(!previous||active(job))return null;
@@ -1146,6 +1194,9 @@ function jobView(job) {
   const state = job.status === 'queued' && job.position ? `Waiting, ${job.position} ahead` : job.message;
   return h('div', {class: 'glass job','data-id':job.id},
     h('div', {class: 'row'}, h('b', {class: 'grow'}, title(job)), h('span', {class: job.status === 'error' ? 'bad' : job.status === 'done' ? 'good' : 'muted'}, state),
+      active(job)&&job.tool==='download'&&!data.paused ? h('button',{class:'small',title:'Resume restarts the current link',onclick:async()=>{
+        try{track(await api('/api/jobs/'+job.id+'/pause',{method:'POST'}))}catch(e){$('#notice').textContent=e.message}
+      }},'Pause') : null,
       active(job) ? h('button', {class: 'small', onclick: async () => { try { track(await api('/api/jobs/' + job.id, {method: 'DELETE'})); } catch (error) { $('#notice').textContent = error.message; } }}, 'Cancel') : null),
     active(job) ? h('div', {class: 'bar'}, h('i', {style: `width:${job.progress}%`})) : null,
     job.error ? h('p', {class: 'bad'}, job.error) : null,
@@ -1230,7 +1281,14 @@ async function openSettings() {
   }
   const attempt = action => async e => { try { note.className = 'good'; note.textContent = await action(e); } catch (error) { note.className = 'bad'; note.textContent = error.message; } };
   const field = (label, input, help) => h('label', {class: 'field'}, h('span', {}, label), input, help ? h('small', {class: 'muted'}, help) : null);
+  function preference(name,key,choices){
+    const control=h('select',{onchange:e=>{localStorage.setItem(key,e.target.value);appearance();}},
+      ...Object.entries(choices).map(([value,label])=>h('option',{value},label)));
+    control.value=localStorage.getItem(key)||Object.keys(choices)[0];
+    return h('label',{},name,control);
+  }
   openDialog('Settings',
+    h('div',{class:'row'},preference('Theme','hub-theme',{dark:'Dark',light:'Light',black:'AMOLED black'}),preference('Start page','hub-home',{All:'All tools',Favorites:'Favorites'})),
     h('h3',{},'Spotify playlist metadata'),...spotify.map((input,i)=>field(['Client ID','Client secret','User access token for private playlists'][i],input)),
     h('button',{onclick:attempt(async()=>{for(const input of spotify)input.value='';await save(Object.fromEntries(spotify.map(input=>[input.name,''])));return 'Spotify credentials removed.'})},'Remove Spotify credentials'),
     h('h3',{},'Whisper'),field('Model size',whisper,'Models download on first use.'),field('Device',device),

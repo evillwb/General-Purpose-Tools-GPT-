@@ -279,6 +279,35 @@ def create_app(
 
         return StreamingResponse(stream(), media_type="text/event-stream")
 
+    @app.post("/api/downloader/duplicates")
+    def duplicates(links: list[str]):
+        from core.history import source_hash
+
+        if len(links) > 200 or any(len(url) > 4096 for url in links):
+            raise HTTPException(422, "Check the batch size or link length.")
+        try:
+            fresh = queue.history.unseen([{"link": url} for url in links])
+            keys = {source_hash(row["link"]) for row in fresh}
+            return [i for i, url in enumerate(links) if source_hash(url) not in keys]
+        except ValueError as exc:
+            raise HTTPException(422, "Invalid link.") from exc
+
+    @app.post("/api/jobs/{job_id}/pause")
+    async def pause_download(job_id: str):
+        job = find_job(job_id)
+        if (
+            job.tool != "download"
+            or not job.retry
+            or not job.active
+            or job.data.get("paused")
+        ):
+            raise HTTPException(409, "Download is no longer running.")
+        job.data["paused"] = True
+        queue.cancel(job)
+        if job.task:
+            await asyncio.gather(job.task, return_exceptions=True)
+        return describe(job)
+
     @app.post("/api/jobs/{job_id}/retry", status_code=202)
     async def retry_download(job_id: str):
         job = find_job(job_id)

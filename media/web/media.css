@@ -1381,3 +1381,97 @@ body:has(.now-sheet:not([hidden])) #player.video video {
   width: fit-content;
   padding: 3px 10px;
 }
+.quick-dock {
+  position: fixed;
+  bottom: 0;
+  inset-inline: 0;
+  justify-content: center;
+  background: var(--panel);
+  padding: 8px 6px calc(8px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  z-index: 5;
+  gap: 4px;
+}
+.quick-dock button {
+  padding: 8px;
+  font-size: 13px;
+  flex: 1;
+  max-width: 160px;
+}
+body:has(.quick-dock:not([hidden])) main {
+  padding-bottom: calc(100px + env(safe-area-inset-bottom));
+}
+body:has(#player:not([hidden])) .quick-dock {
+  display: none;
+}
+body:has(#player:not([hidden])) main {
+  padding-bottom: 255px;
+}
+body:has(#player.video:not([hidden])) main {
+  padding-bottom: calc(205px + 38dvh);
+}
+html[data-theme='light'] {
+  color-scheme: light;
+  --panel: white;
+  --line: #d6ddec;
+  --muted: #495a76;
+  --mint: #126655;
+  --violet: #5733a2;
+  --base: #f1f5fb;
+  --ink: #172443;
+}
+html[data-theme='black'] {
+  --panel: #090909;
+  --line: #292929;
+  --base: black;
+  --ink: #fff;
+}
+html[data-theme],
+html[data-theme] :is(body, main, header, .hub-home, dialog, #player, .music-nav) {
+  background: var(--base);
+  color: var(--ink);
+}
+html[data-theme]
+  :is(
+    button,
+    input,
+    select,
+    textarea,
+    .music-hero,
+    .track,
+    .hub-card,
+    .hub-search,
+    .hub-list,
+    .hub-settings,
+    .hub-preferences,
+    .list,
+    .row.net-toggle,
+    .hub-quick,
+    .stack.card
+  ) {
+  color: var(--ink);
+  background: var(--panel);
+  border-color: var(--line);
+}
+html[data-theme] :is(button.primary, button[aria-pressed='true']) {
+  background: var(--mint);
+  color: var(--base);
+}
+html[data-theme] .now-sheet {
+  color: white;
+  --muted: #d0d8ec;
+}
+html[data-theme] button.lyric {
+  color: white;
+  background: transparent;
+}
+@media (prefers-reduced-motion: no-preference) {
+  button,
+  .track,
+  .hub-card {
+    transition:
+      background-color 0.16s,
+      border-color 0.16s,
+      transform 0.16s;
+  }
+}

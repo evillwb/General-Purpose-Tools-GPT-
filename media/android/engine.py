@@ -112,8 +112,8 @@ def options(bin_dir, preset):
         js_runtimes={"quickjs": {"path": bin_dir + "/libqjs.so"}},
         ffmpeg_location=bin_dir + "/libffmpeg.so",
         socket_timeout=25,
-        retries=2,
-        fragment_retries=2,
+        retries=3,
+        fragment_retries=3,
         extractor_retries=3,
         retry_sleep_functions={
             kind: lambda n: min(8, 2 ** (n - 1))
@@ -150,7 +150,8 @@ def options(bin_dir, preset):
         opts.update(format="bv*+ba/b", merge_output_format="mkv")
     else:
         opts.update(
-            format="bv[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv+ba/b",
+            format=("bv[ext=mp4][vcodec^=avc]+ba[ext=m4a]/b[ext=mp4][vcodec^=avc]/"
+                    "bv[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv+ba/b"),
             merge_output_format="mp4",
             postprocessors=[dict(key="FFmpegVideoConvertor", preferedformat="mp4")],
         )
@@ -168,6 +169,8 @@ def ranked(selector, preset):
         by_edge = {}
         audio = []
         for fmt in context["formats"]:
+            if fmt.get("has_drm") or fmt.get("protocol") == "mhtml":
+                continue
             if fmt.get("vcodec") == "none":
                 audio.append(fmt)
                 continue
@@ -380,4 +383,6 @@ if __name__ == "__main__":
         data = run(*sys.argv[1:], sys.stdin.read().strip())
     except Exception as exc:
         data = failure(exc)
+        if sys.argv[2] == "exact1080" and "format is unavailable" in data["error"]:
+            data["error"] = "No playable 1080p video with audio. Choose Change format to see available resolutions, or try Up to 1080p."
     Path("result.json").write_text(json.dumps(data))

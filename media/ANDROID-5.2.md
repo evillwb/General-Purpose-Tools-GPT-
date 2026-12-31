@@ -1,21 +1,29 @@
-# GPT Hub preview for Android 5.2.18 and Windows 5.2.15
+# GPT Hub preview for Android and Windows 5.2.21
 
 ## Update
 
-Install **GPT-Hub-5.2.18.apk** on an ARM64 phone over GPT Hub 5.2.17, GPT Hub 5.2.16, GPT Hub 5.2.15, GPT Hub 5.2.14, GPT Hub 5.2.13, GPT Hub 5.2.12, GPT Hub 5.2.11, GPT Hub 5.2.10, GPT Hub 5.2.9, GPT Hub 5.2.8, GPT Hub 5.2.7, GPT Hub 5.2.6, GPT Hub 5.2.5, GPT Hub 5.2.4, GPT Hub 5.2.3, GPT Hub 5.2.2, GPT Hub 5.2.1, GPT Hub 5.2.0, GPT Hub 5.1.5 or GPT Hub Media 5.1.4. Keep the existing app installed so Android can preserve its private storage. If Android reports a signing conflict, cancel installation and check which package is installed before clearing anything. The original 5.1.1 phone app has its own identity and can remain installed.
+Install **GPT-Hub-5.2.21.apk** on an ARM64 phone over the previous signed build (GPT Hub Media 5.1.4 or later). Keep the existing app installed so Android can preserve its private storage. If Android reports a signing conflict, cancel installation and check which package is installed before clearing anything. The original 5.1.1 phone app has its own identity and can remain installed.
 
-Close the previous Windows app before launching **GPT-Hub-5.2.15.exe** on Windows x64. Both apps keep separate libraries. Existing Windows 5.1.5 installations still work with **Transfers** and **Laptop tools**. The **Downloads** tool works with the laptop switched off. Internet is required for checking links and downloading.
+Close the previous Windows app before launching **GPT-Hub-5.2.21.exe** on Windows x64. Both apps keep separate libraries. Existing Windows 5.1.5 installations still work with **Transfers** and **Laptop tools**. The **Downloads** tool works with the laptop switched off. Internet is required for checking links and downloading.
 
 For the first install, use the [Android download page](../ANDROID.md). On Windows, **Settings → Get Android app** displays a QR code for the public GitHub downloads folder.
 
 Open **Settings → App updates → Check now**. In Android builds 5.2.11 through 5.2.17, open **App updates** from the home screen. Enable daily checks to read the GitHub checksum list on app launch once a day. Hub follows the **Wi-Fi only** preference in Downloads. Tap **Download APK** to fetch a newer version. Keep Hub open. It checks SHA-256, the package, version and signing certificate before opening the save picker. Open the saved APK in Android Files to install it. The check contacts GitHub and never uploads your library.
+
+## What changed in 5.2.21
+
+- **Settings** remembers your theme on this device. Choose the Home filter and optional bottom navigation on Android. The Home search includes matching local playlists and media.
+- **Now playing → Sound** has a five-band equalizer and a crossfade selector for music. With crossfade off, Hub preloads the next audio track. Decoder timing depends on device and format. Android background controls require Hub to stay running.
+- **Library → Storage → Browse media folder** scans selected files. **Find duplicates** compares file contents. Android lists the top level of picked folders and other items you selected in Files & PDF, up to 200 entries and 128 MiB per media file. Import makes an offline copy and skips identical content. In **Files & PDF → Files** choose **Check duplicates** to group any checked files up to 2 GiB combined.
+- **Save profile** exports listening statistics, favorites, playlists and selected preferences as JSON. Use **Back up media ZIP** separately for media, tags and lyrics. Restore the media first. Only matching files receive profile metadata. Credentials and folder permissions stay on the original device.
+- **Settings → Windows updates** stages a portable EXE after verifying the six parts and the complete file against the published GitHub checksums. Repeated attempts reuse matching parts. Keep the old EXE until you have launched the new one successfully.
 
 ## Library and playlists
 
 Android and Windows store files independently. Open **Library** on your phone or **Media library** in Windows. Search by title, filename, artist or album. You can enter words in any order and omit accents. Tap the star on a track to favorite it, choose **Favorites** to find it later, or choose **No playlist** to find unorganized files. Sort by **Largest first** to see what takes up space.
 
 - **Select** starts a group. Choose tracks in the order you want, or use **Select visible** for the current results. Changing the search keeps checked files. Check the selected count and size before saving. **Clear** resets the group and **Done** exits selection.
-- **Add to playlist** appends new entries once. In a playlist, **Remove from playlist** keeps your offline files. **Edit → Remove offline copy** deletes the library copy and its playlist entries after confirmation. It leaves your original file intact.
+- **Add to playlist** appends new entries once. In a playlist, **Remove from playlist** keeps your offline files. **Edit → Remove offline copy** moves the library copy into **Storage → Recycle bin** and removes its playlist entries. Restore it there or empty the bin to reclaim space. It leaves your original file intact.
 - **Save ZIP** bundles selected original files and Playlist.m3u8 in selection order. Choose up to 199 files with a total limit of 512 MB including the playlist. Allow space for both temporary and final copies. Close the progress dialog to cancel packing. Extract the entire ZIP before opening it in another player.
 - **Export M3U8** saves just the open playlist, in its saved order. Keep the list alongside the original filenames for use with other players. **Back up playlists** saves all playlist names and track order to a JSON file. Neither format includes media, favorite flags, artwork or library edits.
 - To restore on another device, add the same media files to its library first, then choose **Playlists → Import playlist** and review the counts. Hub matches its own lists by file contents even after a rename. External M3U and M3U8 files use unique local filenames. Links are never fetched. Unmatched entries are skipped and conflicting playlist names get a numbered suffix. Import accepts UTF-8 files up to 8 MB and backups of up to 2,000 playlists.
@@ -55,7 +63,7 @@ The other eight registered tools require the laptop. These include AI, subtitles
 
 ## Scan and read
 
-**Scan & read** recognizes printed English from a selected PDF, JPG, PNG or WebP. The OCR engine and English model are bundled in the app, including on first use. Store the source on the phone for airplane mode. Clear, evenly lit pages give the best results. Handwriting, other languages and complex layouts may produce errors.
+**Scan & read** recognizes printed English, Malay and Simplified Chinese from a selected PDF, JPG, PNG or WebP. The OCR engine and all three models are bundled in the app. Choose Language before reading. For Chinese text, use TXT because the searchable PDF layer only supports Latin text. Store the source on the phone for airplane mode. Clear, evenly lit pages give the best results. Handwriting, other languages and complex layouts may produce errors.
 
 1. Tap **Choose scan** and select one file up to 32 MiB. Use an unencrypted PDF or an image up to 48 megapixels. For a PDF, select up to ten pages per run, for example `1, 3-5`.
 2. Select **Auto** for documents or **Single block** for simpler layouts. Adjust **Rotation** to orient the text upright. Tap **Read text** and keep Hub open. Use **Cancel** to stop a long job.
@@ -166,7 +174,7 @@ On **Android**, paste a single public video link and tap **Check links**, or cho
 
 On **Android**, the first video page job unpacks tools to private storage. Allow extra free space for the engine, separate streams and the finished file. Internet is required. Public video pages use MP4 up to 1080p by default. Choose a lower resolution, 1440p, 2160p, original quality, MP3 or M4A under **Options**. These are requests. The site determines availability when the job runs. Original quality can merge separate tracks into MKV. Playback depends on the phone's codecs.
 
-1. In **Downloads**, paste a public HTTPS link or share it to **GPT Hub 5.2.18**. Tap **Download** for the displayed video preset and destination, or **Options** to review them. Direct files retain their original format by default. Shared links never start automatically.
+1. In **Downloads**, paste a public HTTPS link or share it to **GPT Hub 5.2.21**. Tap **Download** for the displayed video preset and destination, or **Options** to review them. Direct files retain their original format by default. Shared links never start automatically.
 2. Enable **Wi-Fi only** if you want to avoid mobile downloads. Choose **Check links**. Hub contacts the source and may check multiple media variants to identify file types and sizes. This uses some data even before saving.
 3. Review the available choices and select one per link. Uncheck any you want to skip. Original preserves the source. On compatible files you can extract an AAC track into M4A or repackage H.264 and AAC into MP4 without re-encoding. These options depend on the codecs present. Try Original if conversion fails.
 4. Choose **Offline library** for supported audio or video, or **Selected folder** for files such as PDFs and ZIPs. Use Android's folder picker to grant access to a folder you control. The folder is remembered for later jobs.
