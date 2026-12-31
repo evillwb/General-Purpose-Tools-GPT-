@@ -18,7 +18,7 @@ final class Tools extends WebView {
     private final String base;
     private String download;
     private volatile boolean closed;
-    private static final String FILE="/api/(jobs/[a-f0-9]+/(files/[0-9]+|zip)|shuttle/files/[a-zA-Z0-9_-]+|download-history/[0-9]+/file)";
+    private static final String FILE="/api/(jobs/[a-f0-9]+/(files/[0-9]+|zip)|shuttle/files/[a-zA-Z0-9_-]+|quick-drop/[a-f0-9]{32}/file|download-history/[0-9]+/file)";
 
     Tools(Main host, Transfers.Session source, WebChromeClient picker,String tool) {
         super(host);
@@ -75,6 +75,10 @@ final class Tools extends WebView {
                 }catch(IOException e){return blocked();}
             }
         });
+        if(session.cookie()==null){
+            loadUrl(base+"/index.html"+(tool.isEmpty()?"":"?tool="+Uri.encode(tool)));
+            return;
+        }
         CookieManager.getInstance().setCookie(base+"/api/",session.cookie()+"; Path=/api/; HttpOnly; SameSite=Strict",
             accepted->{if(closed)return;if(accepted)loadUrl(base+"/index.html"+(tool.isEmpty()?"":"?tool="+Uri.encode(tool)));else host.message("Cannot start the paired session.");});
     }
@@ -83,7 +87,7 @@ final class Tools extends WebView {
     }
     void dispose(){
         closed=true;
-        CookieManager.getInstance().setCookie(base+"/api/","hub_pair=; Path=/api/; Max-Age=0; HttpOnly");
+        if(session.cookie()!=null)CookieManager.getInstance().setCookie(base+"/api/","hub_pair=; Path=/api/; Max-Age=0; HttpOnly");
         stopLoading();
         destroy();
     }

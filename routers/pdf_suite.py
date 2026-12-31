@@ -52,6 +52,8 @@ TOOLS = [
         page_field("Ranges"),
         field("every", "Pages per file", "number", 1, min=1)]),
     Tool("compress", "Compress PDF", ORGANIZE, "Make a PDF smaller.", pages.compress, fields=[
+        select("target_mb", "Portal PDF", "off", off="Use quality setting",
+               _2="Under 2 MB", _5="Under 5 MB"),
         select("level", "Quality", "ebook", screen="Smallest (screen)",
                ebook="Balanced (ebook)", printer="Best quality (printer)")]),
     Tool("organize", "Organize PDF", ORGANIZE, "Reorder, delete or add blank pages.",
@@ -159,11 +161,13 @@ TOOLS = [
              select("look", "Look", "color", color="Colour", gray="Greyscale",
                     bw="Black and white", original="Original"),
              select("paper", "Page size", "a4", **PAPER),
+             field("ocr", "Clean document photo and run OCR", "checkbox", False),
+             field("lang", "OCR languages", "text", "eng"),
              field("straighten", "Find and straighten the page", "checkbox", True)]),
 
     Tool("ocr", "OCR PDF", AI, "Make scans searchable.", convert.ocr,
          accept=(".pdf", *convert.IMAGE_TYPES), requires=("tesseract",), fields=[
-             field("languages", "Languages", "text", "eng+msa+chi_sim"),
+             field("languages", "Languages", "text", "eng"),
              field("force", "Redo pages that already have text", "checkbox", False),
              field("ai_cleanup", "Also save AI-corrected text", "checkbox", False)]),
     Tool("ai-summarize", "AI Summarizer", AI, "Get the key points.",

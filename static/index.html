@@ -175,6 +175,15 @@ header{gap:8px}header button{padding:7px 10px;min-height:44px}
 #media-report{font-size:13px;color:#79ebd1}
 #open-media{color:#79ebd1;white-space:nowrap}
 @media(min-width:901px) and (max-width:1140px){header{gap:8px;padding:0 15px}.finder{min-width:112px;flex:1}#status,kbd{display:none}#search{padding-right:8px}}
+#daily{margin:4px 0 12px}
+#daily button{flex:none}
+#recent-files{font-size:13px}
+#recent-files:empty{display:none}
+@media(max-width:600px){
+  #daily{display:grid;grid-template-columns:1fr auto auto}
+  #daily input{grid-column:1/-1;grid-row:1}
+  #daily button{padding:9px}
+}
 </style>
 </head>
 <body>
@@ -187,6 +196,11 @@ header{gap:8px}header button{padding:7px 10px;min-height:44px}
   <button id="open-settings">Settings</button>
 </header>
 <main>
+  <div class="row" id="daily"><button id="ask-docs">Ask Your Docs</button>
+    <input id="drop-text" class="grow" maxlength="16000" placeholder="Quick Drop · Paste a link or note" aria-label="Quick Drop">
+    <button id="drop-add" title="Save for 24 hours">Drop · 24h</button><button id="drop-open">Inbox</button>
+  </div>
+  <div id="recent-files" class="row" style="margin:8px 0"></div>
   <div id="chips" class="chips" role="group" aria-label="Categories"></div>
   <div class="library"><h2 id="heading">All tools</h2><span id="count"></span></div>
   <p id="notice" class="bad" role="alert"></p>
@@ -796,10 +810,11 @@ function pageEditor(field) {
 function makeFields(tool, saved = {}, live = true) {
   const made = [], box = h('div', {class: 'fields'});
   for (const field of tool.fields) {
-    const item = makeField(field, saved[field.name], live);
+    const isOCR=field.name==='lang'||field.name==='languages'&&tool.id==='ocr';
+    const item = isOCR?ocrField(saved.lang||saved.languages):makeField(field, saved[field.name], live);
     if (!item) continue;
     if (item.wide || field.type === 'textarea') item.el.classList.add('wide');
-    made.push({...item, name: field.name});
+    made.push({...item, name: isOCR?'lang':field.name});
     box.append(item.el);
   }
   return {el: box, get: () => Object.fromEntries(made.map(item => [item.name, item.get()])), setPreview: preview => made.forEach(item => item.setPreview && item.setPreview(preview)), needsPreview: made.some(item => item.setPreview)};
@@ -975,7 +990,21 @@ function openDownloader(tool) {
       }
     });
   }},'Download');
-  openDialog(tool.name,link,description,options,review,h('div',{class:'row'},run,
+  const watched=h('div'), endpoint='/api/downloader/watched';
+  async function update(){
+    watched.replaceChildren(...(await api(endpoint)).map(row=>h('div',{class:'row'},
+      h('span',{class:'grow'},row.name),h('button',{onclick:async()=>{
+        result.textContent='Checking playlist…';input.value=row.url;input.oninput();
+        try{const data=await api(endpoint+'/'+row.id+'/sync',{method:'POST'});
+          result.textContent=data.items.length?'Review new items below.':'No new items found.';present(data);
+        }catch(e){result.textContent=e.message}
+      }},'Check for new items'),h('button',{onclick:async()=>{
+        try{await api(endpoint+'/'+row.id,{method:'DELETE'});await update()}catch(e){result.textContent=e.message}
+      }},'Remove'))));
+  }
+  update().catch(()=>{});
+  openDialog(tool.name,link,description,options,h('details',{},h('summary',{},'Watched playlists'),
+    h('button',{onclick:async()=>{try{await postJSON(endpoint,{url:input.value.trim()});await update()}catch(e){result.textContent=e.message}}},'Watch pasted playlist'),watched),review,h('div',{class:'row'},run,
     h('button',{onclick:load},'Load playlist')),result);
 }
 
@@ -1019,7 +1048,7 @@ function openTool(tool) {
 function savedFlows() { try { return JSON.parse(localStorage.getItem('gpt-workflows')) || {}; } catch { return {}; } }
 
 function openWorkflow() {
-  const usable = tools.filter(tool => !['receipt-export','guitar'].includes(tool.id) && tool.min_files && !tool.fields.some(field => field.type === 'canvas' && field.required));
+  const usable = tools.filter(tool => !['receipt-export','guitar'].includes(tool.id) && (tool.min_files||tool.id==='download') && !tool.fields.some(field => field.type === 'canvas' && field.required));
   let steps = [];
   const list = h('div', {class: 'field'}), result = h('div', {role: 'status'}), note = h('p', {class: 'muted', role: 'status'});
   const picker = filePicker({multiple: true});
@@ -1039,16 +1068,29 @@ function openWorkflow() {
   }
   function refresh() { saved.replaceChildren(h('option', {value: ''}, 'Saved workflows'), ...Object.keys(savedFlows()).map(key => h('option', {value: key}, key))); }
   function store(flows) { try { localStorage.setItem('gpt-workflows', JSON.stringify(flows)); return true; } catch { note.textContent = 'This browser could not save the workflow.'; return false; } }
-  function save() {
+  const endpoint='/api/workflows/presets', remote=new Map();
+  api(endpoint).then(rows=>{
+    const flows=savedFlows();
+    const previouslyShared=JSON.parse(localStorage.getItem('gpt-shared-presets')||'[]');
+    for(const name of previouslyShared)if(!rows.some(r=>r.name===name))delete flows[name];
+    localStorage.setItem('gpt-shared-presets',JSON.stringify(rows.map(r=>r.name)));
+    for(const r of rows){remote.set(r.name,r.id);Object.defineProperty(flows,r.name,{value:r.steps,enumerable:true,writable:true,configurable:true})}
+    if(store(flows))refresh();
+  }).catch(()=>note.textContent='Using local presets.');
+  async function save() {
     const title = name.value.trim();
     if (!title || !steps.length) { note.textContent = 'Add a name and at least one step.'; return; }
     const flows = savedFlows();
+    if(title==="__proto__")return;
     flows[title] = steps.map(({tool, fields}) => {
       const params = fields.get();
       tool.fields.filter(field => field.type === 'password').forEach(field => delete params[field.name]);
       return {tool: tool.id, params};
     });
-    if (store(flows)) { note.textContent = 'Saved in this browser. Passwords are not stored.'; refresh(); saved.value = title; }
+    if (store(flows)) { note.textContent = 'Saved in this browser. Passwords are not stored.'; refresh(); saved.value = title;
+      try{const row=await postJSON(endpoint,{name:title,steps:flows[title]});remote.set(title,row.id);localStorage.setItem('gpt-shared-presets',JSON.stringify([...remote.keys()]));note.textContent='Saved on this device and Hub.'}
+      catch(e){note.textContent+=' Hub save failed. '+e.message}
+    }
   }
   saved.addEventListener('change', () => {
     const flow = savedFlows()[saved.value];
@@ -1056,13 +1098,16 @@ function openWorkflow() {
     steps = []; flow.forEach(step => add(step.tool, step.params)); name.value = saved.value; draw();
   });
   const run = h('button', {class: 'main', onclick: () => {
-    if (!steps.length || !picker.files.length) { result.replaceChildren(h('p', {class: 'bad'}, 'Add at least one file and one step.')); return; }
+    if (!steps.length || picker.files.length<steps[0].tool.min_files) { result.replaceChildren(h('p', {class: 'bad'}, 'Add at least one file and one step.')); return; }
     start('/api/workflows', 'steps', steps.map(step => ({tool: step.tool.id, params: step.fields.get()})), picker.files, run, result);
   }}, 'Run workflow');
   refresh(); draw();
   openDialog('Create a Workflow', saved, picker.el, list,
     h('div', {class: 'row'}, h('div', {class: 'grow'}, choose), h('button', {onclick: () => { add(choose.value); draw(); }}, 'Add step')),
-    h('div', {class: 'row'}, h('div', {class: 'grow'}, name), h('button', {onclick: save}, 'Save'), h('button', {onclick: () => { const flows = savedFlows(); delete flows[saved.value]; if (store(flows)) refresh(); }}, 'Delete saved')),
+    h('div', {class: 'row'}, h('div', {class: 'grow'}, name), h('button', {onclick: save}, 'Save to Hub'), h('button', {onclick: async () => {
+      const id=remote.get(saved.value);
+      if(id)try{await api(endpoint+'/'+id,{method:'DELETE'});remote.delete(saved.value)}catch(e){note.textContent=e.message;return}
+      const flows = savedFlows(); delete flows[saved.value]; if (store(flows)) refresh(); }}, 'Delete saved')),
     note, run, result);
 }
 
@@ -1070,6 +1115,7 @@ function openWorkflow() {
 const jobs = new Map(), watchers = new Map(), retries = new Map();
 function retryButtons(job) {
   const previous=retries.get(job.id);
+  if(!previous&&job.retryable)return h('button',{onclick:async()=>{try{track(await api('/api/jobs/'+job.id+'/retry',{method:'POST'}))}catch(e){$('#notice').textContent=e.message}}},'Retry download');
   if(!previous||active(job))return null;
   function retry(value,label){
     return h('button',{class:'small',onclick:()=>{
@@ -1106,6 +1152,8 @@ function jobView(job) {
     retryButtons(job),
     job.status === 'done' && data.anime ? h('button',{class:'main',onclick:()=>openDialog('Choose an episode',episodeChoices(job))},'View matches ('+data.anime.choices.length+')') : null,
     job.status === 'done' && data.text ? h('pre', {}, data.text) : null,
+    (data.revisions||[]).map(r=>h('details',{},h('summary',{},'Page '+r.page+' · '+r.added.length+' added, '+r.removed.length+' removed'),
+      h('pre',{class:'bad'},r.removed.map(x=>'- '+x).join('\n')),h('pre',{class:'good'},r.added.map(x=>'+ '+x).join('\n')))),
     job.status === 'done' ? h('div', {class: 'row'},
       batchActions(job),
       data.studio ? h('button',{class:'main',onclick:()=>practice(job)},'Open practice studio') : null,
@@ -1122,6 +1170,8 @@ function renderQueue() {
   $('#queue-text').textContent = running ? `${title(running)}: ${running.message} (${running.progress}%)` + (busy.length > 1 ? `, ${busy.length - 1} more waiting` : '') : all.length ? 'Jobs · ' + all.length + ' recent' : 'Jobs · Empty';
   $('#queue-bar').style.width = (running ? running.progress : 0) + '%';
   $('#queue-list').replaceChildren(...all.map(jobView));
+  const files=all.filter(j=>j.status==='done').flatMap(j=>j.files).slice(0,4);
+  $('#recent-files').replaceChildren(...(files.length?[h('strong',{},'Recent outputs'),...files.map(f=>h('a',{href:f.url,download:f.name,title:f.name,style:'max-width:160px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis'},f.name))]:[]));
 }
 
 function track(job) {
@@ -1149,6 +1199,9 @@ async function openSettings() {
   let current, health;
   try { [current, health] = await Promise.all([api('/api/settings'), api('/api/health')]); }
   catch (error) { openDialog('Settings', h('p', {class: 'bad'}, error.message)); return; }
+  const selectSetting=(key,options)=>h('select',{},options.map(value=>h('option',{value,selected:value===current[key]},value)));
+  const whisper=selectSetting('whisper_model',['tiny','base','small','medium','large-v3-turbo']);
+  const device=selectSetting('whisper_device',['auto','cuda','cpu']);
   const labels = {ollama: 'Ollama (local)', gemini: 'Gemini', nim: 'NVIDIA NIM', openrouter: 'OpenRouter', custom: 'Custom'};
   const provider = h('select', {}, Object.keys(current.providers).map(key => h('option', {value: key}, labels[key] || key)));
   provider.value = current.ai_provider;
@@ -1161,7 +1214,7 @@ async function openSettings() {
   provider.addEventListener('change', () => { url.value = current.providers[provider.value]; model.value = ''; });
   const put = body => api('/api/settings', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
   async function save(extra = {}) {
-    const body = {ai_provider: provider.value, ai_base_url: url.value, ai_model: model.value, ...extra};
+    const body = {whisper_model:whisper.value,whisper_device:device.value,ai_provider: provider.value, ai_base_url: url.value, ai_model: model.value, ...extra};
     if (key.value) body.ai_api_key = key.value;
     // A saved key belongs to one service, so never send it to a different one.
     else if (url.value.replace(/\/+$/, '') !== current.ai_base_url) body.ai_api_key = '';
@@ -1175,12 +1228,13 @@ async function openSettings() {
   const attempt = action => async e => { try { note.className = 'good'; note.textContent = await action(e); } catch (error) { note.className = 'bad'; note.textContent = error.message; } };
   const field = (label, input, help) => h('label', {class: 'field'}, h('span', {}, label), input, help ? h('small', {class: 'muted'}, help) : null);
   openDialog('Settings',
+    h('h3',{},'Whisper'),field('Model size',whisper,'Models download on first use.'),field('Device',device),
     h('h3', {}, 'AI'), field('Service', provider), field('Endpoint', url), field('Model', model), names,
     field('API key', key, 'Leave empty to keep the saved key. Changing the endpoint removes it.'),
     h('h3', {}, 'Google Sheets'), field('Service account JSON', google, 'Stored only in the local database on the server.'),
     h('div', {class: 'row'},
       h('button', {class: 'main', onclick: attempt(async () => { await save(); return 'Saved.'; })}, 'Save'),
-      h('button', {onclick: attempt(async () => { await save(); const found = (await api('/api/ai/models')).models; names.replaceChildren(...found.map(value => h('option', {value}))); return `Saved. Connected, ${found.length} model(s) found.`; })}, 'Save and test AI'),
+      h('button', {onclick: attempt(async () => { await save(); const test=await api('/api/settings/test-ai',{method:'POST'}); if(!test.ok)throw Error(test.error);const found=test.models; names.replaceChildren(...found.map(value => h('option', {value}))); return `Saved. Connected, ${found.length} model(s) found.`; })}, 'Save and test AI'),
       h('button', {onclick: attempt(async () => { await save({ai_api_key: ''}); return 'API key removed.'; })}, 'Remove API key'),
       h('button', {onclick: attempt(async () => { google.value = ''; await save({google_service_account_json: ''}); return 'Google account removed.'; })}, 'Remove Google account')),
     h('h3',{},'Downloader cookies'),h('input',{type:'file',accept:'.txt',onchange:attempt(async e=>{const form=new FormData();form.append('file',e.target.files[0]);await api('/api/settings/cookies',{method:'PUT',body:form});return 'Cookies saved.'})}),h('button',{onclick:attempt(async()=>{await api('/api/settings/cookies',{method:'DELETE'});return 'Cookies removed.'})},'Remove cookies'),note, h('h3', {}, 'Installed on the server'),
@@ -1188,6 +1242,92 @@ async function openSettings() {
     ...Object.entries(health.module_errors).map(([module, error]) => h('p', {class: 'bad'}, `${module}: ${error}`)));
 }
 
+function postJSON(path,data){
+  return api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+}
+$('#ask-docs').onclick=openStudy;
+function openStudy(){
+  const base='/api/study/index', docs=h('div'), status=h('p',{role:'status'});
+  const picker=h('input',{type:'file',multiple:true,accept:'.txt,.md,.docx,.pdf'});
+  const question=h('textarea',{placeholder:'Ask about selected documents'}), answer=h('div');
+  async function refresh(){
+    const rows=await api(base);
+    docs.replaceChildren(...rows.map(doc=>h('div',{class:'row'},
+      h('label',{class:'check grow'},h('input',{type:'checkbox',checked:true,value:doc.doc_id}),doc.filename),
+      h('button',{onclick:action(async()=>{await api(base+'/'+doc.doc_id,{method:'DELETE'});await refresh()})},'Remove'))));
+  }
+  function action(fn){return async e=>{
+    status.textContent='Working…';e.currentTarget.disabled=true;const button=e.currentTarget;
+    try{await fn();status.textContent=''}catch(err){status.textContent=err.message}finally{button.disabled=false}
+  }}
+  openDialog('Ask Your Docs',h('p',{class:'muted'},'Text is indexed here. Asking sends your question and matching passages to the AI in Settings.'),
+    picker,h('button',{onclick:action(async()=>{
+      if(!picker.files.length)throw Error('Choose documents first.');
+      const body=new FormData();for(const f of picker.files)body.append('files',f);
+      await api(base,{method:'POST',body});picker.value='';await refresh();
+    })},'Index files'),docs,question,h('button',{class:'main',onclick:action(async()=>{
+      const doc_ids=Array.from(docs.querySelectorAll(':checked'),el=>el.value);
+      if(!doc_ids.length||!question.value.trim())throw Error('Select documents and enter a question.');
+      const data=await postJSON('/api/study/ask',{question:question.value,doc_ids});
+      answer.replaceChildren(h('p',{style:'white-space:pre-wrap'},data.answer),
+        ...data.citations.map((c,i)=>h('details',{},h('summary',{},'['+(i+1)+'] '+c.filename+' · '+c.page_or_section),h('p',{},c.snippet))));
+    })},'Ask'),status,answer);
+  refresh().catch(e=>status.textContent=e.message);
+}
+function ocrField(saved){
+  const el=h('fieldset',{},h('legend',{},'OCR languages')),list=h('div',{class:'row'});
+  el.append(list);
+  let value=saved||localStorage.getItem('ocr-language')||'eng';
+  api('/api/ocr/languages').then(langs=>{
+    if(!value.split('+').every(x=>langs.includes(x)))value=langs.includes('eng')?'eng':langs[0];
+    for(const lang of langs)list.append(h('label',{class:'check'},h('input',{type:'checkbox',value:lang,checked:value.split('+').includes(lang),onchange:e=>{
+      const checked=Array.from(list.querySelectorAll(':checked'),x=>x.value);
+      if(!checked.length){e.target.checked=true;return}
+      value=checked.join('+');localStorage.setItem('ocr-language',value);
+    }}),lang));
+  }).catch(()=>list.textContent=value);
+  return {el,get:()=>value,wide:true};
+}
+function inbox(immediate=false,file=null){
+  const path='/api/quick-drop',input=$('#drop-text'),body=h('div'),status=h('p',{role:'status'});
+  const value=h('textarea',{value:input.value,maxLength:16000,placeholder:'Text or link'});
+  const upload=h('input',{type:'file'}),expiry=h('input',{type:'checkbox',checked:true});
+  function action(fn){return async e=>{
+    const btn=e?.currentTarget;if(btn)btn.disabled=true;
+    try{status.textContent='';await fn()}catch(err){status.textContent=err.message}finally{if(btn)btn.disabled=false}
+  }}
+  async function refresh(){
+    const rows=await api(path);
+    body.replaceChildren(...rows.map(r=>{
+      const url=path+'/'+r.id;
+      const row=h('div',{class:'box'},h('p',{style:'overflow-wrap:anywhere;white-space:pre-wrap'},r.text),
+        h('div',{class:'row'},
+          r.text?h('button',{onclick:action(async()=>{
+            if(navigator.clipboard)await navigator.clipboard.writeText(r.text);
+            else{const t=h('textarea',{value:r.text});row.append(t);t.select();document.execCommand('copy');t.remove()}
+            status.textContent='Copied.';
+          })},'Copy'):null,
+          /^https?:\/\/[^\s]+$/i.test(r.text)?h('a',{href:r.text,target:'_blank',rel:'noopener noreferrer'},'Open'):null,
+          r.name?h('a',{href:url+'/file',download:r.name},r.name+' · '+bytes(r.size_bytes)):null,
+          h('small',{},r.expires_at?'Expires '+new Date(r.expires_at*1000).toLocaleString():'Kept'),
+          h('button',{onclick:action(async()=>{await api(url,{method:'DELETE'});await refresh()})},'Delete')));
+      return row;
+    }));
+  }
+  const submit=action(async()=>{
+    const data=new FormData();data.append('text',value.value);data.append('expire_24h',String(expiry.checked));
+    const selected=upload.files[0]||file;
+    if(selected){if(selected.size>8388608)throw Error('Choose a file under 8 MiB.');data.append('file',selected)}
+    await api(path,{method:'POST',body:data});
+    input.value=value.value=upload.value='';file=null;await refresh();
+  });
+  openDialog('Quick Drop',value,file?h('small',{},'Pasted '+file.name+' · '+bytes(file.size)):h('small',{},'Up to 8 MiB per attachment'),upload,h('label',{class:'check'},expiry,'Remove after 24 hours'),
+    h('button',{class:'main',onclick:submit},'Add to inbox'),status,body);
+  if(immediate)submit();else action(refresh)();
+}
+$('#drop-open').onclick=()=>inbox();
+$('#drop-add').onclick=()=>inbox(!!$('#drop-text').value.trim());
+$('#drop-text').onpaste=e=>{if(e.clipboardData.files.length){e.preventDefault();inbox(false,e.clipboardData.files[0])}};
 /* Start */
 /* DESKTOP_HOOK */
 let installPrompt = null;

@@ -21,12 +21,32 @@ public class Main extends Activity {
     private Editor editor;
     private DocumentBridge documents, photos, office, scans;
     private boolean editPicker;
+    private volatile boolean pendingScan;
+    private boolean acceptScan(Intent intent){
+        if(intent==null||!Intent.ACTION_SEND.equals(intent.getAction()))return false;
+        String mime=intent.getType();
+        if(mime==null||!(mime.startsWith("image/")||mime.equals("application/pdf")))return false;
+        try{
+            Uri uri=intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            int grant=Intent.FLAG_GRANT_READ_URI_PERMISSION;
+            if(uri==null||!"content".equals(uri.getScheme())||uri.getAuthority()==null||
+                uri.getAuthority().contains("@")||(intent.getFlags()&grant)==0||
+                checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),grant)!=PackageManager.PERMISSION_GRANTED)
+                throw new SecurityException();
+            android.content.pm.ProviderInfo provider=getPackageManager().resolveContentProvider(uri.getAuthority(),0);
+            if(provider==null||provider.applicationInfo.uid==getApplicationInfo().uid)throw new SecurityException();
+            pendingScan=scans.receive(uri);
+            if(!pendingScan)message("Finish the current scan first.");
+        }catch(RuntimeException e){message("Cannot read that share. Select the file in Scan instead.");}
+        return true;
+    }
     void keepAwake(boolean value){runOnUiThread(()->web.setKeepScreenOn(value));}
     @Override protected void onNewIntent(Intent intent){
         super.onNewIntent(intent);
-        internet.accept(intent);
+        boolean scan=acceptScan(intent);
+        if(!scan)internet.accept(intent);
         if(tools!=null)closeTools("library");
-        web.evaluateJavascript("window.receiveDownload?.()",null);
+        web.evaluateJavascript(scan?"window.receiveScan?.()":"window.receiveDownload?.()",null);
     }
     private android.widget.FrameLayout container;
     private WebChromeClient chooser;
@@ -59,7 +79,6 @@ public class Main extends Activity {
         internet=new DownloadBridge(this);
         updates=new Updates(this);
         web.addJavascriptInterface(updates,"HubUpdates");
-        if(state==null)internet.accept(getIntent());
         documents=new DocumentBridge(this);
         web.addJavascriptInterface(documents,"HubFiles");
         photos=new DocumentBridge(this,12);
@@ -68,6 +87,7 @@ public class Main extends Activity {
         web.addJavascriptInterface(office,"HubOffice");
         scans=new DocumentBridge(this,DocumentBridge.SCAN_SAVE);
         web.addJavascriptInterface(scans,"HubScans");
+        if(state==null&&!acceptScan(getIntent()))internet.accept(getIntent());
         editor=new Editor(this);
         web.addJavascriptInterface(editor,"HubEditor");
         web.addJavascriptInterface(internet,"HubDownloads");
@@ -89,7 +109,7 @@ public class Main extends Activity {
                     if(path.startsWith("/slide/"))return office.raster(path.substring(7));
                     if(path.startsWith("/raster/"))return documents.raster(path.substring(8));
                     if(path.startsWith("/document/"))return documents.source(path.substring(10));
-                    if(path.equals(Transfers.API))return history();
+                    if(path.equals(Transfers.API)||path.equals("/api/library/sync-manifest"))return history(path);
                     if(path.matches("/saved/"+Transfers.KEY)){
                         return response("application/octet-stream",new FileInputStream(Transfers.file(Main.this,path.substring(7),true)));
                     }
@@ -144,10 +164,10 @@ public class Main extends Activity {
     private WebResourceResponse error(int status){
         return new WebResourceResponse("text/plain","UTF-8",status,"Unavailable",null,new ByteArrayInputStream(new byte[0]));
     }
-    private WebResourceResponse history() throws IOException {
+    private WebResourceResponse history(String path) throws IOException {
         Transfers.Session s=Transfers.session;
         if(s==null||!s.authorize())return error(401);
-        HttpURLConnection c=s.open(Transfers.API);
+        HttpURLConnection c=s.open(path);
         try{
             if(c.getResponseCode()!=200)return error(c.getResponseCode()==401?401:502);
             try(InputStream in=c.getInputStream();ByteArrayOutputStream data=new ByteArrayOutputStream()){
@@ -177,6 +197,9 @@ public class Main extends Activity {
         web.evaluateJavascript("window.returnFromTools("+org.json.JSONObject.quote(action)+")",null);
     }
     public class Bridge {
+        @JavascriptInterface public boolean takeScan(){
+            boolean ready=pendingScan;pendingScan=false;return ready;
+        }
         @JavascriptInterface public void phoneTools(){
             runOnUiThread(()->{
                 Intent app=new Intent().setClassName(Main.this,"io.github.evillwb.gpthub.HubActivity");
@@ -188,7 +211,7 @@ public class Main extends Activity {
             if(id==null || !id.matches("[a-z0-9-]{0,64}"))return;
             runOnUiThread(()->{
                 Transfers.Session session=Transfers.session;
-                if(session==null||session.cookie()==null){message("Pair the laptop under Transfers first.");return;}
+                if(session==null||!session.paired()){message("Pair the laptop under Transfers first.");return;}
                 if(tools!=null)return;
                 tools=new Tools(Main.this,session,chooser,id);
                 web.setVisibility(View.GONE);
@@ -197,15 +220,16 @@ public class Main extends Activity {
         }
         @JavascriptInterface public boolean paired(){
             Transfers.Session session=Transfers.session;
-            return session!=null&&session.cookie()!=null;
+            return session!=null&&session.paired();
         }
         @JavascriptInterface public void disconnect(){
             if(Transfers.batch==null)Transfers.session=null;
         }
-        @JavascriptInterface public boolean connect(String address,String pin){
+        @JavascriptInterface public boolean connect(String address,String pin){return connectDual(address,"",pin);}
+        @JavascriptInterface public boolean connectDual(String address,String tail,String pin){
             if(Transfers.batch!=null)return false;
             try{
-                Transfers.session=new Transfers.Session(address,pin);
+                Transfers.session=new Transfers.Session(address,tail,pin);
                 if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=PackageManager.PERMISSION_GRANTED)
                     runOnUiThread(()->requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},3));
                 return true;

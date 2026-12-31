@@ -23,10 +23,21 @@ public class Transfers extends Service {
     private volatile boolean closing;
 
     static class Session {
-        final String base;
+        volatile String base;
+        final String tail;
+        private volatile boolean verified;
+        boolean paired(){return verified||cookie!=null;}
         private String pin;
         private volatile String cookie;
-        Session(String url,String code) throws Exception {
+        Session(String url,String code) throws Exception {this(url,"",code);}
+        Session(String url,String fallback,String code) throws Exception {
+            if(!fallback.isEmpty()){
+                if(!fallback.matches("https://[a-z0-9][a-z0-9-]{0,62}\\.[a-z0-9][a-z0-9-]{0,62}\\.ts\\.net(:[1-9][0-9]{0,4})?/?"))throw new IOException();
+                URL remote=new URL(fallback);
+                if(remote.getPort()>65535)throw new IOException();
+                tail="https://"+remote.getAuthority();
+                if(url.isEmpty()||code.isEmpty()){base=tail;return;}
+            }else tail=null;
             if(!url.matches("http://[0-9.]+:[0-9]{1,5}/?")||!code.matches("[0-9]{12}"))
                 throw new IOException();
             URL host=new URL(url);
@@ -49,7 +60,26 @@ public class Transfers extends Service {
             return c;
         }
         synchronized boolean authorize() throws IOException {
-            if(cookie!=null)return true;
+            if(paired())return true;
+            if(tail!=null){
+                if(!base.equals(tail)){
+                    HttpURLConnection probe=open("/pair");
+                    probe.setConnectTimeout(300);probe.setReadTimeout(300);
+                    try{if(probe.getResponseCode()!=401)base=tail;}
+                    catch(IOException e){base=tail;}
+                    finally{probe.disconnect();}
+                }
+                if(base.equals(tail)){
+                    // Tailscale Serve handles identity. Never forward LAN credentials.
+                    pin=null;
+                    HttpURLConnection check=open("/api/health");
+                    try{
+                        verified=check.getResponseCode()==200&&"application/json".equalsIgnoreCase(
+                            String.valueOf(check.getContentType()).split(";")[0]);
+                        return verified;
+                    }finally{check.disconnect();}
+                }
+            }
             if(pin==null)return false;
             HttpURLConnection c=open("/pair");
             try{

@@ -1,8 +1,14 @@
 "Local, serial inference worker, reached only through a private Unix socket."
 
-import asyncio, json, os, re, signal
+import asyncio
+import json
+import os
+import re
+import signal
 from pathlib import Path
-from core.compute import interpreter, SCRIPT
+
+from core.compute import SCRIPT, interpreter, validate_options
+from core.diagnostics import clean, tail
 from core.settings import default_scratch_dir
 
 COUNTS = {"transcribe": 1, "whisper": 2, "background": 1, "separate": 6}
@@ -39,17 +45,23 @@ async def main():
         status = b"error\n"
         try:
             payload = json.loads(await asyncio.wait_for(reader.readline(), 5))
+            if not isinstance(payload, list) or not payload:
+                raise ValueError()
+            options = payload.pop() if isinstance(payload[-1], dict) else {}
             kind, paths = validate(payload, default_scratch_dir(), allowed)
+            validate_options(kind, options)
             async with slot:
                 child = await asyncio.create_subprocess_exec(
                     interpreter(),
                     SCRIPT,
                     kind,
                     *paths,
+                    *([json.dumps(options)] if options else []),
                     start_new_session=True,
                     stdout=asyncio.subprocess.DEVNULL,
-                    stderr=asyncio.subprocess.DEVNULL,
+                    stderr=asyncio.subprocess.PIPE,
                 )
+                errors = asyncio.create_task(tail(child.stderr))
                 ended = asyncio.create_task(child.wait())
                 disconnected = asyncio.create_task(reader.read(1))
                 try:
@@ -60,6 +72,19 @@ async def main():
                     )
                     if ended.done() and child.returncode == 0:
                         status = b"ok\n"
+                    elif ended.done():
+                        message = clean(await errors).splitlines()
+                        status = (
+                            "error: "
+                            + (
+                                message[-1]
+                                if message
+                                else f"Worker exited with code {child.returncode}"
+                            )
+                            + "\n"
+                        ).encode()
+                    elif not disconnected.done():
+                        status = b"error: Worker timed out.\n"
                 finally:
                     disconnected.cancel()
                     if child.returncode is None:
@@ -67,9 +92,15 @@ async def main():
                             os.killpg(child.pid, signal.SIGKILL)
                         except ProcessLookupError:
                             pass
-                    await asyncio.gather(ended, disconnected, return_exceptions=True)
-        except (ValueError, OSError, TypeError):
-            pass
+                    await asyncio.gather(
+                        ended, disconnected, errors, return_exceptions=True
+                    )
+        except (OSError, TimeoutError) as exc:
+            status = (
+                "error: " + (clean(str(exc)) or type(exc).__name__) + "\n"
+            ).encode()
+        except (ValueError, TypeError):
+            status = b"error: Invalid or disabled worker task.\n"
         finally:
             if not writer.is_closing():
                 writer.write(status)

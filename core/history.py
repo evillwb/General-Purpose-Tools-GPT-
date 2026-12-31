@@ -1,12 +1,31 @@
 """Local download receipts, independent of temporary job retention."""
 
+import hashlib
 import re
 import time
 from contextlib import closing
 from datetime import date, datetime
+from urllib.parse import parse_qs, urlsplit
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
+
+
+def source_hash(url):
+    u = urlsplit(url)
+    host = u.hostname or ""
+    parts = u.path.strip("/").split("/")
+    if host == "youtu.be" or host == "youtube.com" or host.endswith(".youtube.com"):
+        key = (
+            parts[0]
+            if host == "youtu.be"
+            else parts[-1]
+            if parts[0] in {"embed", "shorts", "live"}
+            else parse_qs(u.query).get("v", [""])[0]
+        )
+        if re.fullmatch(r"[\w-]{11}", key):
+            url = "youtube:" + key
+    return hashlib.sha256(url.encode()).hexdigest()
 
 
 class DownloadHistory:
@@ -20,6 +39,25 @@ class DownloadHistory:
                 bytes INTEGER NOT NULL, completed REAL NOT NULL, day TEXT NOT NULL,
                 UNIQUE(job,slot))""")
             db.execute("CREATE INDEX IF NOT EXISTS downloads_day ON downloads(day)")
+
+            if "source" not in {
+                r[1] for r in db.execute("PRAGMA table_info(downloads)")
+            }:
+                db.execute("ALTER TABLE downloads ADD COLUMN source TEXT")
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS downloads_source ON downloads(source)"
+            )
+
+    def unseen(self, items):
+        by_hash = {source_hash(item["link"]): item for item in items}
+        with closing(self.store._connect()) as db:
+            return [
+                v
+                for k, v in by_hash.items()
+                if not db.execute(
+                    "SELECT 1 FROM downloads WHERE source=?", (k,)
+                ).fetchone()
+            ]
 
     def record(self, job):
         when = time.time()
@@ -39,6 +77,11 @@ class DownloadHistory:
                     ),
                 )
                 item.history_id = cur.lastrowid
+                if getattr(item, "source_hash", None):
+                    db.execute(
+                        "UPDATE downloads SET source=? WHERE id=?",
+                        (item.source_hash, item.history_id),
+                    )
 
     def path(self, row):
         if not re.fullmatch("[0-9a-f]{32}", row["job"]) or not re.fullmatch(
@@ -126,6 +169,7 @@ class DownloadHistory:
                             item.deleted = True
                     if all(f.deleted for f in job.files):
                         queue.jobs.pop(job.id, None)
+                        db.execute("DELETE FROM recent_jobs WHERE id=?", (job.id,))
                 removed.append(row["id"])
         return {"removed": removed, "failed": failed}
 

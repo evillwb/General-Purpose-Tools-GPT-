@@ -11,7 +11,10 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-import pymupdf as fitz
+try:
+    import pymupdf as fitz
+except ImportError:
+    fitz = None
 from PIL import Image
 
 from core.queue import FileRef, JobContext, ToolError

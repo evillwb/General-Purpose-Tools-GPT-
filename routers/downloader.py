@@ -613,9 +613,10 @@ async def retrieve(
                     if re.search(r"(?:^|\.)pornhub\.(?:com|org|net)$", host)
                     else "Downloader"
                 )
-                reason = (
-                    report.error
-                    or "Media extraction failed. Try a direct video link or select a different format."
+                reason = report.error or (
+                    str(exc).split("). ", 1)[-1]
+                    if " failed (exit " in str(exc)
+                    else "Media extraction failed. Try a direct video link or select a different format."
                 )
                 raise ToolError(f"{label} · {reason}") from None
     finally:
@@ -728,7 +729,7 @@ async def fetch(ctx, p, *, budget=Budget(), scratch=None, publisher=None):
     return check_results([result], budget)
 
 
-async def review_playlist(ctx, raw):
+def playlist_key(raw):
     try:
         page = urlsplit(raw)
         key = parse_qs(page.query).get("list", [""])[0]
@@ -745,6 +746,11 @@ async def review_playlist(ctx, raw):
         valid = False
     if not valid:
         raise ToolError("Paste a public YouTube playlist URL.")
+    return key
+
+
+async def review_playlist(ctx, raw):
+    key = playlist_key(raw)
     rows = {}
     count = 0
 
@@ -863,6 +869,9 @@ async def download(ctx, files, p, *, publisher=None):
                 total += size
                 for f in items:
                     f.replace(ctx.output(f.name))
+                    from core.history import source_hash
+
+                    ctx.outputs[-1].source_hash = source_hash(url)
             if len(urls) > 1:
                 results.append(f"Link {i + 1} · {len(items)} saved")
         except ToolError as exc:

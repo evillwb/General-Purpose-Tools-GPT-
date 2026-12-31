@@ -8,7 +8,10 @@ import secrets
 from pathlib import Path
 from typing import Any
 
-import pymupdf as fitz
+try:
+    import pymupdf as fitz
+except ImportError:
+    fitz = None
 from PIL import Image, ImageChops, ImageCms, ImageFilter
 from pypdf import PdfReader, PdfWriter
 
@@ -96,7 +99,38 @@ async def compress(ctx: JobContext, files: list[FileRef], params: dict[str, Any]
     out = ctx.output(out_name(item, "-compressed.pdf"))
     await work(ctx, lambda: open_pdf(item).close())
     ctx.progress(10, "Compressing")
-    if ctx.tools.get("ghostscript"):
+    cap = choice(
+        {**params, "target_mb": str(params.get("target_mb", "off"))},
+        "target_mb",
+        "off",
+        ("off", "2", "5"),
+    )
+    if cap != "off":
+        target = int(cap) * 1000000
+
+        def fit():
+            if item.path.stat().st_size < target:
+                import shutil
+
+                shutil.copyfile(item.path, out)
+                return
+            for step, (dpi, quality) in enumerate(
+                ((180, 76), (144, 60), (110, 50), (90, 40), (72, 32), (54, 25))
+            ):
+                ctx.progress(12 + step * 14, f"Trying {dpi} DPI")
+                with open_pdf(item) as doc:
+                    doc.rewrite_images(
+                        dpi_threshold=dpi + 1, dpi_target=dpi, quality=quality
+                    )
+                    save_pdf(doc, out, garbage=4, use_objstms=1)
+                if out.stat().st_size < target:
+                    return
+            raise ToolError(
+                "Cannot meet the portal limit while preserving text. Split the PDF or choose a larger limit."
+            )
+
+        await work(ctx, fit)
+    elif ctx.tools.get("ghostscript"):
         await ctx.run([
             ctx.require("ghostscript"), "-dSAFER", "-dBATCH", "-dNOPAUSE", "-dQUIET",
             "-sDEVICE=pdfwrite", f"-dPDFSETTINGS=/{level}",
@@ -456,7 +490,14 @@ async def forms(ctx: JobContext, files: list[FileRef], params: dict[str, Any]) -
 
 async def redact(ctx: JobContext, files: list[FileRef], params: dict[str, Any]) -> None:
     item = files[0]
-    terms = [t.strip() for t in str(params.get("terms") or "").splitlines() if t.strip()]
+    if not fitz:
+        raise ToolError("Install PyMuPDF for permanent redaction.")
+    raw = params.get("redact_terms", params.get("terms") or "")
+    if isinstance(raw, str):
+        raw = raw.splitlines()
+    if not isinstance(raw, list) or not all(isinstance(t, str) for t in raw):
+        raise ToolError("Invalid redaction terms.")
+    terms = [t.strip() for t in raw if t.strip()]
     boxes = params.get("boxes") or []
     if not isinstance(boxes, list) or not (terms or boxes):
         raise ToolError("Enter text to redact or draw a box on the page.")
@@ -519,21 +560,56 @@ async def compare(ctx: JobContext, files: list[FileRef], params: dict[str, Any])
     if len(files) != 2:
         raise ToolError("Compare PDF needs exactly two files.")
     dpi = integer(params, "dpi", 100, 50, 200)
-    visual = ctx.output("comparison.pdf")
+    visual = ctx.output("comparison.pdf") if fitz else None
     textual = ctx.output("text-changes.txt")
 
     def job() -> dict[str, Any]:
+        from contextlib import ExitStack
+
         changed: list[int] = []
-        with open_pdf(files[0]) as old, open_pdf(files[1]) as new, fitz.open() as report:
-            lines = [
-                [line for page in doc for line in page.get_text().splitlines()]
-                for doc in (old, new)
-            ]
-            diff = list(difflib.unified_diff(
-                lines[0], lines[1], files[0].name, files[1].name, lineterm="", n=1
-            ))
-            count = max(old.page_count, new.page_count)
+        diff = []
+        revisions = []
+        with ExitStack() as stack:
+            if fitz:
+                old, new = [stack.enter_context(open_pdf(f)) for f in files]
+                report = stack.enter_context(fitz.open())
+            else:
+                try:
+                    old, new = [
+                        PdfReader(stack.enter_context(f.path.open("rb"))).pages
+                        for f in files
+                    ]
+                except Exception as exc:
+                    raise ToolError("Cannot read these PDF revisions.") from exc
+            count = max(len(old), len(new))
             for index in range(count):
+
+                def lines(doc):
+                    if index >= len(doc):
+                        return []
+                    page = doc[index]
+                    return (
+                        page.get_text() if fitz else page.extract_text()
+                    ).splitlines()
+
+                changes = list(
+                    difflib.unified_diff(
+                        lines(old), lines(new), "old_pdf", "new_pdf", lineterm="", n=1
+                    )
+                )
+                if changes:
+                    diff.extend([f"## Page {index + 1}", "~~~diff", *changes, "~~~"])
+                    revisions.append(
+                        dict(
+                            page=index + 1,
+                            added=[x[1:] for x in changes[2:] if x.startswith("+")],
+                            removed=[x[1:] for x in changes[2:] if x.startswith("-")],
+                        )
+                    )
+                if not fitz:
+                    if changes:
+                        changed.append(index + 1)
+                    continue
                 ctx.progress(95 * index / count, f"Comparing page {index + 1} of {count}")
                 sides = [
                     to_pil(render(doc[index], dpi)) if index < doc.page_count else None
@@ -562,12 +638,14 @@ async def compare(ctx: JobContext, files: list[FileRef], params: dict[str, Any])
                     width=sheet.width * 72 / dpi, height=sheet.height * 72 / dpi
                 )
                 page.insert_image(page.rect, stream=buffer.getvalue())
-            save_pdf(report, visual)
+            if fitz:
+                save_pdf(report, visual)
         textual.write_text("\n".join(diff) or "No text changes.", encoding="utf-8")
         return {
             "changed_pages": changed,
-            "added": sum(d.startswith("+") and not d.startswith("+++") for d in diff),
-            "removed": sum(d.startswith("-") and not d.startswith("---") for d in diff),
+            "revisions": revisions,
+            "added": sum(len(r["added"]) for r in revisions),
+            "removed": sum(len(r["removed"]) for r in revisions),
         }
 
     result = await work(ctx, job)
@@ -575,8 +653,9 @@ async def compare(ctx: JobContext, files: list[FileRef], params: dict[str, Any])
     pages = ", ".join(map(str, result["changed_pages"])) or "none"
     ctx.data["text"] = (
         f"Pages that look different: {pages}. "
-        f"Text lines added: {result['added']}, removed: {result['removed']}."
-    )
+        if fitz
+        else f"Text-only comparison. Changed pages: {pages}. "
+    ) + f"Text lines added: {result['added']}, removed: {result['removed']}."
 
 
 def page_total(path: Path) -> int:

@@ -53,6 +53,14 @@ public final class DocumentBridge {
     final String name, mime;
     final long size;
 
+    Item(Uri source, String type, long bytes) {
+      uri=source;
+      mime=type;
+      size=bytes;
+      String ext = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(type);
+      name = type.equals("application/pdf") ? "Shared.pdf" : "Shared." + (ext == null ? "image" : ext);
+    }
+
     Item(Uri uri, Cursor c) {
       this.uri = uri;
       String label = c.getString(1);
@@ -156,6 +164,29 @@ public final class DocumentBridge {
 
   private static boolean content(Uri u) {
     return u != null && "content".equals(u.getScheme());
+  }
+
+  synchronized boolean receive(Uri uri) {
+    if (closed || !state.equals("idle") || saveRequest != SCAN_SAVE) return false;
+    state="working";
+    message="Opening shared document…";
+    worker.execute(()->{
+      try {
+        String type=resolver.getType(uri);
+        if(type==null||!(type.equals("application/pdf")||type.startsWith("image/")))throw new IOException();
+        try(android.content.res.AssetFileDescriptor fd=resolver.openAssetFileDescriptor(uri,"r")){
+          if(fd==null||fd.getLength()>DocumentFiles.PDF_LIMIT)throw new IOException();
+          synchronized(this){
+            items.clear();
+            add(new Item(uri,type,fd.getLength()));
+            message="Shared for offline OCR.";
+          }
+        }
+      }catch(Exception e){
+        synchronized(this){message="Cannot open this share. Choose an image or PDF.";}
+      }finally{synchronized(this){state="idle";}}
+    });
+    return true;
   }
 
   synchronized void result(int code, Intent data) {

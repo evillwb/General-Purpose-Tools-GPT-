@@ -226,10 +226,12 @@ async function describe(file, name) {
   if (video && !art) art = await frame(file);
   return { title, artist, album, number, seconds, art, video };
 }
-async function importFile(file, name, toList, origin = null) {
+async function importFile(file, name, toList, origin = null, expected = null) {
   if (!file.size || !supported.test(name)) throw Error('Choose a supported audio or video file.');
   const { id, body } = await fingerprint(file),
     existing = await read('songs', id);
+  if (expected && expected !== id)
+    throw Error('The file changed. Discard this transfer and reload history.');
   file = body;
   if (!file.type || file.type === 'application/octet-stream')
     file = file.slice(0, file.size, mediaType(name));
@@ -1365,7 +1367,8 @@ function render() {
 
 const api = '/api/download-history',
   chunk = 2 * 1024 * 1024;
-let history = [],
+let remoteLists = [],
+  history = [],
   pending = [],
   busy = false,
   connected = false,
@@ -1377,7 +1380,7 @@ const localPort = (address) => /^\d{4,5}$/.test(address) && +address >= 1024 && 
 function repaint() {
   if (view === 'transfers') render();
 }
-async function connect(address, pin) {
+async function connect(address, pin, tail = '') {
   if (busy) return;
   if (
     !native &&
@@ -1387,9 +1390,10 @@ async function connect(address, pin) {
   )
     throw Error('Enter a local port, or a trusted Wi-Fi address and 12-digit PIN.');
   if (native && address != null) {
-    if (!native.connect(address, pin))
+    if (!(native.connectDual ? native.connectDual(address, tail, pin) : native.connect(address, pin)))
       throw Error('Use the private Wi-Fi URL and 12-digit PIN shown by Hub.');
     localStorage.setItem('address', address);
+    localStorage.setItem('tailscale', tail);
   } else if (!integrated && !native) {
     port = address.replace(/\/$/, '');
     localStorage.setItem('port', port);
@@ -1413,6 +1417,15 @@ async function connect(address, pin) {
         Number.isSafeInteger(r.size) &&
         r.size > 0,
     );
+    remoteLists = [];
+    if (native || integrated) {
+      try {
+        const manifest = await (await fetch('/api/library/sync-manifest', { cache: 'no-store' })).json();
+        const hashes = new Map(manifest.tracks.map((t) => [t.job + '-' + t.track_id, t.sha256]));
+        for (const row of history) row.sha256 = hashes.get(keyOf(row));
+        remoteLists = manifest.playlists;
+      } catch {} // Older hosts support history only.
+    }
     connected = true;
     note(history.length + ' available media files.');
   } catch (e) {
@@ -1451,6 +1464,12 @@ function transfers() {
     placeholder: native ? 'http://192.168.1.10:54321/' : '8765',
     disabled: busy,
   });
+  const tail = el('input', {
+    className: 'grow',
+    placeholder: 'https://host.tailnet.ts.net:8770',
+    value: localStorage.getItem('tailscale') || '',
+    disabled: busy,
+  });
   const pin = el('input', {
     type: 'password',
     inputMode: 'numeric',
@@ -1466,7 +1485,7 @@ function transfers() {
       pin.value = '';
       load.disabled = address.disabled = pin.disabled = true;
       try {
-        await connect(address.value.trim(), code);
+        await connect(address.value.trim(), code, tail.value.trim());
         if (connected && requested && native?.paired?.() && view === 'transfers') {
           const selected = requested;
           requested = '';
@@ -1502,6 +1521,13 @@ function transfers() {
             ? 'Use the address and PIN from your laptop on trusted Wi-Fi only. The connection uses unencrypted HTTP.'
             : 'Enter the local Hub port or paste the phone sharing URL and enter the PIN. Use trusted Wi-Fi only. HTTP is unencrypted.',
         ),
+        ...(native?.connectDual
+          ? [
+              text('small', 'Tailscale Serve URL (optional). Leave PIN blank for Tailscale only.'),
+              tail,
+              text('small', 'Home LAN URL'),
+            ]
+          : []),
         block('row', address, pin, load),
         text(
           'small',
@@ -1552,9 +1578,64 @@ function transfers() {
       ),
     );
   }
-  const available = history.filter(
-    (r) => !pending.some((x) => same(r, x)) && !songs.some((s) => s.origins.includes(keyOf(r))),
-  );
+  const seen = new Set(songs.map((s) => s.id));
+  for (const row of pending) if (row.sha256) seen.add(row.sha256);
+  const available = history.filter((r) => {
+    if (pending.some((x) => same(r, x))) return false;
+    if (!r.sha256) return !songs.some((s) => s.origins.includes(keyOf(r)));
+    if (seen.has(r.sha256)) return false;
+    seen.add(r.sha256);
+    return true;
+  });
+  if (integrated && lists.length)
+    content.append(
+      block(
+        'box stack',
+        text('strong', 'Share playlist order with paired devices'),
+        text(
+          'small',
+          'Only titles and track hashes are published. Files must be available in download history or already on the device.',
+        ),
+        ...lists.map((list) =>
+          btn('Publish ' + list.name, async () => {
+            const res = await fetch('/api/library/playlists', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ name: list.name, ids: list.ids }),
+            });
+            if (!res.ok) throw Error('Could not share playlist.');
+            await connect();
+          }),
+        ),
+      ),
+    );
+  if (connected)
+    for (const list of remoteLists) {
+      const missing = available.filter((row) => list.ids.includes(row.sha256));
+      const box = block(
+        'box stack',
+        text('strong', list.name + ' · ' + missing.length + ' new files available'),
+        btn('Import playlist', async () => {
+          if (busy) return;
+          if (missing.length) await runQueue(missing.map((r) => ({ ...r, offset: 0 })));
+          const ids = list.ids.filter((id) => songs.some((s) => s.id === id));
+          if (!ids.length) return note('Files unavailable. Refresh Hub downloads.');
+          const id = 'shared-' + list.id;
+          await write(['lists', id, { id, name: list.name + ' · Hub', ids }]);
+          await refresh();
+          go('lists', id);
+          note(ids.length + ' of ' + list.ids.length + ' available offline.');
+        }),
+      );
+      if (integrated)
+        box.append(
+          btn('Stop sharing', async () => {
+            await fetch('/api/library/playlists/' + list.id, { method: 'DELETE' });
+            await connect();
+          }),
+        );
+      content.append(box);
+    }
   if (available.length) {
     const checks = available.map((r) => [r, el('input', { type: 'checkbox', disabled: busy })]);
     const all = btn('Select all', () => checks.forEach(([, c]) => (c.checked = true)));
@@ -1700,7 +1781,7 @@ async function runQueue(rows, recover = false) {
       note('Saving ' + q.name);
       const blob = native ? await androidCopy(q) : await desktopCopy(q);
       if (blob.size !== q.size) throw Error('Incomplete file. Try resuming.');
-      if (await importFile(blob, q.name, null, keyOf(q))) added++;
+      if (await importFile(blob, q.name, null, keyOf(q), q.sha256)) added++;
       await clearRow(q);
       await refresh();
     }
@@ -1732,7 +1813,8 @@ async function start() {
       await connect();
       if (!connected) return;
       const rows = id.map((key) => history.find((r) => r.id === key)).filter(Boolean);
-      const songFor = (row) => songs.find((s) => s.origins.includes(keyOf(row)));
+      const songFor = (row) =>
+        songs.find((s) => (row.sha256 ? s.id === row.sha256 : s.origins.includes(keyOf(row))));
       const missing = rows
         .filter((row) => !songFor(row))
         .map((row) => pending.find((q) => same(q, row)) || { ...row, offset: 0 });
@@ -1769,7 +1851,8 @@ async function start() {
     if (!connected) return;
     const row = history.find((r) => r.id === id);
     if (!row) return note('File unavailable or expired.');
-    if (songs.some((s) => s.origins.includes(keyOf(row)))) return note('Already saved in this library.');
+    if (songs.some((s) => (row.sha256 ? s.id === row.sha256 : s.origins.includes(keyOf(row)))))
+      return note('Already saved in this library.');
     await runQueue([pending.find((q) => same(q, row)) || { ...row, offset: 0 }]);
   }
   if (native)
@@ -1786,6 +1869,13 @@ async function start() {
     parent.postMessage({ action: 'ready' }, location.origin);
   }
   direct?.start();
+  window.receiveScan = () => {
+    if (scanner && native?.takeScan?.()) {
+      scanner.select('ocr');
+      go('scans');
+    }
+  };
+  window.receiveScan();
   if (pending.length) note('Open Transfers to resume unfinished downloads.');
 }
 start().catch(fail);

@@ -254,7 +254,7 @@ class Workspace : Form {
                 }
             }else if(msg["action"]=="save"){
                 string path=msg["path"];
-                if(!Regex.IsMatch(path,@"^/api/(jobs/[a-f0-9]+/(files/\d+|zip)|shuttle/files/[\w-]+|download-history/\d+/file)$"))return;
+                if(!Regex.IsMatch(path,@"^/api/(jobs/[a-f0-9]+/(files/\d+|zip)|shuttle/files/[\w-]+|quick-drop/[a-f0-9]{32}/file|download-history/\d+/file)$"))return;
                 using(var dialog=new SaveFileDialog{Title="Save a copy",FileName=Path.GetFileName(msg["name"]),OverwritePrompt=true}){
                     if(dialog.ShowDialog(this)!=DialogResult.OK)return;
                     var response=await Call(path,"GET","","",null);

@@ -1,4 +1,5 @@
 """GPT // General Purpose Tools: application entry point."""
+
 from __future__ import annotations
 
 import asyncio
@@ -13,9 +14,9 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.exceptions import RequestValidationError
 from starlette.background import BackgroundTask
 from starlette.datastructures import FormData, UploadFile
 
@@ -27,9 +28,9 @@ from core.queue import FileRef, Job, JobContext, JobQueue, ToolError
 from core.registry import Registry
 from core.settings import BASE_DIR, SettingsStore
 from core.tools_detect import detect_tools
+from core.version import VERSION
 from core.workflow import parse_steps, run_workflow
 
-VERSION = "5.2.15"
 STATIC_DIR = BASE_DIR / "static"
 MAX_UPLOAD = int(os.environ.get("GPT_HUB_MAX_UPLOAD_MB", "500")) * 1024 * 1024
 MAX_FILES = 200
@@ -76,7 +77,9 @@ def build_zip(files: list[FileRef], target: Path) -> None:
             archive.write(item.path, item.name)
 
 
-def create_app(data_dir: Path | None = None, scratch_dir: Path | None = None) -> FastAPI:
+def create_app(
+    data_dir: Path | None = None, scratch_dir: Path | None = None
+) -> FastAPI:
     store = SettingsStore(data_dir or settings_module.default_data_dir())
     tools = detect_tools()
     queue = JobQueue(scratch_dir or settings_module.default_scratch_dir(), store, tools)
@@ -85,24 +88,28 @@ def create_app(data_dir: Path | None = None, scratch_dir: Path | None = None) ->
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         from routers.shuttle import cleanup
+
         shelf = asyncio.create_task(cleanup(store))
         sweeper = asyncio.create_task(queue.sweep_forever())
         try:
             yield
         finally:
             shelf.cancel()
-            await asyncio.gather(shelf,return_exceptions=True)
+            await asyncio.gather(shelf, return_exceptions=True)
             sweeper.cancel()
             with suppress(asyncio.CancelledError):
                 await sweeper
             await queue.shutdown()
 
-    app = FastAPI(title="GPT // General Purpose Tools", version=VERSION, lifespan=lifespan)
+    app = FastAPI(
+        title="GPT // General Purpose Tools", version=VERSION, lifespan=lifespan
+    )
     app.state.settings = store
     app.state.queue = queue
     app.state.registry = registry
     app.include_router(settings_module.router)
     from core.history import routes
+
     app.include_router(routes(queue))
     registry.load(app)
 
@@ -111,6 +118,7 @@ def create_app(data_dir: Path | None = None, scratch_dir: Path | None = None) ->
         if request.url.path.startswith(("/api/settings", "/api/shuttle")):
             return JSONResponse({"detail": "Invalid field or value."}, 422)
         from fastapi.exception_handlers import request_validation_exception_handler
+
         return await request_validation_exception_handler(request, exc)
 
     @app.middleware("http")
@@ -119,8 +127,8 @@ def create_app(data_dir: Path | None = None, scratch_dir: Path | None = None) ->
         login = os.getenv("GPT_HUB_TAILSCALE_LOGIN", "").strip().casefold()
         host = request.url.hostname
         if login and host not in {"localhost", "127.0.0.1", "::1"}:
-            if request.headers.get("tailscale-user-login","").casefold() != login:
-                return JSONResponse({"detail":"Private device access only."},403)
+            if request.headers.get("tailscale-user-login", "").casefold() != login:
+                return JSONResponse({"detail": "Private device access only."}, 403)
         origin = request.headers.get("origin")
         if (
             origin
@@ -180,6 +188,10 @@ def create_app(data_dir: Path | None = None, scratch_dir: Path | None = None) ->
                 params = await read_json_part(form, "params", {})
                 if not isinstance(params, dict):
                     raise HTTPException(422, "'params' must be a JSON object.")
+                if tool.id == "compare" and ("old_pdf" in form or "new_pdf" in form):
+                    form = FormData(
+                        [("files", form.get(key)) for key in ("old_pdf", "new_pdf")]
+                    )
                 files = await save_uploads(form, folder)
             tool.check_files(files)
         except ToolError as exc:
@@ -192,7 +204,31 @@ def create_app(data_dir: Path | None = None, scratch_dir: Path | None = None) ->
         async def runner(context: JobContext) -> None:
             await tool.handler(context, files, params)
 
-        return describe(queue.submit(job_id, folder, tool.id, runner))
+        retry = (
+            {
+                k: v
+                for k, v in params.items()
+                if k
+                in {
+                    "url",
+                    "preset",
+                    "item_presets",
+                    "max_mb",
+                    "start",
+                    "end",
+                    "subtitles",
+                    "gpu",
+                    "cookies",
+                }
+            }
+            if tool.id == "download" and not params.get("playlist_preview")
+            else {}
+        )
+        return describe(queue.submit(job_id, folder, tool.id, runner, retry))
+
+    @app.post("/api/pdf/diff", status_code=202)
+    async def pdf_diff(request: Request):
+        return await start_tool("compare", request)
 
     @app.post("/api/workflows", status_code=202)
     async def start_workflow(request: Request) -> dict:
@@ -202,7 +238,7 @@ def create_app(data_dir: Path | None = None, scratch_dir: Path | None = None) ->
                 steps = parse_steps(registry, await read_json_part(form, "steps", []))
                 files = await save_uploads(form, folder)
             if not files:
-                raise ToolError("Add at least one file.")
+                steps[0][0].check_files(files)
         except ToolError as exc:
             shutil.rmtree(folder, ignore_errors=True)
             raise HTTPException(422, str(exc)) from exc
@@ -224,6 +260,52 @@ def create_app(data_dir: Path | None = None, scratch_dir: Path | None = None) ->
     async def read_job(job_id: str) -> dict:
         return describe(find_job(job_id))
 
+    @app.get("/api/jobs/{job_id}/events")
+    async def events(job_id: str):
+        from fastapi.responses import StreamingResponse
+
+        job = find_job(job_id)
+
+        async def stream():
+            previous = None
+            while True:
+                state = describe(job)
+                if state != previous:
+                    yield "data: " + json.dumps(state) + "\n\n"
+                    previous = state
+                if not job.active:
+                    break
+                await asyncio.sleep(0.4)
+
+        return StreamingResponse(stream(), media_type="text/event-stream")
+
+    @app.post("/api/jobs/{job_id}/retry", status_code=202)
+    async def retry_download(job_id: str):
+        job = find_job(job_id)
+        if not job.retry or job.active:
+            raise HTTPException(409, "No retry available.")
+        params = job.retry.copy()
+        failed = job.data.get("failed_links")
+        if failed:
+            links = list(
+                dict.fromkeys(
+                    s.strip() for s in str(params["url"]).splitlines() if s.strip()
+                )
+            )
+            params["url"] = "\n".join(links[i] for i in failed)
+            if params.get("item_presets"):
+                params["item_presets"] = [params["item_presets"][i] for i in failed]
+        key, folder = queue.new_folder()
+        return describe(
+            queue.submit(
+                key,
+                folder,
+                "download",
+                lambda ctx: registry.tools["download"].handler(ctx, [], params),
+                params,
+            )
+        )
+
     @app.delete("/api/jobs/{job_id}")
     async def cancel_job(job_id: str) -> dict:
         job = find_job(job_id)
@@ -236,7 +318,11 @@ def create_app(data_dir: Path | None = None, scratch_dir: Path | None = None) ->
         if not 0 <= index < len(job.files):
             raise HTTPException(404, "File not found.")
         item = job.files[index]
-        if item.deleted or not is_inside(job.folder, item.path) or not item.path.is_file():
+        if (
+            item.deleted
+            or not is_inside(job.folder, item.path)
+            or not item.path.is_file()
+        ):
             raise HTTPException(404, "File not found.")
         return FileResponse(item.path, filename=item.name)
 
@@ -244,11 +330,17 @@ def create_app(data_dir: Path | None = None, scratch_dir: Path | None = None) ->
     async def download_zip(job_id: str) -> FileResponse:
         job = find_job(job_id)
         files = [f for f in job.files if not f.deleted]
-        if not files or not all(is_inside(job.folder, item.path) and item.path.is_file() for item in files):
+        if not files or not all(
+            is_inside(job.folder, item.path) and item.path.is_file() for item in files
+        ):
             raise HTTPException(404, "This job has no files to download.")
         target = unique_path(job.folder, ".zip")
         await asyncio.to_thread(build_zip, files, target)
-        return FileResponse(target, filename=f"{job.tool}.zip", background=BackgroundTask(target.unlink, missing_ok=True))
+        return FileResponse(
+            target,
+            filename=f"{job.tool}.zip",
+            background=BackgroundTask(target.unlink, missing_ok=True),
+        )
 
     @app.get("/icon-{size}.png", include_in_schema=False)
     def icon(size: int) -> Response:
@@ -256,7 +348,11 @@ def create_app(data_dir: Path | None = None, scratch_dir: Path | None = None) ->
             raise HTTPException(404, "Unknown icon size.")
         return Response(icon_png(size), media_type="image/png")
 
-    app.mount("/", StaticFiles(directory=STATIC_DIR, html=True, check_dir=False), name="static")
+    app.mount(
+        "/",
+        StaticFiles(directory=STATIC_DIR, html=True, check_dir=False),
+        name="static",
+    )
     return app
 
 

@@ -2,9 +2,21 @@
 
 One private toolbox for a Windows laptop and Android Chrome. The Pi is an independent installation. The Windows setup has 48 registered server tools, a workflow builder, a shared shelf, five offline phone tools and local screen recording on supported desktops. The interface uses only local assets.
 
-## Android 5.2.18 and Windows 5.2.15 preview
+## GPT Hub 5.2.19
 
-[Download the Android APK](ANDROID.md) or open **Settings → Get Android app** in Windows to scan the GitHub QR code. On Android, open **Settings → App updates** for signed updates. Daily GitHub checks are opt-in.
+Run the updated Hub on your laptop or Pi to use the shared features. Installing the Android APK alone updates phone features and the paired dashboard. The signed Android APK is available on GitHub. [Download GPT Hub 5.2.19 for Android](ANDROID.md).
+
+- **Android sharing** routes text links to Downloader and images or PDFs to offline Scan. Choose Read text to run English OCR. Under Transfers, save the Home LAN address and the HTTPS Tailscale Serve address, for example `https://host.tailnet.ts.net:8770`. Use the PIN only on a trusted home network. The app probes LAN when pairing and falls back to Serve if unreachable. Leave the PIN empty for Serve only. Follow the [private server setup](systemd/README.md) and configure the allowed login first.
+- **Quick Drop** saves text, links and attachments up to 8 MiB. The bar saves for 24 hours. Open Inbox to change expiry or remove items. Authorized clients of this Hub share the inbox, workflow presets, watched playlists and document index. Favorite tools stay on each device.
+- **Ask Your Docs** indexes PDF text, TXT, Markdown and DOCX on this Hub. Run OCR first on scans. Select documents and ask a question to send the question and matching excerpts to the configured AI. Expand a citation to read the source. Remove indexed documents when finished. Install additional Tesseract language data on the host and restart to update language choices.
+- **Compress PDF** offers strict 2 or 5 MB portal limits. Compress video targets 8 or 25 MB. Split or trim files when the limit cannot be met. Scan to PDF can straighten photos and run OCR in one job. Compare PDF lists changed text by page and highlights visual differences with PyMuPDF.
+- **Captions and lyrics** uses the Whisper model and device in Settings. A second language sends caption text to your configured AI and adds bilingual SRT and ASS files. Burn-in needs video and FFmpeg with libass.
+- **Universal Downloader** can watch a public YouTube playlist. Check for new items reviews up to 200 entries and filters successful downloads recorded by this version. Removing history also removes that deduplication record. A check only retrieves metadata.
+- **Media → Transfers** lets the laptop publish playlist names and track hashes. Pair the phone, refresh downloads and import a published list. The library reuses matching local tracks and requests missing files while they remain available in download history. For files outside history use playlist ZIP transfer.
+
+## Published Android 5.2.18 and Windows 5.2.15 preview
+
+Open **Settings → Get Android app** in Windows to scan the GitHub QR code. On Android, open **Settings → App updates** for signed updates. Daily GitHub checks are opt-in.
 
 Tap the sliders in the Android header to choose a [compact toolbox, accent color and download defaults](media/ANDROID-5.2.md#settings). In a playlist, **Check qualities** previews available formats and estimates the selected file sizes. **Review checked** stops a slow check and lets you work with the results so far.
 
@@ -67,7 +79,7 @@ Set-Location "<project directory>"
 .\Start-Hub.ps1
 ```
 
-Open [the laptop dashboard](http://127.0.0.1:8765). Stop with Ctrl+C. The equivalent command is `.venv\Scripts\python.exe app.py`. Use one server process because the job queue and semaphore live in memory. Settings shows installed programs and model packages. Restart after installing extras.
+Open [the laptop dashboard](http://127.0.0.1:8765). Stop with Ctrl+C. The equivalent command is `.venv\Scripts\python.exe app.py`. Use one server process. One heavy job can run alongside two fast utilities, or one fast utility with GPT_HUB_LIGHT=1. Settings shows installed programs and model packages. Restart after installing extras.
 
 ### Android Chrome
 
@@ -81,7 +93,7 @@ Open [the laptop dashboard](http://127.0.0.1:8765). Stop with Ctrl+C. The equiva
 ## What runs where
 
 - **On device** works after installation even when both servers are off. Resize a photo within a bounding box, convert JPG/PNG/WebP, strip metadata through re-encoding, rotate and crop multiple camera photos to PDF, or generate URL and WPA Wi-Fi QR codes. For scan margins, enter the percentage to remove from each edge before rotation. Files remain in the browser until you save or share them. Browser storage eviction can remove the shell, requiring another connected load.
-- **Documents** includes all 31 original tools. Touch or drag on page previews to edit, sign, crop and redact. Workflow steps consume prior output files, with up to 12 steps. Saved workflows are specific to that browser and host. Password fields are omitted. Avoid saving confidential parameter values.
+- **Documents** includes all 31 original tools. Touch or drag on page previews to edit, sign, crop and redact. Workflow steps consume prior output files, with up to 12 steps. Saved workflows are shared through this Hub and cached locally. Download can be the first step without a file. Password fields are omitted. Avoid saving confidential parameter values.
 - **HTML to PDF** uses embedded assets for uploaded HTML. Select URL input when rendering a public website.
 - **Anime Downloader** searches numbered episodes by series title, season and episode. Both numbers default to 1. **Find & download** starts a single exact title match. **Search only** lets you review releases. Choose the original series title without the season or episode suffix. Results use YouTube listing metadata from Muse Asia, Ani-One Asia, Gundam Channel Intl, Anime! on TMS, VIZ Media, Muse Malaysia and Muse India. Channel IDs are checked again at download. Search sends the title and selected filters to YouTube. Only download material you have permission to save. An official upload does not by itself grant download rights. No subscription, region, or DRM bypass is included. Searches may miss episodes with different numbering or title formats. Sub and dub filters use title labels, so they do not guarantee embedded subtitles. Downloads appear in History.
 - **Downloader** accepts up to ten public, non-DRM links, one per line. Use a direct post or video page. Best MP4, 4K, 1080p and 720p produce H.264 with AAC audio for Windows. Each MP4 is checked for a decodable audio signal, with one retry for missing or silent audio. For intentionally silent media, choose Original quality to keep the source codecs. On Windows the batch limit defaults to 8192 MB (8 GiB). Set Download limit per batch to any whole number from 1 to 32768 MB. Other hosts retain a 500 MB maximum. The limit covers source downloads and finished output, including conversion. Leave extra disk space for temporary files. Stream size estimates are for progress only. NVIDIA video conversion is optional and falls back to CPU. The Windows package includes Deno and yt-dlp EJS for sites that use JavaScript. Use material you have permission to download. Clip positions use seconds. Set both to zero for the whole file. Albums use gallery-dl. Other presets use yt-dlp and FFmpeg. Public address validation and a filtering proxy reduce access to private destinations. These controls are not a network sandbox. Restrict outbound traffic at the OS level for untrusted sources. Sites may require additional tools or reject downloads. Optional Netscape cookies are saved locally, used only when selected, and removable in Settings.
@@ -128,7 +140,7 @@ Omit both switches for the smaller development setup. For runtime only install `
 
 Use absolute paths for overrides. Credentials, uploaded cookies and clipboard data are local **unencrypted** data. Protect the account and storage. Exclude data, tmp and environments from transfers. Settings returns secret indicators only. Changing AI endpoints removes the old key. Local AI needs a running OpenAI-compatible service and a model. Selecting an external provider sends requested content to it. Google Sheets requires the optional packages and a service account with access to the destination. The service worker caches only the interface and local libraries.
 
-Job files expire about 30 minutes after completion. Restarting loses in-memory jobs. Cleanup runs while the hub is active. The shelf survives restarts until expiry. PDFs signed here contain an image, not a certificate signature. Check important redactions and validate archival conformance separately.
+Job files expire about 30 minutes after completion. SQLite retains recent job metadata. Restart marks unfinished jobs interrupted. Failed or interrupted downloader jobs retain links and options for retry until job expiry. Avoid entering confidential links. Cleanup runs while the hub is active. The shelf survives restarts until expiry. PDFs signed here contain an image, not a certificate signature. Check important redactions and validate archival conformance separately.
 
 ## Verification and maintenance
 
@@ -142,10 +154,10 @@ Some recordings produce inaccurate or empty guitar tabs. The 4.0.3 Windows packa
 
 ## Windows desktop in 4.9.0
 
-Open GPT-Hub-4.9.0.exe. The Windows Forms window uses the installed Microsoft Edge WebView2 Runtime to display the same 56 tiles as the dashboard. The desktop engine processes requests over private pipes. There is no browser tab, URL to open, or listening server during normal desktop use. Settings, PDF editors and forms, workflows, the practice player, the clipboard and shelf, the five device tools and download history are in this window. Click a result to save it before it expires. Desktop favorites and workflows are stored in the app profile separately from Chrome.
+Open GPT-Hub-4.9.0.exe. The Windows Forms window uses the installed Microsoft Edge WebView2 Runtime to display the same 56 tiles as the dashboard. The desktop engine processes requests over private pipes. There is no browser tab, URL to open, or listening server during normal desktop use. Settings, PDF editors and forms, workflows, the practice player, the clipboard and shelf, the five device tools and download history are in this window. Click a result to save it before it expires. Desktop favorites stay in the app profile. Workflow presets sync through the active Hub.
 
 Phone sharing is off by default. Choose Phone sharing, select a trusted private network, and enable it to get a temporary address and pairing code. Stop sharing from the same control. The phone connection uses unencrypted HTTP and paired devices can access jobs and history. Use Settings to connect the optional ML environment and restart. Desktop webpage printing fetches public page assets without a listening proxy. It requires Chrome or Edge and may omit interactive content. Desktop download clips are cut after retrieval, so the full source must fit the size limit.
 
 ## Download history
 
-Starting with 4.0.4 the Hub keeps a local SQLite history of completed downloader files, including filenames, sizes and completion dates. It does not record the input link or cookies. The list is shared by devices connected to that Hub. Temporary results expire after 30 minutes. Use History to delete a single item, a calendar day in server time, or the entire list. Deletion also removes the corresponding temporary output if available. Copies saved to another folder or device are unaffected. Earlier versions did not save a history.
+Starting with 4.0.4 the Hub keeps a local SQLite history of completed downloader files, including filenames, sizes and completion dates. History stores a hash of the source identifier. Retry links are stored separately with recent jobs. The list is shared by devices connected to that Hub. Temporary results expire after 30 minutes. Use History to delete a single item, a calendar day in server time, or the entire list. Deletion also removes the corresponding temporary output if available. Copies saved to another folder or device are unaffected. Earlier versions did not save a history.

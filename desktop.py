@@ -14,6 +14,7 @@ from tkinter import filedialog, messagebox, ttk
 import pymupdf
 from PIL import Image, ImageTk
 
+from core.version import VERSION
 from core.icons import icon_png
 from core.paths import safe_filename, safe_suffix
 from core.queue import FileRef, ToolError
@@ -111,7 +112,8 @@ def tool_icons(tools):
     images = {}
     for t in tools:
         color = colors[groups.setdefault(t.category, len(groups)) % len(colors)]
-        svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24"><path fill="none" stroke="{color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="{paths[t.id]}"/></svg>'
+        badge = paths.get(t.id, "M4 4h16v16H4z")
+        svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24"><path fill="none" stroke="{color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="{badge}"/></svg>'
         with pymupdf.open(stream=svg.encode(), filetype="svg") as doc:
             pix = doc[0].get_pixmap(alpha=True)
             images[t.id] = ImageTk.PhotoImage(
@@ -130,7 +132,7 @@ class Desktop:
         self.current = None
         self.files = []
         self.controls = {}
-        root.title("GPT  //  General Purpose Tools    4.0.4")
+        root.title("GPT  //  General Purpose Tools    " + VERSION)
         root.geometry("1100x770")
         root.minsize(840, 560)
         root.configure(bg=BG)
@@ -614,7 +616,7 @@ def main(app, check=False):
     try:
         ui = Desktop(root, app, loop)
         if check:
-            assert len(ui.icons) == 48
+            assert len(ui.icons) == len(ui.tools)
             assert ui.controls["preset"]() == "best"
             for tool in ui.tools.values():
                 ui.open(tool)

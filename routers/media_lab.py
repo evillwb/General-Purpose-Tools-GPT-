@@ -1,10 +1,16 @@
-import io, zipfile, math, os
+import io
+import math
+import os
+import zipfile
+
 from PIL import Image, ImageOps
 from pillow_heif import register_heif_opener
-from core.registry import Tool
-from core.queue import ToolError
+
 from core.compute import compute
-from ._common import number, choice, integer, work, out_name, open_pdf
+from core.queue import ToolError
+from core.registry import Tool
+
+from ._common import choice, integer, number, open_pdf, out_name, work
 from .pdf_suite import field, select
 
 register_heif_opener()
@@ -51,6 +57,14 @@ async def trim(ctx, files, p):
     )
 
 
+def video_rates(target, duration):
+    if not math.isfinite(duration) or duration <= 0:
+        raise ToolError("Invalid duration.")
+    budget = target * 8 / duration * 0.95
+    audio = min(96000, int(budget * 0.2))
+    return min(30000000, int(budget - audio)), audio
+
+
 async def compress(ctx, files, p):
     item = files[0]
     target = int(choice(p, "size", "8", ("8", "25"))) * 1000000
@@ -72,22 +86,17 @@ async def compress(ctx, files, p):
     )
     if not math.isfinite(duration) or duration <= 0:
         raise ToolError("Video duration unavailable.")
-    budget = target * 8 / duration * 0.95
-    audio = min(96000, int(budget * 0.2))
-    rate = min(30000000, int(budget - audio))
+    rate, audio = video_rates(target, duration)
     out = ctx.output(out_name(item, "-small.mp4"))
     for attempt in range(3):
         if rate < 65000:
             break
         ctx.progress(10 + attempt * 30, "Encoding to fit")
         height = 360 if rate < 500000 else 720 if rate < 2000000 else 1080
-        await ff(
-            ctx,
-            item.path,
+        log = ctx.temp(".log")
+        video = [
             "-map",
             "0:v:0",
-            "-map",
-            "0:a:0?",
             "-vf",
             f"scale=-2:trunc(min(ih\\,{height})/2)*2",
             "-c:v",
@@ -102,6 +111,18 @@ async def compress(ctx, files, p):
             rate,
             "-bufsize",
             rate * 2,
+            "-passlogfile",
+            log,
+        ]
+        await ff(ctx, item.path, *video, "-pass", "1", "-an", "-f", "null", os.devnull)
+        await ff(
+            ctx,
+            item.path,
+            *video,
+            "-pass",
+            "2",
+            "-map",
+            "0:a:0?",
             "-c:a",
             "aac",
             "-b:a",
@@ -110,7 +131,7 @@ async def compress(ctx, files, p):
             "+faststart",
             out,
         )
-        if out.stat().st_size <= target:
+        if out.stat().st_size < target:
             return
         rate = int(rate * target / out.stat().st_size * 0.90)
     raise ToolError("This clip cannot fit. Trim it or use a larger target.")
@@ -124,18 +145,31 @@ async def animation(ctx, files, p):
     filters = f"fps={fps},scale={size}:-2:flags=lanczos"
     if kind == "gif":
         filters += ",split[a][b];[a]palettegen=stats_mode=single[p];[b][p]paletteuse=new=1:dither=bayer"
-    await ctx.run([
-        ctx.require("ffmpeg"), *BASE, "-abort_on", "empty_output", "-ss", number(p, "start", 0, 0, 86400),
-        "-t", number(p, "seconds", 10, 0.1, 60),
-        "-i", item.path, "-map", "0:V:0",
-        "-map_metadata", "-1",
-        "-an",
-        "-vf",
-        filters,
-        "-loop",
-        "0",
-        ctx.output(out_name(item, "." + kind)),
-    ], timeout=3600)
+    await ctx.run(
+        [
+            ctx.require("ffmpeg"),
+            *BASE,
+            "-abort_on",
+            "empty_output",
+            "-ss",
+            number(p, "start", 0, 0, 86400),
+            "-t",
+            number(p, "seconds", 10, 0.1, 60),
+            "-i",
+            item.path,
+            "-map",
+            "0:V:0",
+            "-map_metadata",
+            "-1",
+            "-an",
+            "-vf",
+            filters,
+            "-loop",
+            "0",
+            ctx.output(out_name(item, "." + kind)),
+        ],
+        timeout=3600,
+    )
 
 
 async def normalize(ctx, files, p):
@@ -143,17 +177,30 @@ async def normalize(ctx, files, p):
     end = number(p, "end", 0, 0, 86400)
     if end and end <= start:
         raise ToolError("End must be later than start.")
-    await ctx.run([
-        ctx.require("ffmpeg"), *BASE, "-abort_on", "empty_output", "-ss", start,
-        *(["-t", end - start] if end else []),
-        "-i", files[0].path, "-map", "0:a:0", "-map_metadata", "-1",
-        "-vn",
-        "-af",
-        "loudnorm=I=-16:TP=-1.5:LRA=11",
-        "-ar",
-        "48000",
-        ctx.output("normalized.wav"),
-    ], timeout=3600)
+    await ctx.run(
+        [
+            ctx.require("ffmpeg"),
+            *BASE,
+            "-abort_on",
+            "empty_output",
+            "-ss",
+            start,
+            *(["-t", end - start] if end else []),
+            "-i",
+            files[0].path,
+            "-map",
+            "0:a:0",
+            "-map_metadata",
+            "-1",
+            "-vn",
+            "-af",
+            "loudnorm=I=-16:TP=-1.5:LRA=11",
+            "-ar",
+            "48000",
+            ctx.output("normalized.wav"),
+        ],
+        timeout=3600,
+    )
 
 
 def photo(item, path, width=0, height=0):
@@ -216,8 +263,9 @@ def scrub_document(item, out):
             for key in src.namelist():
                 data = src.read(key)
                 if key.startswith("docProps/") and key.endswith(".xml"):
-                    from defusedxml.ElementTree import fromstring
                     from xml.etree.ElementTree import tostring
+
+                    from defusedxml.ElementTree import fromstring
 
                     root = fromstring(data)
                     root.clear()
@@ -268,9 +316,54 @@ async def scrub(ctx, files, p):
 async def subtitles(ctx, files, p):
     src = ctx.temp(".wav")
     await ff(ctx, files[0].path, "-vn", "-ar", "16000", "-ac", "1", src)
+    srt = ctx.output("captions.srt")
+    settings = ctx.settings.all()
     await compute(
-        ctx, "whisper", src, [ctx.output("captions.srt"), ctx.output("lyrics.lrc")]
+        ctx,
+        "whisper",
+        src,
+        [srt, ctx.output("lyrics.lrc")],
+        model=settings["whisper_model"],
+        device=settings["whisper_device"],
     )
+    language = str(p.get("translate") or "").strip()
+    if not language:
+        return
+    from core.ai import AIClient
+
+    from ._common import flag
+    from ._convert import translate_batch
+
+    cues = [b.split("\n", 2) for b in srt.read_text("utf8").strip().split("\n\n")]
+    if any(len(c) != 3 for c in cues):
+        raise ToolError("No usable captions found.")
+    dual = ctx.output("bilingual.srt")
+    async with AIClient(ctx.settings) as client:
+        with dual.open("w", encoding="utf8") as f:
+            for start in range(0, len(cues), 20):
+                batch = cues[start : start + 20]
+                translations = await translate_batch(
+                    client, [c[2] for c in batch], language[:40]
+                )
+                for (cue, timing, text), translation in zip(
+                    batch, translations, strict=True
+                ):
+                    f.write(
+                        f"{cue}\n{timing}\n{text}\n{' '.join(translation.split())}\n\n"
+                    )
+    await ff(ctx, dual, ctx.output("bilingual.ass"))
+    if flag(p, "burn"):
+        await ff(
+            ctx,
+            files[0].path,
+            "-vf",
+            "subtitles=" + dual.name,
+            "-c:v",
+            "libx264",
+            "-c:a",
+            "aac",
+            ctx.output("captioned.mp4"),
+        )
 
 
 async def background(ctx, files, p):
@@ -313,7 +406,7 @@ TOOLS = [
         "Verified H.264 for sharing.",
         compress,
         VIDEO,
-        [select("size", "Size limit", "8", _8="8 MB", _25="25 MB")],
+        [select("size", "Chat video", "8", _8="Under 8 MB", _25="Under 25 MB")],
         requires=("ffmpeg", "ffprobe"),
     ),
     media(
@@ -331,7 +424,11 @@ TOOLS = [
         ],
     ),
     media(
-        "normalize", "Normalize audio", "Level loudness to −16 LUFS.", normalize, MEDIA,
+        "normalize",
+        "Normalize audio",
+        "Level loudness to −16 LUFS.",
+        normalize,
+        MEDIA,
         [
             field("start", "Start (seconds)", "number", 0, min=0),
             field("end", "End (0 to keep the rest)", "number", 0, min=0),
@@ -343,6 +440,10 @@ TOOLS = [
         "Transcribe to SRT and LRC with Whisper.",
         subtitles,
         MEDIA,
+        [
+            field("translate", "Second language (optional, sends captions to AI)"),
+            field("burn", "Also burn bilingual captions into video", "checkbox", False),
+        ],
         requires=("ffmpeg", "whisper"),
     ),
     media(

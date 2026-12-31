@@ -1,4 +1,5 @@
 """Run several tools in a row, feeding each step the previous step's files."""
+
 from __future__ import annotations
 
 from typing import Any
@@ -31,9 +32,14 @@ async def run_workflow(
     files: list[FileRef],
     steps: list[tuple[Tool, dict[str, Any]]],
 ) -> None:
+    originals = {f.path for f in files}
+    previous = set()
     current = files
     for index, (tool, params) in enumerate(steps):
-        batches = [current] if tool.multiple else [[item] for item in current]
+        before = set(context.job.folder.iterdir())
+        batches = (
+            [current] if tool.multiple or not current else [[item] for item in current]
+        )
         context.outputs = []
         for part, batch in enumerate(batches):
             position = index + part / len(batches)
@@ -49,4 +55,18 @@ async def run_workflow(
             raise ToolError(
                 f"Step {index + 1} ({tool.name}) produced no file for the next step."
             )
+        # A job owns its scratch directory. Only remove paths created by
+        # the preceding step after this step has finished writing its outputs.
+        keep = originals | {f.path for f in context.outputs}
+        if not all(f.path.is_file() for f in context.outputs):
+            raise ToolError(f"Step {index + 1} did not produce all output files.")
+        created = set(context.job.folder.iterdir()) - before
+        for path in previous - keep:
+            if path.is_dir() and not path.is_symlink():
+                import shutil
+
+                await context.thread(shutil.rmtree, path, True)
+            else:
+                path.unlink(missing_ok=True)
+        previous = created | (previous & keep)
         current = list(context.outputs)

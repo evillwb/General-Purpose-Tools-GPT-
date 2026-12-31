@@ -1,7 +1,9 @@
-"""One-at-a-time job queue with progress, cancellation and cleanup."""
+"""Two-lane job queue with progress, cancellation and cleanup."""
+
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import re
@@ -11,13 +13,41 @@ import sys
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
+from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .diagnostics import clean, tail
 from .history import DownloadHistory
 from .paths import safe_filename, unique_path
 from .settings import SettingsStore
+
+LIGHT = {
+    "rotate",
+    "organize",
+    "page-numbers",
+    "merge",
+    "split",
+    "photo-size",
+    "forms",
+    "watermark",
+}
+LARGE = {
+    "download",
+    "anime",
+    "trim",
+    "video-compress",
+    "animation",
+    "normalize",
+    "guitar",
+    "subtitles",
+    "workflow",
+    "scrub",
+    "file-converter",
+    "images",
+    "cutout",
+}
 
 log = logging.getLogger("gpt_hub.queue")
 MAX_AGE_SECONDS = 30 * 60
@@ -34,6 +64,7 @@ class FileRef:
     name: str
     history_id: int | None = None
     deleted: bool = False
+    source_hash: str = ""
 
 
 @dataclass
@@ -50,6 +81,7 @@ class Job:
     created: float = field(default_factory=time.time)
     finished: float | None = None
     task: asyncio.Task | None = None
+    retry: dict = field(default_factory=dict)
 
     @property
     def active(self) -> bool:
@@ -60,6 +92,13 @@ class Job:
             "id": self.id,
             "tool": self.tool,
             "status": self.status,
+            "retryable": bool(
+                self.retry
+                and (
+                    self.status in {"error", "cancelled"}
+                    or self.data.get("failed_links")
+                )
+            ),
             "progress": self.progress,
             "message": self.message,
             "error": self.error,
@@ -73,7 +112,8 @@ class Job:
                     "size": item.path.stat().st_size if item.path.exists() else 0,
                     "url": f"/api/jobs/{self.id}/files/{index}",
                 }
-                for index, item in enumerate(self.files) if not item.deleted
+                for index, item in enumerate(self.files)
+                if not item.deleted
             ],
         }
 
@@ -84,7 +124,11 @@ async def _kill_tree(proc: asyncio.subprocess.Process) -> None:
     try:
         if sys.platform == "win32":
             killer = await asyncio.create_subprocess_exec(
-                "taskkill", "/PID", str(proc.pid), "/T", "/F",
+                "taskkill",
+                "/PID",
+                str(proc.pid),
+                "/T",
+                "/F",
                 stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.DEVNULL,
             )
@@ -102,6 +146,8 @@ async def _kill_tree(proc: asyncio.subprocess.Process) -> None:
     if proc.stdout:
         while await proc.stdout.read(65536):
             pass
+    if proc.stderr:
+        await tail(proc.stderr)
     await proc.wait()
 
 
@@ -185,24 +231,32 @@ class JobContext:
             *argv,
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT if on_line else asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.STDOUT if on_line else asyncio.subprocess.PIPE,
             cwd=str(self.job.folder),
             **extra,
         )
         name = Path(argv[0]).stem
 
+        error = ""
+
         async def collect() -> bytes:
+            nonlocal error
             if on_line is None:
-                return (await proc.communicate())[0]
+                out, error = await asyncio.gather(proc.stdout.read(), tail(proc.stderr))
+                await proc.wait()
+                return out
             # Bound memory even when an external program writes a very long line.
             pending = b""
             assert proc.stdout is not None
             while chunk := await proc.stdout.read(16384):
-                *lines, tail = chunk.split(b"\n")
+                error = (error + chunk.decode("utf8", "replace"))[-4096:]
+                *lines, remaining = chunk.split(b"\n")
                 for line in lines:
-                    on_line((pending + line)[:16384].decode("utf-8", "replace").rstrip("\r"))
+                    on_line(
+                        (pending + line)[:16384].decode("utf-8", "replace").rstrip("\r")
+                    )
                     pending = b""
-                pending = (pending + tail)[:16384]
+                pending = (pending + remaining)[:16384]
             if pending:
                 on_line(pending.decode("utf-8", "replace"))
             await proc.wait()
@@ -218,7 +272,14 @@ class JobContext:
             raise
         stdout = out.decode("utf-8", "replace")
         if proc.returncode not in ok:
-            raise ToolError(f"{name} failed (exit {proc.returncode}). Check file type, options and dependencies.")
+            reason = clean(error)
+            log.warning("%s failed: %s", name, reason)
+            detail = (
+                reason.splitlines()[-1][:200]
+                if reason
+                else "Check file type, options and dependencies."
+            )
+            raise ToolError(f"{name} failed (exit {proc.returncode}). {detail}")
         return stdout
 
 
@@ -229,13 +290,81 @@ class JobQueue:
     def __init__(
         self, scratch: Path, settings: SettingsStore, tools: dict[str, str | None]
     ) -> None:
-        self.history = DownloadHistory(settings,scratch)
+        self.history = DownloadHistory(settings, scratch)
         self.scratch = scratch
         self.settings = settings
         self.tools = tools
         self.jobs: dict[str, Job] = {}
-        self._slot = asyncio.Semaphore(1)
+        self.heavy_slot = asyncio.Semaphore(1)
+        self.light_slot = asyncio.Semaphore(
+            1 if os.getenv("GPT_HUB_LIGHT") == "1" else 2
+        )
         scratch.mkdir(parents=True, exist_ok=True)
+
+        with closing(settings._connect()) as db, db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS recent_jobs(id TEXT PRIMARY KEY, payload TEXT, stamp REAL)"
+            )
+            db.execute(
+                "DELETE FROM recent_jobs WHERE stamp<? AND json_extract(payload,'$.finished') IS NOT NULL",
+                (time.time() - MAX_AGE_SECONDS,),
+            )
+            for key, raw in db.execute(
+                "SELECT id,payload FROM recent_jobs ORDER BY stamp"
+            ):
+                if not _JOB_DIR.fullmatch(key):
+                    continue
+                info = json.loads(raw)
+                folder = scratch / key
+                if folder.is_symlink():
+                    continue
+                files = [
+                    FileRef(folder / name, label, hid)
+                    for name, label, hid in info.pop("files")
+                    if re.fullmatch(r"[a-f0-9]{32}(?:\.[a-zA-Z0-9]{1,8})?", name)
+                ]
+                for f in files:
+                    f.deleted = not f.path.is_file() or f.path.is_symlink()
+                j = Job(key, folder=folder, files=files, **info)
+                self.jobs[key] = j
+                if j.active:
+                    j.status, j.message, j.error, j.finished = (
+                        "error",
+                        "Interrupted",
+                        "Interrupted by restart.",
+                        time.time(),
+                    )
+                    self._save(j, db)
+
+    def _save(self, j, db):
+        info = {
+            k: getattr(j, k)
+            for k in (
+                "tool",
+                "status",
+                "progress",
+                "message",
+                "error",
+                "created",
+                "finished",
+                "retry",
+            )
+        }
+        info["files"] = [(f.path.name, f.name, f.history_id) for f in j.files]
+        info["data"] = {
+            k: j.data[k] for k in ("failed_links", "retry_episodes") if k in j.data
+        }
+        db.execute(
+            "INSERT OR REPLACE INTO recent_jobs VALUES(?,?,?)",
+            (j.id, json.dumps(info), j.finished or time.time()),
+        )
+
+    def persist(self, j):
+        with closing(self.settings._connect()) as db, db:
+            self._save(j, db)
+
+    def lane(self, tool):
+        return self.light_slot if tool in LIGHT else self.heavy_slot
 
     def new_folder(self) -> tuple[str, Path]:
         job_id = uuid.uuid4().hex
@@ -243,16 +372,28 @@ class JobQueue:
         folder.mkdir()
         return job_id, folder
 
-    def submit(self, job_id: str, folder: Path, tool: str, runner: Runner) -> Job:
+    def submit(
+        self, job_id: str, folder: Path, tool: str, runner: Runner, retry=None
+    ) -> Job:
         job = Job(id=job_id, tool=tool, folder=folder)
+        job.retry = retry or {}
+        self.persist(job)
         self.jobs[job_id] = job
         job.task = asyncio.create_task(self._run(job, runner))
         return job
 
     async def _run(self, job: Job, runner: Runner) -> None:
         try:
-            async with self._slot:
+            async with self.lane(job.tool):
                 job.status, job.message = "running", "Working"
+                self.persist(job)
+                if (
+                    job.tool in LARGE
+                    and shutil.disk_usage(job.folder).free < 128 * 1024**2
+                ):
+                    raise ToolError(
+                        "Low disk space. Free at least 128 MiB before starting this job."
+                    )
                 context = JobContext(job, self.settings, self.tools)
                 await runner(context)
                 missing = [f.name for f in context.outputs if not f.path.is_file()]
@@ -261,6 +402,8 @@ class JobQueue:
                 job.files = list(context.outputs)
                 if job.tool in ("download", "anime") and job.files:
                     self.history.record(job)
+                if not job.data.get("failed_links"):
+                    job.retry.clear()
                 job.status, job.progress, job.message = "done", 100, "Done"
         except asyncio.CancelledError:
             job.status, job.message = "cancelled", "Cancelled"
@@ -272,6 +415,7 @@ class JobQueue:
             job.error = f"{type(exc).__name__}: Processing failed. Check the input and installed dependencies."
         finally:
             job.finished = time.time()
+            self.persist(job)
 
     def cancel(self, job: Job) -> None:
         if not job.active or job.task is None:
@@ -279,6 +423,7 @@ class JobQueue:
         if job.status == "queued":
             job.status, job.message = "cancelled", "Cancelled"
             job.finished = time.time()
+            self.persist(job)
         else:
             job.message = "Cancelling"
         job.task.cancel()
@@ -286,8 +431,13 @@ class JobQueue:
     def position(self, job: Job) -> int:
         if job.status != "queued":
             return 0
-        ids = [item.id for item in self.jobs.values() if item.active]
-        return ids.index(job.id)
+        ahead = 0
+        for item in list(self.jobs.values()):
+            if item.id == job.id:
+                return ahead
+            if item.active and self.lane(item.tool) is self.lane(job.tool):
+                ahead += 1
+        return 0
 
     def stats(self) -> dict[str, int]:
         states = [job.status for job in list(self.jobs.values())]
@@ -295,6 +445,9 @@ class JobQueue:
 
     async def sweep(self, max_age: float = MAX_AGE_SECONDS) -> int:
         """Delete expired job folders. Anything we did not create is left alone."""
+        from .inbox import cleanup
+
+        await asyncio.to_thread(cleanup, self.settings)
         cutoff = time.time() - max_age
         removed = 0
         for folder in list(self.scratch.iterdir()):
@@ -303,7 +456,10 @@ class JobQueue:
             job = self.jobs.get(folder.name)
             if job and job.active:
                 continue
-            stamp = job.finished if job and job.finished else folder.stat().st_mtime
+            try:
+                stamp = job.finished if job and job.finished else folder.stat().st_mtime
+            except FileNotFoundError:
+                continue
             if stamp > cutoff:
                 continue
             await asyncio.to_thread(shutil.rmtree, folder, True)
@@ -311,6 +467,20 @@ class JobQueue:
                 continue
             self.jobs.pop(folder.name, None)
             removed += 1
+        for key, j in list(self.jobs.items()):
+            if (
+                not j.active
+                and j.finished is not None
+                and j.finished <= cutoff
+                and not j.folder.exists()
+            ):
+                self.jobs.pop(key, None)
+                removed += 1
+        with closing(self.settings._connect()) as db, db:
+            db.execute(
+                "DELETE FROM recent_jobs WHERE stamp<=? AND json_extract(payload,'$.finished') IS NOT NULL",
+                (cutoff,),
+            )
         return removed
 
     async def sweep_forever(self, interval: float = 60) -> None:

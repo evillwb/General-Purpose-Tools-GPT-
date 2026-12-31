@@ -1,14 +1,17 @@
-import json, os
+import json
+import os
+
 from core.ai import AIClient
 from core.compute import compute
 from core.queue import ToolError
 from core.registry import Tool
-from core.tabs import solve, bars, musicxml, TUNINGS
+from core.tabs import TUNINGS, bars, musicxml, solve
 from music_tasks import STEMS
-from .pdf_suite import field, select
-from ._common import integer, choice, flag
-from .media_lab import ff
+
+from ._common import choice, flag, integer
 from .downloader import fetch
+from .media_lab import ff
+from .pdf_suite import field, select
 
 
 async def studio(ctx, files, p):
@@ -43,23 +46,41 @@ async def studio(ctx, files, p):
     )
     if mix.stat().st_size > minutes * 60 * 176400 + 4096:
         raise ToolError(f"Trim this recording to {minutes} minutes first.")
+    shifts = integer(p, "shifts", 0, 0, 1)
+    source = choice(p, "mix", "guitar", ("guitar", "guitar+other", "full"))
     tracks = {"mix": mix}
     notes = []
     if flag(p, "separate", True) and ctx.tools.get("demucs"):
         paths = [ctx.temp(".wav") for _ in STEMS]
         try:
-            await compute(ctx, "separate", mix, paths)
+            await compute(ctx, "separate", mix, paths, shifts=shifts)
             if all(x.is_file() for x in paths):
                 tracks = dict(zip(STEMS, paths))
-        except ToolError:
-            pass
+        except ToolError as exc:
+            notes.append(str(exc))
     if "mix" in tracks:
         notes.append(
             "Using original mix. For best results supply an isolated guitar or enable Demucs."
         )
     result = ctx.temp(".json")
-    await compute(ctx, "transcribe", tracks.get("guitar", mix), [result])
+    audio = mix if source == "full" else tracks.get("guitar", mix)
+    if source == "guitar+other" and "other" in tracks:
+        audio = ctx.temp(".wav")
+        await ff(
+            ctx,
+            tracks["guitar"],
+            "-i",
+            tracks["other"],
+            "-filter_complex",
+            "amix=inputs=2",
+            "-c:a",
+            "pcm_s16le",
+            audio,
+        )
+    await compute(ctx, "transcribe", audio, [result])
     data = json.loads(result.read_text("utf8"))
+    if data.get("warning"):
+        notes.append(data["warning"])
     bpm = bpm or data["bpm"]
     ctx.progress(70, "Choosing fingerings")
     tab = await ctx.thread(solve, data["events"], bpm, tuning, capo)
@@ -76,6 +97,9 @@ async def studio(ctx, files, p):
         )
     ctx.data["studio"] = {
         "tracks": list(tracks),
+        "engine": data["method"],
+        "warning": "; ".join(notes),
+        "offsets": data.get("offsets", []),
         "bars": lines,
         "bpm": bpm,
         "header": header,
@@ -115,6 +139,24 @@ TOOLS = [
             ),
             field("capo", "Capo", "number", 0, min=0, max=7),
             field("tempo", "BPM (0 for auto)", "number", 0),
+            select(
+                "mix",
+                "Transcribe",
+                "guitar",
+                **{
+                    "guitar": "Guitar",
+                    "guitar+other": "Guitar + other",
+                    "full": "Full mix",
+                },
+            ),
+            field(
+                "shifts",
+                "Demucs shifts (1 for high quality)",
+                "number",
+                0,
+                min=0,
+                max=1,
+            ),
             field("separate", "Separate six stems where available", "checkbox", True),
             field("polish", "Ask configured AI for suggestions", "checkbox", False),
         ],

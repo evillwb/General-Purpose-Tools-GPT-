@@ -1,10 +1,12 @@
 """Default paths and the local settings vault (SQLite in WAL mode)."""
+
 from __future__ import annotations
 
 import json
 import os
 import sqlite3
 import sys
+import time
 from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -12,14 +14,15 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
 
+from .vault import protect, reveal
+
+SECRETS = {"ai_api_key", "google_service_account_json"}
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 IS_WINDOWS = sys.platform == "win32"
 
 PROVIDER_URLS = {
-    "ollama": (
-        os.getenv("GPT_HUB_AI_URL", "http://127.0.0.1:11434/v1")
-    ),
+    "ollama": (os.getenv("GPT_HUB_AI_URL", "http://127.0.0.1:11434/v1")),
     "gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
     "nim": "https://integrate.api.nvidia.com/v1",
     "openrouter": "https://openrouter.ai/api/v1",
@@ -30,6 +33,8 @@ DEFAULTS = {
     "ai_provider": "ollama",
     "ai_base_url": PROVIDER_URLS["ollama"],
     "ai_model": "",
+    "whisper_model": os.getenv("GPT_HUB_WHISPER", "tiny"),
+    "whisper_device": os.getenv("GPT_HUB_WHISPER_DEVICE", "auto"),
     "ai_api_key": "",
     "google_service_account_json": "",
 }
@@ -56,6 +61,13 @@ class SettingsStore:
                 "CREATE TABLE IF NOT EXISTS settings "
                 "(key TEXT PRIMARY KEY, value TEXT NOT NULL)"
             )
+            if IS_WINDOWS:
+                for key, v in db.execute("SELECT key,value FROM settings").fetchall():
+                    if key in SECRETS and v and not v.startswith("dpapi:"):
+                        db.execute(
+                            "UPDATE settings SET value=? WHERE key=? AND value=?",
+                            (protect(v), key, v),
+                        )
         if not IS_WINDOWS:
             self.path.chmod(0o600)
 
@@ -71,7 +83,14 @@ class SettingsStore:
     def all(self) -> dict[str, str]:
         with closing(self._connect()) as db:
             rows = db.execute("SELECT key, value FROM settings").fetchall()
-        return {**DEFAULTS, **{k: v for k, v in rows if k in DEFAULTS}}
+        return {
+            **DEFAULTS,
+            **{
+                k: reveal(v) if IS_WINDOWS and k in SECRETS else v
+                for k, v in rows
+                if k in DEFAULTS
+            },
+        }
 
     def get(self, key: str) -> str:
         return self.all()[key]
@@ -83,13 +102,20 @@ class SettingsStore:
         with closing(self._connect()) as db, db:
             if "ai_base_url" in values and "ai_api_key" not in values:
                 db.execute("BEGIN IMMEDIATE")
-                row = db.execute("SELECT value FROM settings WHERE key='ai_base_url'").fetchone()
-                if values["ai_base_url"] != (row[0] if row else DEFAULTS["ai_base_url"]):
+                row = db.execute(
+                    "SELECT value FROM settings WHERE key='ai_base_url'"
+                ).fetchone()
+                if values["ai_base_url"] != (
+                    row[0] if row else DEFAULTS["ai_base_url"]
+                ):
                     values = {**values, "ai_api_key": ""}
             db.executemany(
                 "INSERT INTO settings(key, value) VALUES(?, ?) "
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                list(values.items()),
+                [
+                    (k, protect(v) if IS_WINDOWS and k in SECRETS and v else v)
+                    for k, v in values.items()
+                ],
             )
 
     def public(self) -> dict:
@@ -97,13 +123,17 @@ class SettingsStore:
         values = self.all()
         key = values.pop("ai_api_key")
         account = values.pop("google_service_account_json")
+        try:
+            info = json.loads(account) if account else {}
+        except json.JSONDecodeError:
+            info = {}
         return {
             **values,
             "ai_api_key_set": bool(key),
             "ai_api_key_hint": f"...{key[-4:]}" if len(key) >= 12 else "",
             "google_service_account_set": bool(account),
             "google_service_account_email": (
-                json.loads(account).get("client_email", "") if account else ""
+                info.get("client_email", "") if isinstance(info, dict) else ""
             ),
             "providers": PROVIDER_URLS,
         }
@@ -117,12 +147,22 @@ class SettingsUpdate(BaseModel):
     ai_provider: str | None = None
     ai_base_url: str | None = None
     ai_model: str | None = None
+    whisper_model: str | None = None
+    whisper_device: str | None = None
     ai_api_key: str | None = None
     google_service_account_json: str | None = None
 
 
 def validate_update(update: SettingsUpdate) -> dict[str, str]:
     values = {k: v.strip() for k, v in update.model_dump().items() if v is not None}
+    from .compute import validate_options
+
+    try:
+        validate_options(
+            "whisper", {k[8:]: v for k, v in values.items() if k.startswith("whisper_")}
+        )
+    except ValueError as exc:
+        raise HTTPException(422, "Unsupported Whisper option.") from exc
     provider = values.get("ai_provider")
     if provider is not None:
         if provider not in PROVIDER_URLS:
@@ -132,7 +172,13 @@ def validate_update(update: SettingsUpdate) -> dict[str, str]:
     if "ai_base_url" in values:
         url = values["ai_base_url"].rstrip("/") or DEFAULTS["ai_base_url"]
         parts = urlsplit(url)
-        if parts.scheme not in {"http", "https"} or not parts.hostname or parts.username is not None or parts.query or parts.fragment:
+        if (
+            parts.scheme not in {"http", "https"}
+            or not parts.hostname
+            or parts.username is not None
+            or parts.query
+            or parts.fragment
+        ):
             raise ValueError("The AI endpoint must be a full http:// or https:// URL.")
         values["ai_base_url"] = url
     account = values.get("google_service_account_json")
@@ -167,3 +213,23 @@ def write_settings(update: SettingsUpdate, request: Request) -> dict:
         raise HTTPException(422, str(exc)) from exc
     request.app.state.settings.update(values)
     return request.app.state.settings.public()
+
+
+@router.post("/test-ai")
+async def test_ai(request: Request):
+    from .ai import AIClient
+    from .queue import ToolError
+
+    start = time.monotonic()
+    models = []
+    error = None
+    try:
+        models = await AIClient(request.app.state.settings).models()
+    except (ToolError, OSError, ValueError) as exc:
+        error = str(exc) if isinstance(exc, ToolError) else "Cannot read AI settings."
+    return dict(
+        ok=error is None,
+        latency_ms=round((time.monotonic() - start) * 1000),
+        models=models,
+        error=error,
+    )
