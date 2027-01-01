@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 from unittest.mock import patch
 
-apk = Path(__file__).resolve().parents[1] / ".build/release/GPT-Hub-5.2.27.apk"
+apk = Path(__file__).resolve().parents[1] / ".build/release/GPT-Hub-5.2.28.apk"
 with TemporaryDirectory() as directory, ZipFile(apk) as package:
     os.chdir(directory)
     root = Path(directory)
@@ -29,7 +29,32 @@ with TemporaryDirectory() as directory, ZipFile(apk) as package:
     import yt_dlp
 
     import comic
+    from yt_dlp.extractor import gen_extractor_classes
     from yt_dlp.extractor.xhamster import XHamsterIE
+    from public_video import canonical, enable_share_links
+
+    classes = gen_extractor_classes()
+    for path, expected in {
+        "www.youtube.com/watch?v=abcde123456": "Youtube",
+        "m.youtube.com/shorts/abcde123456": "Youtube",
+        "m.bilibili.com/video/BV1xx411c7mD": "BiliBili",
+        "www.facebook.com/reel/123456789012": "FacebookReel",
+        "www.instagram.com/reels/Example123/": "Instagram",
+        "x.com/user/status/1234567890123456789": "Twitter",
+        "www.tiktok.com/@name/video/1234567890123456789": "TikTok",
+        "www.iesdouyin.com/share/video/1234567890123456789": "Douyin",
+        "www.pornhub.com/view_video.php?viewkey=abc123": "PornHub",
+        "xhamster.com/videos/test-video-123456": "XHamster",
+    }.items():
+        url = canonical("https://" + path)
+        assert next(ie.ie_key() for ie in classes if ie.suitable(url)) == expected, path
+    enable_share_links()
+    with yt_dlp.YoutubeDL({"quiet": True}) as ydl:
+        ie = ydl.get_info_extractor("Generic")
+        entries = list(ie._extract_embeds("https://missav.ws/sample",
+                            'source720 = "https://cdn.example.org/fixture.mp4"'))
+        assert entries[0]["formats"][0]["url"] == "https://cdn.example.org/fixture.mp4"
+    print("Bundled extractor routing and public source parsing passed")
 
     assert XHamsterIE.suitable("https://xhamster.com/videos/test-video-123456")
     with patch.object(

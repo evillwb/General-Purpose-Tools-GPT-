@@ -349,7 +349,56 @@ public class DownloadBridge {
     }
   }
 
+  private final ExecutorService watches = Executors.newSingleThreadExecutor();
+  private volatile String watchToken="", watchResult="";
+  private volatile WebSource watchSource;
+
+  @JavascriptInterface
+  public synchronized String checkSeries(String link){
+    if (link==null || link.length()>4096 || (!watchToken.isEmpty() && watchResult.isEmpty())) return "";
+    final String token=UUID.randomUUID().toString();
+    watchToken=token;
+    watchResult="";
+    watches.execute(()->{
+      WebSource source=new WebSource(WebSource.CLIENT,new WebSource.Monitor(){
+        public void check() throws IOException{
+          if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
+          Downloads.network(host);
+        }
+        public void progress(String label,long n,long total){}
+      });
+      watchSource=source;
+      try(okhttp3.Response r=source.open(link,0,"")){
+        okhttp3.HttpUrl base=r.request().url();
+        org.jsoup.nodes.Document doc=org.jsoup.Jsoup.parse(source.boundedText(r,true),base.toString());
+        java.util.regex.Pattern pattern=java.util.regex.Pattern.compile("(?i)\\bch(?:apter)?[\\s._:#/-]*(\\d{1,7}(?:\\.\\d{1,4})?)\\b");
+        double highest=-1;
+        JSONObject latest=null;
+        for(org.jsoup.nodes.Element a:doc.select("a[href]")){
+          okhttp3.HttpUrl target;
+          try{target=WebSource.checked(a.absUrl("href"));}catch(IOException e){continue;}
+          if(!base.host().equals(target.host())||target.toString().length()>4096)continue;
+          java.util.regex.Matcher m=pattern.matcher(a.text()+" "+target.encodedPath());
+          if(m.find()&&Double.parseDouble(m.group(1))>highest){
+            highest=Double.parseDouble(m.group(1));
+            latest=new JSONObject().put("chapter",m.group(1)).put("link",target.toString());
+          }
+        }
+        if(latest==null)throw new IOException();
+        watchResult=latest.toString();
+      }catch(Exception e){watchResult="{\"error\":\"No readable public chapters. Check the series page and connection.\"}";}
+    });
+    return token;
+  }
+
+  @JavascriptInterface
+  public String seriesResult(String token){
+    return watchToken.equals(token)?watchResult:"";
+  }
+
   void close() {
+    watches.shutdownNow();
+    if(watchSource!=null)watchSource.cancel();
     cancelRetry();
     cancelPreview();
     inspector.shutdownNow();

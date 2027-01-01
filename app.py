@@ -338,6 +338,13 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(422, "Invalid link.") from exc
 
+    @app.post("/api/jobs/{job_id}/next")
+    async def promote_download(job_id: str):
+        job = find_job(job_id)
+        if not queue.promote(job):
+            raise HTTPException(409, "Choose a waiting download.")
+        return describe(job)
+
     @app.post("/api/jobs/{job_id}/pause")
     async def pause_download(job_id: str):
         job = find_job(job_id)

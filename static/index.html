@@ -376,6 +376,7 @@ function sendMediaTarget(){
   mediaTarget=null;
 }
 function mediaAction(name,id){
+  if(id&&/\.cbz$/i.test(name)&&!window.androidTools)return h('button',{class:'small',onclick:()=>showMedia({store:'comic',key:id,name})},'Save to Manga');
   if(!id||! /\.(mp3|mp4|m4a|wav|ogg|opus|webm|flac|mkv|mov|aac|m4v)$/i.test(name))return null;
   return h('button',{class:'small',onclick:()=>showMedia(id)},'Save offline');
 }
@@ -383,6 +384,9 @@ $('#open-media').onclick=()=>showMedia();
 $('#media-back').onclick=()=>mediaPanel.close();
 addEventListener('message',({source,origin,data})=>{
   if(origin!==location.origin||source!==mediaFrame.contentWindow||!data)return;
+  if(data.action==='chapter'&&typeof data.link==='string'&&/^https:\/\/[^\s\\]+$/.test(data.link)){
+    mediaPanel.close();openDownloader(tools.find(t=>t.id==='download'),data.link);return
+  }
   if(data.action==='ready'){mediaReady=true;sendMediaTarget();}
   if(data.action==='media'&&typeof data.message==='string'){
     $('#media-report').textContent=data.message;
@@ -1095,7 +1099,7 @@ function episodeChoices(job) {
   return panel;
 }
 
-function openDownloader(tool) {
+function openDownloader(tool,chapterLink) {
   const path='/api/tools/download', result=h('div',{role:'status'}), review=h('div');
   const fields=makeFields(tool,{preset:localStorage.getItem('download-format')||'full'});
   const input=fields.el.querySelector('textarea'), link=input.parentElement;
@@ -1103,6 +1107,7 @@ function openDownloader(tool) {
   const later=h('input',{type:'datetime-local'}),rate=h('select',{},...[0,256,512,1024,2048,4096,8192,16384].map(n=>h('option',{value:String(n)},n?n+' KiB/s':'Unlimited')));
   const options=h('details',{},h('summary',{},'Options'),fields.el,h('label',{},'Speed limit',rate),h('label',{},'Start after (keep Hub running)',later));
   const describe=()=>description.textContent=format.selectedOptions[0].textContent+' · Download history';
+  if(chapterLink){input.value=chapterLink;format.value='comic';options.open=true}
   format.onchange=describe;
   describe();
   let items=[], offset=0, source='';
@@ -1154,8 +1159,13 @@ function openDownloader(tool) {
     }catch{}
     return link;
   }
+  function cleanShare(){
+    const value=input.value.trim(), links=value.match(/https?:\/\/[^\s<>"'，。！？、]+/gi);
+    if(links?.length===1 && /\s/.test(value) && !/^#EXT|^\[playlist\]/im.test(value))input.value=links[0];
+  }
   function load(){
     if(run.disabled)return;
+    cleanShare();
     const raw=input.value.trim(), links=[...new Set(raw.split(/\r?\n/).map(x=>x.trim()).filter(Boolean))];
     if(!links.length || links.length>200){result.textContent='Enter one to 200 links.';return}
     result.replaceChildren();
@@ -1169,6 +1179,7 @@ function openDownloader(tool) {
     });
   }
   const run=h('button',{class:'main',onclick:()=>{
+    cleanShare();
     const params=fields.get();
     if(!items.length && (/\n/.test(params.url.trim()) || /^https:\/\/(?:[\w-]+\.)*youtube\.com\/playlist\?/i.test(params.url.trim())))return load();
     const chosen=items.filter(x=>x.checked);
@@ -1204,7 +1215,7 @@ function openDownloader(tool) {
   const comic=h('details',{},h('summary',{},'Manga downloader · CBZ'),
     h('p',{},'Paste a public gallery or chapter link above. For MangaFire use a /read/ link. Up to 500 pages and 512 MiB per chapter. Script-only or protected readers are unsupported. Only save chapters with permission.'),
     h('button',{onclick:()=>{format.value='comic';describe();options.open=true;}},'Choose CBZ format'));
-  openDialog(tool.name,link,description,options,comic,watchManga(),h('details',{},h('summary',{},'Watched playlists'),
+  openDialog(tool.name,link,description,h('small',{},'YouTube, Bilibili, Facebook, Instagram, X, TikTok, Douyin 抖音, Pornhub, xHamster and more. MissAV requires a public stream. Availability varies by post.'),options,comic,watchManga(),h('details',{},h('summary',{},'Watched playlists'),
     h('button',{onclick:async()=>{try{await postJSON(endpoint,{url:input.value.trim()});await update()}catch(e){result.textContent=e.message}}},'Watch pasted playlist'),watched),review,h('div',{class:'row'},run,
     h('button',{onclick:load},'Load playlist')),result);
 }
@@ -1351,6 +1362,9 @@ function jobView(job) {
   const state = job.status === 'queued' && job.position && !job.message?.startsWith('Scheduled') ? `Waiting, ${job.position} ahead` : job.message;
   return h('div', {class: 'glass job','data-id':job.id},
     h('div', {class: 'row'}, h('b', {class: 'grow'}, title(job)), h('span', {class: job.status === 'error' ? 'bad' : job.status === 'done' ? 'good' : 'muted'}, state),
+      job.status==='queued'&&job.tool==='download'&&job.position>1&&!job.message.startsWith('Scheduled')?h('button',{class:'small',onclick:async()=>{
+        try{track(await api('/api/jobs/'+job.id+'/next',{method:'POST'}))}catch(e){$('#notice').textContent=e.message}
+      }},'Run next'):null,
       active(job)&&job.tool==='download'&&!data.paused ? h('button',{class:'small',title:'Resume restarts the current link',onclick:async()=>{
         try{track(await api('/api/jobs/'+job.id+'/pause',{method:'POST'}))}catch(e){$('#notice').textContent=e.message}
       }},'Pause') : null,

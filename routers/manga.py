@@ -53,6 +53,24 @@ def chapters(url, text):
     return [items[k] for k in sorted(items)]
 
 
+class SeriesLink(BaseModel):
+    url: str = Field(max_length=4096)
+
+
+@router.post("/latest")
+async def latest(request: Request, body: SeriesLink):
+    try:
+        comic.checked(body.url)
+        async with request.app.state.queue.light_slot:
+            url, text = await webpage.fetch(body.url)
+            found = await asyncio.to_thread(chapters, url, text)
+    except comic.ComicError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if not found:
+        raise HTTPException(422, "No numbered chapters found.")
+    return found[-1]
+
+
 @router.get("")
 async def listing(request: Request):
     return entries(request, "manga")

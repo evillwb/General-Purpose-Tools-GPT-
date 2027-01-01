@@ -69,7 +69,7 @@ public class Downloads extends Service {
     for (Map.Entry<String, ?> e : store(c).getAll().entrySet()) {
       if (e.getKey().startsWith(PREFIX)) list.add(new JSONObject((String) e.getValue()));
     }
-    list.sort((a, b) -> Long.compare(a.optLong("created"), b.optLong("created")));
+    list.sort(Comparator.comparingLong(j -> j.optLong("order",j.optLong("created"))));
     return list;
   }
 
@@ -203,8 +203,8 @@ public class Downloads extends Service {
         job.put("sourceKey", duplicateKey(job.getString("source")));
         job.remove("source");
         String mode = choice.getString("mode");
-        if (job.optBoolean("comic") && (!mode.equals("original") || !choice.optBoolean("toFolder")))
-          throw new Exception("Save CBZ chapters to a folder.");
+        if (job.optBoolean("comic") && !mode.equals("original"))
+          throw new Exception("Choose Original for CBZ chapters.");
         if (!mode.matches("original|audio|mp4")) throw new Exception("Invalid output.");
         String name = job.getString("name");
         if (!mode.equals("original"))
@@ -222,10 +222,11 @@ public class Downloads extends Service {
         if (choice.getBoolean("toFolder")) {
           folder = store(c).getString("directory", "");
           if (folder.isEmpty()) throw new Exception("Choose a folder first.");
-        } else if (!name.matches("(?i).+\\.(mp3|mp4|m4a|wav|ogg|opus|webm|flac|mkv|mov|aac|m4v)$"))
+        } else if (!name.matches("(?i).+\\.(mp3|mp4|m4a|wav|ogg|opus|webm|flac|mkv|mov|aac|m4v|cbz)$"))
           throw new Exception("Choose a folder for non-media files.");
         String listId = choice.optString("listId", "");
         if (!listId.isEmpty()) {
+          if(name.toLowerCase(Locale.ROOT).endsWith(".cbz"))throw new Exception("Chapters cannot be added to music playlists.");
           if (!folder.isEmpty() || !listId.matches("[0-9a-f]{32}"))
             throw new Exception("Choose a library playlist.");
           job.put("listId", listId);
@@ -286,7 +287,13 @@ public class Downloads extends Service {
     synchronized (LOCK) {
       JSONObject j = read(c, id);
       String state = j.getString("state");
-      if(action.equals("now") && state.equals("scheduled")){
+      if(action.equals("next") && state.equals("queued")){
+        long first=System.currentTimeMillis();
+        for(JSONObject pending:rows(c))
+          if("queued".equals(pending.optString("state")))
+            first=Math.min(first,pending.optLong("order",pending.optLong("created")));
+        save(c,j.put("order",first-1).put("message","Next in queue"));
+      } else if(action.equals("now") && state.equals("scheduled")){
         save(c,j.put("state","queued").put("startAt",0));
         dispatch(c);
       } else if (action.equals("pause") && (state.equals("queued") || state.equals("running"))) {
@@ -378,6 +385,7 @@ public class Downloads extends Service {
                 if (job == null) break;
                 running = job.getString("id");
                 active.add(running);
+                job.remove("order");
                 save(this, job.put("state", "running").put("saving", false).put("speed", 0));
               }
               try {

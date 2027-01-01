@@ -159,7 +159,7 @@ public class Main extends Activity {
                 Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType(w!=web||multi||playlist||editPicker?"*/*":"image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,multi);
                 if(images)intent.setType("image/*");
-                else if((multi||editPicker)&&w==web)intent.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"audio/*","video/*"});
+                else if((multi||editPicker)&&w==web&&!playlist)intent.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"audio/*","video/*"});
                 try{startActivityForResult(intent,1);}
                 catch(Exception e){picker.onReceiveValue(null);picker=null;}
                 return true;

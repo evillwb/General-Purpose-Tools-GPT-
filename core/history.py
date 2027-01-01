@@ -60,28 +60,33 @@ class DownloadHistory:
             ]
 
     def record(self, job):
+        with closing(self.store._connect()) as db, db:
+            self.record_files(db, job)
+
+    def record_files(self, db, job):
+        """Also used in the startup transaction for interrupted batches."""
         when = time.time()
         day = datetime.fromtimestamp(when).date().isoformat()
-        with closing(self.store._connect()) as db, db:
-            for slot, item in enumerate(job.files):
-                cur = db.execute(
-                    "INSERT INTO downloads(job,slot,name,file,bytes,completed,day) VALUES(?,?,?,?,?,?,?)",
-                    (
-                        job.id,
-                        slot,
-                        item.name,
-                        item.path.name,
-                        item.path.stat().st_size,
-                        when,
-                        day,
-                    ),
-                )
-                item.history_id = cur.lastrowid
-                if getattr(item, "source_hash", None):
-                    db.execute(
-                        "UPDATE downloads SET source=? WHERE id=?",
-                        (item.source_hash, item.history_id),
-                    )
+        for slot, item in enumerate(job.files):
+            if getattr(item, "deleted", False):
+                continue
+            db.execute(
+                """INSERT OR IGNORE INTO downloads(job,slot,name,file,bytes,completed,day,source)
+                   VALUES(?,?,?,?,?,?,?,?)""",
+                (
+                    job.id,
+                    slot,
+                    item.name,
+                    item.path.name,
+                    item.path.stat().st_size,
+                    when,
+                    day,
+                    getattr(item, "source_hash", None) or None,
+                ),
+            )
+            item.history_id = db.execute(
+                "SELECT id FROM downloads WHERE job=? AND slot=?", (job.id, slot)
+            ).fetchone()[0]
 
     def path(self, row):
         if not re.fullmatch("[0-9a-f]{32}", row["job"]) or not re.fullmatch(
@@ -163,7 +168,11 @@ class DownloadHistory:
                     continue
                 db.execute("DELETE FROM downloads WHERE id=?", (row["id"],))
                 job = queue.jobs.get(row["job"])
-                if job and job.tool in ("download", "anime", "spotify-import") and job.status == "done":
+                if (
+                    job
+                    and job.tool in ("download", "anime", "spotify-import")
+                    and job.status == "done"
+                ):
                     for item in job.files:
                         if item.history_id == row["id"]:
                             item.deleted = True

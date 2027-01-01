@@ -305,6 +305,13 @@ public class WebSourceTest {
     JSONObject peer = new CollectionSource(source).load(ROOT + "/w/p/list");
     assert peer.getInt("skipped") == 1
         && peer.getJSONArray("items").getJSONObject(0).getString("link").equals(ROOT + "/w/sample");
+    for (String host : new String[]{"v.douyin.com","www.iesdouyin.com","b23.tv","m.bilibili.com",
+        "missav.ws","tiktok.com","www.facebook.com","instagram.com","x.com","m.youtube.com",
+        "www.pornhub.com","xhamster.com","vimeo.com","bsky.app","www.reddit.com","xhslink.com"}) {
+      assert WebSource.videoSite(WebSource.checked("https://" + host + "/video/123")) : host;
+      assert !WebSource.videoSite(WebSource.checked("https://" + host + "/file.mp4"));
+      assert !WebSource.videoSite(WebSource.checked("https://" + host + ".example.org/page"));
+    }
     String youtube = "https://www.youtube.com/watch?v=abcde123456";
     JSONObject aliases =
         new CollectionSource(source)

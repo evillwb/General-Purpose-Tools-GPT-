@@ -69,7 +69,7 @@ final class WebSource {
 
   static boolean videoSite(HttpUrl url) {
     if (url.encodedPath().matches("(?i).*\\.(mp4|mov|webm|mp3|m4a|zip|pdf|cbz|mkv|flac|wav|ogg|aac|opus|m4v)$")) return false;
-    return url.host().matches("([a-z0-9-]+\\.)*(youtube\\.com|youtube-nocookie\\.com|youtu\\.be|x\\.com|twitter\\.com|facebook\\.com|fb\\.watch|instagram\\.com|pornhub\\.(com|org|net)|tiktok\\.com|reddit\\.com|redd\\.it|xhamster\\d*\\.(com|one|desi)|xhms\\.pro|xhday\\.com|xhvid\\.com|vimeo\\.com|dailymotion\\.com|dai\\.ly|bilibili\\.com|b23\\.tv|twitch\\.tv|streamable\\.com|xvideos\\.com|xnxx\\.com|redgifs\\.com|rumble\\.com)");
+    return url.host().matches("([a-z0-9-]+\\.)*(youtube\\.com|youtube-nocookie\\.com|youtu\\.be|x\\.com|twitter\\.com|facebook\\.com|fb\\.watch|instagram\\.com|pornhub\\.(com|org|net)|tiktok\\.com|reddit\\.com|redd\\.it|xhamster\\d*\\.(com|one|desi)|xhms\\.pro|xhday\\.com|xhvid\\.com|vimeo\\.com|dailymotion\\.com|dai\\.ly|bilibili\\.com|b23\\.tv|twitch\\.tv|streamable\\.com|xvideos\\.com|xnxx\\.com|redgifs\\.com|rumble\\.com|(?:ies)?douyin\\.com|missav\\.(com|ws|ai|tv|live|plus|is)|bilibili\\.tv|pinterest\\.com|pin\\.it|tumblr\\.com|weibo\\.(com|cn)|kuaishou\\.com|kwai\\.com|snapchat\\.com|odysee\\.com|bluesky\\.social|bsky\\.app|t\\.co|fb\\.me|vk\\.com|coub\\.com|ted\\.com|imgur\\.com|v\\.qq\\.com|xiaohongshu\\.com|xhslink\\.com)");
   }
 
   static boolean comicSite(HttpUrl url) {
@@ -100,6 +100,12 @@ final class WebSource {
   static String mediaLink(HttpUrl url) throws Rejected {
     String host = url.host();
     List<String> path = url.pathSegments();
+    if (host.matches("((www|m)\\.)?(ies)?douyin\\.com")) {
+      String id = url.queryParameter("modal_id");
+      if (id != null && id.matches("[0-9]{5,25}")) return "https://www.douyin.com/video/" + id;
+      if (path.size()>2 && path.get(0).equals("share") && path.get(1).equals("video") && path.get(2).matches("[0-9]{5,25}"))
+        return "https://www.douyin.com/video/"+path.get(2);
+    }
     // The single-video extractor requires viewkey as the first parameter.
     // Keep the original HTTPS authority, including regional domains.
     if (host.matches("([a-z0-9-]+\\.)*pornhub\\.(com|org|net)")

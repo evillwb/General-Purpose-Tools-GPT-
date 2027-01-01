@@ -87,6 +87,9 @@ with TemporaryDirectory() as directory:
                 pane.get_by_role("button", name="Next 10").click()
                 expect(pane.locator(".check:visible")).to_have_count(2)
                 pane.get_by_role("button", name="Clear page").click()
+                expect(pane.get_by_role("button", name="Download selected")).to_contain_text("10 across all pages")
+                pane.get_by_role("button", name="Previous").click()
+                pane.get_by_role("button", name="Clear page").click()
                 pane.get_by_role("button", name="Download selected").click()
                 expect(
                     pane.get_by_text("Enter a link or select items.")
@@ -131,7 +134,7 @@ with TemporaryDirectory() as directory:
             # Exercise the exact paired dashboard HTML shipped inside the signed APK.
             from zipfile import ZipFile
 
-            apk = ROOT / "media/.build/release/GPT-Hub-5.2.27.apk"
+            apk = ROOT / "media/.build/release/GPT-Hub-5.2.28.apk"
             with ZipFile(apk) as package:
                 dashboard = package.read("assets/tools/index.html")
             phone = browser.new_page(viewport=dict(width=360, height=780))

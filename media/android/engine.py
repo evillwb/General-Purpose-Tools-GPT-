@@ -274,6 +274,10 @@ def run(bin_dir, preset, url):
             return {"type": "application/vnd.comicbook+zip"}
         except comic.ComicError as exc:
             return {"error": str(exc)}
+    from public_video import canonical, enable_share_links
+
+    enable_share_links()
+    url = canonical(url)
     if Path("landing.html").is_file():
         from public_video import bind_page
 

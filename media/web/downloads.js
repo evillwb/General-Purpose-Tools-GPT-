@@ -15,6 +15,7 @@ export function downloader({
   visible,
   lists,
   createList,
+  mangaButton,
 }) {
   const api = window.HubDownloads;
   if (!api) return null;
@@ -93,7 +94,13 @@ export function downloader({
     retryVisible.jobs = shown.filter((job) => job.state === 'failed').slice(0, 10);
     retryVisible.hidden = retryVisible.jobs.length < 2;
     retryVisible.textContent = 'Retry failed (' + retryVisible.jobs.length + ')';
-    history.replaceChildren(...shown.reverse().map(task));
+    const group = (j) => ({ running: 0, queued: 1, scheduled: 2 })[j.state] ?? 3;
+    shown.sort(
+      (a, b) =>
+        group(a) - group(b) ||
+        (group(a) === 1 ? 0 : group(a) === 2 ? a.startAt - b.startAt : b.created - a.created),
+    );
+    history.replaceChildren(...shown.map(task));
     if (jobs.length && !shown.length) history.append(text('small', 'No downloads match these filters.'));
   }
   const destination = el(
@@ -131,6 +138,7 @@ export function downloader({
     el('label', {}, 'Add to playlist', target),
     btn('+ New playlist', () => createList(index?.title || '', updateLists)),
   );
+  let chaptersOnly = false;
   let quick = false,
     reviewedSubmit = null,
     requestedFormat = null,
@@ -224,8 +232,8 @@ export function downloader({
   }
   function chooseFolder() {
     summary();
-    playlist.hidden = destination.value === 'folder';
-    folder.hidden = selectedFolder.hidden = !playlist.hidden;
+    playlist.hidden = chaptersOnly || destination.value === 'folder';
+    folder.hidden = selectedFolder.hidden = destination.value !== 'folder';
   }
   destination.onchange = chooseFolder;
   chooseFolder();
@@ -233,6 +241,7 @@ export function downloader({
     warning.textContent = message;
   }
   function resetReview() {
+    chaptersOnly = false;
     quick = false;
     changedDefaults = false;
     if (reviewedSubmit && destination.value !== savedDestination()) {
@@ -257,6 +266,12 @@ export function downloader({
     collection.replaceChildren();
     target.value = '';
   }
+  function cleanShare() {
+    const value = url.value.trim();
+    if (/^#EXT|^\[playlist\]/im.test(value)) return;
+    const links = value.match(/https:\/\/[^\s<>"'，。！？、]+/gi);
+    if (links?.length === 1 && /\s/.test(value)) url.value = links[0];
+  }
   url.oninput = clearIndex;
   wifi.onchange = () => api.wifi(wifi.checked);
   function checkLinks(entries, immediately = false, lookup = false, chapter = false) {
@@ -271,6 +286,7 @@ export function downloader({
     requestedFormat = choice;
     quick = immediately;
     reviewing = entries;
+    cleanShare();
     const input = entries.length ? entries.map((x) => x.link).join('\n') : url.value.trim();
     const probe = lookup && api.checkFormats;
     const problem = chapter ? api.chapters(input) : probe ? api.checkFormats(input) : api.preview(input);
@@ -288,6 +304,7 @@ export function downloader({
   const inspect = btn('Check links', () => {
     if (waiting) return resetReview();
     if (index) return checkPageFormats();
+    cleanShare();
     const raw = url.value.trim();
     if (
       raw.split('\n').length > 10 ||
@@ -308,6 +325,7 @@ export function downloader({
       collection.scrollIntoView({ block: 'start' });
       return;
     }
+    cleanShare();
     const raw = url.value.trim();
     if (!raw) return showError('Paste a public link first.');
     if (raw.includes('\n') || /https:\/\/(?:[\w-]+\.)*(?:youtube\.com|youtu\.be)\/playlist\?/i.test(raw))
@@ -368,7 +386,7 @@ export function downloader({
           el('summary', {}, 'Manga downloader · CBZ'),
           text(
             'p',
-            'Paste up to ten HTTPS chapter links above, one per line. Save public page images in reading order to a folder. For MangaFire use /read/ links. Script-only readers, verification and login are unsupported.',
+            'Paste up to ten HTTPS chapter links above, one per line. Choose Offline library to read here or save to a folder. For MangaFire use /read/ links. Script-only readers, verification and login are unsupported.',
           ),
           btn('Review chapters', () => {
             if (!waiting) {
@@ -651,6 +669,7 @@ export function downloader({
           : text('small', 'No common format is available. Choose a format for each video.'),
       );
     }
+    chaptersOnly = rows.some((r) => r.choices?.some((c) => c.comic || /\.cbz$/i.test(c.name)));
     if (
       rows.some(
         (r) =>
@@ -693,7 +712,7 @@ export function downloader({
               error.textContent = 'Select at least one file.';
               return;
             }
-            if (destination.value === 'library' && target.value)
+            if (!chaptersOnly && destination.value === 'library' && target.value)
               for (const file of batch) file.listId = target.value;
             if (later.value) {
               const at = new Date(later.value).getTime();
@@ -745,7 +764,7 @@ export function downloader({
       review.prepend(
         text(
           'small',
-          'CBZ · Select a folder. Up to 500 pages and 512 MiB per chapter. Only save chapters you have permission to download.',
+          'CBZ · Choose Offline library to read in Hub, or Selected folder for a file. Up to 500 pages and 512 MiB per chapter. Only save chapters you have permission to download.',
         ),
       );
       review.scrollIntoView({ block: 'start' });
@@ -874,10 +893,13 @@ export function downloader({
         stats.push(duration(Math.max(1, Math.ceil((j.size - j.bytes) / j.speed))) + ' left');
     }
     if (j.rate) stats.push(j.rate + ' KiB/s limit');
+    if (j.state === 'done' && /\.cbz$/i.test(j.name)) controls.append(mangaButton());
     if (j.state === 'scheduled') {
       stats.push(new Date(j.startAt).toLocaleString());
       controls.append(btn('Start now', () => action(j, 'now')));
     }
+    if (j.state === 'queued' && jobs.find((x) => x.state === 'queued')?.id !== j.id)
+      controls.append(btn('Run next', () => action(j, 'next')));
     if (running && !j.saving) controls.append(btn('Pause', () => action(j, 'pause')));
     if (['failed', 'paused'].includes(j.state)) {
       controls.append(
@@ -960,10 +982,16 @@ export function downloader({
         ? incoming
         : (incoming.match(/https:\/\/[^\s<>"']+/gi) || [incoming]).join('\n');
     }
+    cleanShare();
     go('internet');
   }
   return {
     settings,
+    chapter(link) {
+      clearIndex();
+      url.value = link;
+      checkLinks([], false, false, true);
+    },
     start() {
       window.receiveDownload = receive;
       receive();
@@ -975,9 +1003,14 @@ export function downloader({
       $('stats').textContent = 'On this phone · No laptop required';
       updateLists();
       $('content').append(
+        mangaButton(),
         form,
         collection,
         review,
+        text(
+          'small',
+          'Public posts · YouTube, Bilibili, Facebook, Instagram, X, TikTok, Douyin 抖音, Pornhub, xHamster and more. MissAV needs a public stream. Sign-in and protected players are unsupported.',
+        ),
         block('row net-queue', text('h2', 'Queue & history'), status),
         filters,
         history,

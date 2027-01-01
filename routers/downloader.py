@@ -369,6 +369,10 @@ ERRORS = [
 ]
 
 
+class TemporaryDownload(ToolError):
+    """Transient transport failure after the extractor's own retries."""
+
+
 class DownloadReport:
     """Consume CLI output in memory. Only allowlisted messages reach the client."""
 
@@ -376,6 +380,7 @@ class DownloadReport:
         self.budget = budget
         self.ctx = ctx
         self.last_error = False
+        self.transient = False
         self.error = None
         self.final_path = None
 
@@ -424,6 +429,29 @@ class DownloadReport:
             if not fatal and not lower.startswith(("warning:", "[download]")):
                 return
             self.last_error = fatal
+            if fatal:
+                self.transient = any(
+                    t in lower
+                    for t in (
+                        "http error 502",
+                        "http error 503",
+                        "http error 504",
+                        "connection reset",
+                        "timed out",
+                        "temporary failure",
+                        "network is unreachable",
+                    )
+                ) and not any(
+                    t in lower
+                    for t in (
+                        "403",
+                        "429",
+                        "sign in",
+                        "login",
+                        "private",
+                        "verification",
+                    )
+                )
             for keys, message in ERRORS:
                 if any(key in lower for key in keys):
                     self.error = message
@@ -431,7 +459,14 @@ class DownloadReport:
 
 
 def normalize_link(raw):
+    from core.public_video import canonical
+
     url = str(raw or "").strip()
+    if re.search(r"\s", url) and not re.match(r"^https?://\S+\s+https?://", url):
+        matches = re.findall(r'https://[^\s<>"\x27，。！？、]+', url)
+        if len(matches) == 1 and not url.startswith(("http://", "https://")):
+            url = matches[0]
+    url = canonical(url)
     if re.match(r"^(?:[\w-]+\.)+[a-zA-Z]{2,}(?:/|$)", url):
         url = "https://" + url
     try:
@@ -668,7 +703,8 @@ async def retrieve(
                     if " failed (exit " in str(exc)
                     else "Media extraction failed. Try a direct video link or select a different format."
                 )
-                raise ToolError(f"{label} · {reason}") from None
+                error = TemporaryDownload if report.transient else ToolError
+                raise error(f"{label} · {reason}") from None
     finally:
         if temp:
             temp.unlink(missing_ok=True)
@@ -963,15 +999,26 @@ async def download(ctx, files, p, *, publisher=None):
                 params = {**p, "url": url}
                 if selections is not None:
                     params["preset"] = selections[i]
-                items = await fetch(
-                    ctx,
-                    params,
-                    budget=budget,
-                    scratch=Path(scratch),
-                    publisher=publisher[url]
-                    if isinstance(publisher, dict)
-                    else publisher,
-                )
+                for attempt in range(3):
+                    try:
+                        items = await fetch(
+                            ctx,
+                            params,
+                            budget=budget,
+                            scratch=Path(scratch),
+                            publisher=publisher[url]
+                            if isinstance(publisher, dict)
+                            else publisher,
+                        )
+                        break
+                    except TemporaryDownload:
+                        if attempt == 2:
+                            raise
+                        delay = 2 ** (attempt + 1)
+                        ctx.progress(
+                            0, f"Link {i + 1} · Retrying in {delay}s ({attempt + 1}/2)"
+                        )
+                        await asyncio.sleep(delay)
                 size = sum(f.stat().st_size for f in items)
                 budget.check(size)
                 if len(ctx.outputs) + len(items) > 200:
@@ -984,6 +1031,10 @@ async def download(ctx, files, p, *, publisher=None):
                     ctx.outputs[-1].source_hash = source_hash(url)
             if len(urls) > 1:
                 results.append(f"Link {i + 1} · {len(items)} saved")
+                if i + 1 < len(urls) and ctx.checkpoint:
+                    ctx.checkpoint(
+                        ctx.data.get("failed_links", []) + list(range(i + 1, len(urls)))
+                    )
         except asyncio.CancelledError:
             if not ctx.data.get("paused"):
                 raise

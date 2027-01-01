@@ -16,6 +16,7 @@ import { dashboard } from './dashboard.js';
 import { creative } from './creative.js';
 import { documents } from './documents.js';
 import { editor } from './editor.js';
+import { manga, addBook, follows } from './manga.js';
 import { downloader } from './downloads.js';
 import { parseBlob } from 'music-metadata';
 import { sha256 } from '@noble/hashes/sha256';
@@ -627,7 +628,34 @@ function go(tab, id = null) {
   }
 }
 const tabs = { library: 'Library', lists: 'Playlists', transfers: 'Transfers' };
+const books = manga({
+  el,
+  block,
+  text,
+  btn,
+  subscriptions: follows({
+    el,
+    block,
+    text,
+    btn,
+    note,
+    integrated,
+    review(link) {
+      books.back();
+      if (integrated) parent.postMessage({ action: 'chapter', link }, location.origin);
+      else {
+        go('internet');
+        direct.chapter(link);
+      }
+    },
+  }),
+});
+const mangaButton = () => {
+  if (books.badge) queueMicrotask(books.badge);
+  return btn('Manga library', books.shelf, 'manga-button');
+};
 const direct = downloader({
+  mangaButton,
   dialog,
   modal,
   $,
@@ -643,6 +671,10 @@ const direct = downloader({
   lists: () => lists,
   createList: (initial, created) => newList(null, { initial, created }),
   add: async (blob, name, toList) => {
+    if (/\.cbz$/i.test(name)) {
+      await addBook(blob, name);
+      return true;
+    }
     const added = await importFile(blob, name, toList);
     await refresh();
     return added;
@@ -696,6 +728,7 @@ const home = native?.openTool
 let requested = '';
 if (home)
   window.hubBack = () => {
+    if (books.back()) return true;
     if (picking) {
       resetSelection();
       render();
@@ -1747,7 +1780,7 @@ function render() {
         'bad',
       ),
     );
-  if (!list) tools.append(btn('Storage', storagePanel));
+  if (!list) tools.append(mangaButton(), btn('Storage', storagePanel));
   tools.append(
     block(
       'row library-options',
@@ -2249,6 +2282,15 @@ async function start() {
     if (ready.length) await runQueue(ready, true);
   }
   async function fromHistory(id) {
+    if (integrated && id?.store === 'comic' && Number.isSafeInteger(id.key) && /\.cbz$/i.test(id.name)) {
+      note('Saving chapter offline…');
+      const r = await fetch('/api/download-history/' + id.key + '/file', { cache: 'no-store' });
+      if (!r.ok || Number(r.headers.get('Content-Length')) > 512 * 1048576)
+        throw Error('Chapter unavailable or too large.');
+      await addBook(await r.blob(), id.name);
+      note('Chapter saved to Manga library.');
+      return books.shelf();
+    }
     if (id?.store === 'lists' && lists.some((l) => l.id === id.key)) return go('lists', id.key);
     if (id?.store === 'songs' && songById(id.key)) {
       go('library');

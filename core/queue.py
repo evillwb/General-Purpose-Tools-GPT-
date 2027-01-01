@@ -13,8 +13,8 @@ import sys
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
-from contextlib import closing
-from dataclasses import dataclass, field
+from contextlib import closing, asynccontextmanager
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -162,6 +162,7 @@ class JobContext:
         self.settings = settings
         self.tools = tools
         self.outputs: list[FileRef] = []
+        self.checkpoint = None
         self._low, self._high = 0.0, 100.0
 
     @property
@@ -308,6 +309,7 @@ class JobQueue:
         self.tools = tools
         self.jobs: dict[str, Job] = {}
         self.heavy_slot = asyncio.Semaphore(1)
+        self.turns: dict[str, asyncio.Event] = {}
         self.light_slot = asyncio.Semaphore(
             1 if os.getenv("GPT_HUB_LIGHT") == "1" else 2
         )
@@ -349,7 +351,15 @@ class JobQueue:
                 for f in files:
                     f.deleted = not f.path.is_file() or f.path.is_symlink()
                 self.jobs[key] = j
-                if j.active:
+                if j.active and j.tool == "download" and j.data.get("paused") and files:
+                    # An unfinished checkpoint has no expiry until the first restart.
+                    hashes = j.data.pop("sources", [])
+                    for f, digest in zip(files, hashes):
+                        f.source_hash = digest
+                    self.history.record_files(db, j)
+                    j.status, j.finished = "done", time.time()
+                    self._save(j, db)
+                elif j.active:
                     j.status, j.message, j.error, j.finished = (
                         "error",
                         "Interrupted",
@@ -375,7 +385,7 @@ class JobQueue:
         info["files"] = [(f.path.name, f.name, f.history_id) for f in j.files]
         info["data"] = {
             k: j.data[k]
-            for k in ("failed_links", "retry_episodes", "paused")
+            for k in ("failed_links", "retry_episodes", "paused", "sources")
             if k in j.data
         }
         db.execute(
@@ -406,6 +416,52 @@ class JobQueue:
         job.task = asyncio.create_task(self._run(job, runner))
         return job
 
+    @asynccontextmanager
+    async def turn(self, job):
+        lane = self.lane(job.tool)
+        if lane is self.light_slot:
+            async with lane:
+                yield
+            return
+        # Only the head competes for the semaphore. Its owner is never preempted.
+        event = self.turns[job.id] = asyncio.Event()
+        if len(self.turns) == 1:
+            event.set()
+        try:
+            await event.wait()
+            async with lane:
+                yield
+        finally:
+            self.turns.pop(job.id, None)
+            if self.turns:
+                next(iter(self.turns.values())).set()
+
+    def promote(self, job):
+        order = list(self.turns)
+        if job.tool != "download" or job.status != "queued" or job.id not in order[1:]:
+            return False
+        order.remove(job.id)
+        order.insert(1, job.id)
+        self.turns = {key: self.turns[key] for key in order}
+        return True
+
+    def checkpoint(self, ctx, remaining):
+        # A restart can recover finished files and retry just the outstanding URLs.
+        # Live UI state stays separate until the whole job exits.
+        snap = replace(
+            ctx.job,
+            files=list(ctx.outputs),
+            status="running",
+            finished=None,
+            message="Interrupted · Resume unfinished links",
+            data={
+                "paused": True,
+                "failed_links": remaining,
+                "sources": [f.source_hash for f in ctx.outputs],
+            },
+        )
+        self.persist(snap)
+
     async def _run(self, job: Job, runner: Runner) -> None:
         try:
             if (
@@ -416,7 +472,7 @@ class JobQueue:
                     "%Y-%m-%d %H:%M %Z", time.localtime(time.time() + delay)
                 )
                 await asyncio.sleep(delay)
-            async with self.lane(job.tool):
+            async with self.turn(job):
                 job.status, job.message = "running", "Working"
                 self.persist(job)
                 if (
@@ -427,6 +483,10 @@ class JobQueue:
                         "Low disk space. Free at least 512 MiB before starting this job."
                     )
                 context = JobContext(job, self.settings, self.tools)
+                if job.tool == "download" and job.retry:
+                    context.checkpoint = lambda remaining: self.checkpoint(
+                        context, remaining
+                    )
                 await runner(context)
                 missing = [f.name for f in context.outputs if not f.path.is_file()]
                 if missing:
@@ -467,6 +527,9 @@ class JobQueue:
     def position(self, job: Job) -> int:
         if job.status != "queued":
             return 0
+        order = list(self.turns)
+        if job.id in order:
+            return order.index(job.id)
         ahead = 0
         for item in list(self.jobs.values()):
             if item.id == job.id:
@@ -533,6 +596,9 @@ class JobQueue:
             await asyncio.sleep(interval)
 
     async def shutdown(self) -> None:
+        for job in self.jobs.values():
+            if job.active and job.tool == "download" and job.retry:
+                job.data["paused"] = True
         tasks = [job.task for job in self.jobs.values() if job.active and job.task]
         for task in tasks:
             task.cancel()

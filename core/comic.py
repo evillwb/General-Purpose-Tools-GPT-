@@ -79,6 +79,22 @@ class ReaderHTTPError(ComicError):
 
 
 def fetch(url, limit, rate=0, *, gallery=None):
+    # Retry a single failed page instead of throwing away a long chapter.
+    for attempt in range(3):
+        try:
+            return _fetch(url, limit, rate, gallery=gallery)
+        except ReaderHTTPError as exc:
+            if attempt == 2 or exc.code not in (500, 502, 503, 504):
+                raise
+        except ComicError as exc:
+            if attempt == 2 or not isinstance(
+                exc.__cause__, (TimeoutError, ConnectionError)
+            ):
+                raise
+        time.sleep(2**attempt)
+
+
+def _fetch(url, limit, rate=0, *, gallery=None):
     checked(url)
     headers = {"User-Agent": "GPT-Hub/5.2", "Accept-Encoding": "identity"}
     if gallery:

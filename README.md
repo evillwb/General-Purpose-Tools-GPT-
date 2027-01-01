@@ -2,6 +2,13 @@
 
 One private toolbox for a Windows laptop and Android Chrome. The Pi is an independent installation. The Windows setup has 48 registered server tools, a workflow builder, a shared shelf, five offline phone tools and local screen recording on supported desktops. The interface uses only local assets.
 
+## Local build 5.2.28
+
+- Universal Downloader recognizes additional shared links, including Bilibili, Douyin (抖音), TikTok, X and Instagram. Paste a single copied message with one HTTPS URL, or use one URL per line for batches. YouTube, Facebook, Pornhub and xHamster use the bundled extractors. MissAV support is limited to public video sources exposed by the page. Login, verification, protected streams and regional restrictions can still prevent access. Only save authorized media.
+- **Run next** moves a waiting download ahead of other waiting work. The active transfer continues. Temporary connection failures can retry automatically. Interrupted desktop batches keep completed links for the usual job retention period. Resume restarts the unfinished video link. Android direct file downloads can continue from a partial file if the server supports ranges and the file validator still matches.
+- Open **Manga library** in the offline library or Android Downloads. Import CBZ files, favorite chapters, swipe or use arrow keys, save bookmarks and resume on the same device. Android can save a chapter to **Offline library** and the desktop offers **Save to Manga** on completed CBZ downloads. Keep separate copies of important files. The shelf uses local browser storage and is separate from Hub backups.
+- **Chapter alerts** checks static public HTTPS series pages with numbered chapter links every six hours while the library app is open. The badge lets you review the latest chapter before starting a download.
+
 ## Reader update 5.2.27
 
 Android and Windows now use the public v2 gallery page list for nhentai links. If the metadata endpoint is unavailable, Hub can read the same data embedded in the public gallery page. Protected galleries still require access on the site.

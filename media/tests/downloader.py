@@ -12,7 +12,7 @@ with wave.open(buf, "wb") as sample:
     sample.setparams((1, 2, 8000, 0, "NONE", "NONE"))
     sample.writeframes(bytes(32000))
 data = buf.getvalue()
-with ZipFile(root / ".build/release/GPT-Hub-5.2.27.apk") as apk, sync_playwright() as p:
+with ZipFile(root / ".build/release/GPT-Hub-5.2.28.apk") as apk, sync_playwright() as p:
 
     def serve(route):
         path = route.request.url[len(base) :]
@@ -67,8 +67,9 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.27.apk") as apk, sync_playwright
     expect(page.get_by_label("Save to")).to_have_value("folder")
     expect(page.get_by_text("Chapter-1.cbz", exact=True)).to_be_visible()
     assert page.evaluate("chapterInput") == "https://example.org/test"
-    page.locator("textarea").fill("https://example.org/next")
-    page.locator("textarea").fill("https://example.org/test")
+    page.get_by_label("Save to").select_option("library")
+    expect(page.get_by_label("Add to playlist")).not_to_be_visible()
+    page.locator("textarea").fill("分享 抖音 https://example.org/test 复制链接")
     page.get_by_label("Wi-Fi only").check()
     click("Check links")
     expect(page.get_by_text("clip.mp4", exact=True)).to_be_visible()
