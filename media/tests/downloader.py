@@ -12,7 +12,7 @@ with wave.open(buf, "wb") as sample:
     sample.setparams((1, 2, 8000, 0, "NONE", "NONE"))
     sample.writeframes(bytes(32000))
 data = buf.getvalue()
-with ZipFile(root / ".build/release/GPT-Hub-5.2.25.apk") as apk, sync_playwright() as p:
+with ZipFile(root / ".build/release/GPT-Hub-5.2.27.apk") as apk, sync_playwright() as p:
 
     def serve(route):
         path = route.request.url[len(base) :]

@@ -84,7 +84,7 @@ class Workspace : Form {
     }
     Workspace(bool testing) {
         check=testing;
-        Text="GPT  //  General Purpose Tools    5.2.26";
+        Text="GPT  //  General Purpose Tools    5.2.27";
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         BackColor=Color.FromArgb(14,16,22);
         StartPosition=FormStartPosition.CenterScreen;
@@ -281,7 +281,7 @@ class Workspace : Form {
             else if(msg["action"]=="media"){
                 string message=msg["message"];
                 if(message.Length>60)return;
-                Text="GPT Hub 5.2.26  ·  "+message;
+                Text="GPT Hub 5.2.27  ·  "+message;
                 if(!message.StartsWith("Progress ") && WindowState==FormWindowState.Minimized){
                     var tray=new NotifyIcon{Icon=Icon,Text="GPT Hub",Visible=true};
                     tray.ShowBalloonTip(4000,"Media transfers",message,ToolTipIcon.Info);

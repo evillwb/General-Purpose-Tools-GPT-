@@ -70,11 +70,21 @@ class Redirects(HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def fetch(url, limit, rate=0):
+class ReaderHTTPError(ComicError):
+    def __init__(self, code):
+        self.code = code
+        super().__init__(
+            f"Reader returned HTTP {code}. Check public access and the chapter URL."
+        )
+
+
+def fetch(url, limit, rate=0, *, gallery=None):
     checked(url)
-    req = Request(
-        url, headers={"User-Agent": "GPT-Hub/5.2", "Accept-Encoding": "identity"}
-    )
+    headers = {"User-Agent": "GPT-Hub/5.2", "Accept-Encoding": "identity"}
+    if gallery:
+        headers["Referer"] = gallery
+        headers["Accept"] = "image/webp,image/*,*/*;q=0.8"
+    req = Request(url, headers=headers)
     try:
         with build_opener(ProxyHandler({}), Redirects()).open(
             req, timeout=22
@@ -100,9 +110,7 @@ def fetch(url, limit, rate=0):
             raise ComicError("Chapter or page exceeds the download size limit.")
     except HTTPError as exc:
         exc.close()
-        raise ComicError(
-            f"Reader returned HTTP {exc.code}. Check public access and the chapter URL."
-        ) from exc
+        raise ReaderHTTPError(exc.code) from exc
     except (OSError, ValueError) as exc:
         raise ComicError(
             "Could not read the public chapter. Check the connection or link."
@@ -188,34 +196,101 @@ class Reader(HTMLParser):
                 return
 
 
+def gallery_links(data, number):
+    if not isinstance(data, dict) or str(data.get("id")) != number:
+        raise ValueError
+    media = str(data["media_id"])
+    entries = data["pages"] if "pages" in data else data["images"]["pages"]
+    if (
+        not re.fullmatch(r"[0-9]{1,15}", media)
+        or not isinstance(entries, list)
+        or not 1 <= len(entries) <= MAX_PAGES
+        or data.get("num_pages", len(entries)) != len(entries)
+    ):
+        raise ValueError
+    ext = {"j": "jpg", "p": "png", "g": "gif", "w": "webp"}
+    links = []
+    for i, entry in enumerate(entries, 1):
+        prefix = f"galleries/{media}/{i}."
+        if "pages" in data:
+            path = entry["path"]
+            if entry["number"] != i or path not in {
+                prefix + suffix for suffix in ext.values()
+            }:
+                raise ValueError
+        else:
+            path = prefix + ext[entry["t"]]
+        links.append("https://i.nhentai.net/" + path)
+    return links
+
+
+class GalleryPage(HTMLParser):
+    """Read only the gallery's embedded SvelteKit response, never scripts."""
+
+    def __init__(self, endpoint):
+        super().__init__()
+        self.endpoint = endpoint
+        self.capture = False
+        self.body = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "script":
+            a = dict(attrs)
+            self.capture = (
+                a.get("type") == "application/json"
+                and "data-sveltekit-fetched" in a
+                and (a.get("data-url") or "").partition("?")[0] == self.endpoint
+            )
+
+    def handle_endtag(self, tag):
+        if tag == "script":
+            self.capture = False
+
+    def handle_data(self, text):
+        if self.capture:
+            self.body = text
+
+
+def gallery_pages(number, rate):
+    endpoint = "/api/v2/galleries/" + number
+    invalid = (ValueError, KeyError, TypeError, RecursionError)
+    try:
+        raw, _ = fetch("https://nhentai.net" + endpoint, 2 * MIB, rate)
+        return gallery_links(json.loads(raw), number)
+    except ReaderHTTPError as exc:
+        if exc.code not in (403, 404):
+            raise
+    except invalid:
+        pass
+    try:
+        raw, base = fetch(f"https://nhentai.net/g/{number}/", 4 * MIB, rate)
+    except ReaderHTTPError as exc:
+        raise ComicError(
+            f"Gallery page refused access (HTTP {exc.code}). No public gallery data available."
+        ) from exc
+    if checked(base).hostname not in GALLERY:
+        raise ComicError("Gallery redirected outside the public reader.")
+    reader = GalleryPage(endpoint)
+    reader.feed(raw.decode("utf-8", "replace"))
+    reader.close()
+    try:
+        payload = json.loads(reader.body)
+        if payload["status"] != 200:
+            raise ValueError
+        return gallery_links(json.loads(payload["body"]), number)
+    except invalid as exc:
+        raise ComicError(
+            "No complete public gallery metadata found. Browser verification may be required. Maximum 500 pages."
+        ) from exc
+
+
 def pages(url, rate):
     p = checked(url)
     if p.hostname in GALLERY:
-        m = re.fullmatch(r"/g/([1-9]\d{0,9})/?", p.path)
+        m = re.fullmatch(r"/g/([1-9][0-9]{0,9})/?", p.path)
         if not m:
             raise ComicError("Paste a full gallery link ending in /g/number/.")
-        raw, _ = fetch("https://nhentai.net/api/gallery/" + m[1], 2 * MIB, rate)
-        try:
-            data = json.loads(raw)
-            media = str(data["media_id"])
-            entries = data["images"]["pages"]
-            if (
-                not re.fullmatch(r"\d{1,15}", media)
-                or not isinstance(entries, list)
-                or not 1 <= len(entries) <= MAX_PAGES
-                or int(data["id"]) != int(m[1])
-                or data.get("num_pages", len(entries)) != len(entries)
-            ):
-                raise ValueError()
-            ext = {"j": "jpg", "p": "png", "g": "gif", "w": "webp"}
-            return [
-                f"https://i.nhentai.net/galleries/{media}/{i}." + ext[e["t"]]
-                for i, e in enumerate(entries, 1)
-            ]
-        except (ValueError, TypeError, KeyError, RecursionError) as exc:
-            raise ComicError(
-                "No complete public gallery metadata found. Maximum 500 pages."
-            ) from exc
+        return gallery_pages(m[1], rate)
     if p.hostname in READER and not p.path.startswith("/read/"):
         raise ComicError("Open a MangaFire chapter and paste its /read/ link.")
     raw, base = fetch(url, 4 * MIB, rate)
@@ -245,6 +320,10 @@ def archive(url, target, limit, rate, progress):
     if not 0 <= rate <= 16384:
         raise ComicError("Invalid speed limit.")
     links = pages(url, rate)
+    page = checked(url)
+    options = {}
+    if page.hostname in GALLERY:
+        options["gallery"] = "https://nhentai.net" + page.path.rstrip("/") + "/"
     limit = min(limit, MAX_BYTES)
     partial = target.with_suffix(".partial")
     try:
@@ -255,7 +334,12 @@ def archive(url, target, limit, rate, progress):
                 remaining = limit - z.fp.tell() - 128 * len(links) - 128
                 if remaining < 1:
                     raise ComicError("Chapter exceeds the download size limit.")
-                image, _ = fetch(link, min(24 * MIB, remaining), rate)
+                try:
+                    image, _ = fetch(link, min(24 * MIB, remaining), rate, **options)
+                except ReaderHTTPError as exc:
+                    raise ComicError(
+                        f"Image {i} of {len(links)} refused (HTTP {exc.code}). No partial CBZ was saved."
+                    ) from exc
                 z.writestr(f"{i:04d}." + image_type(image), image)
                 progress(i, len(links))
         if partial.stat().st_size > limit:

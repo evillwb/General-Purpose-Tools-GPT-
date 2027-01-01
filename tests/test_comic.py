@@ -20,7 +20,7 @@ def test_chapter_order(tmp_path, monkeypatch):
     monkeypatch.setattr(
         comic,
         "fetch",
-        lambda link, *args: (page if link == url else images[link], link),
+        lambda link, *args, **kwargs: (page if link == url else images[link], link),
     )
     out = tmp_path / "chapter.cbz"
     events = []
@@ -39,7 +39,7 @@ def test_gallery_and_no_partial(tmp_path, monkeypatch):
     monkeypatch.setattr(
         comic,
         "fetch",
-        lambda link, *args: (
+        lambda link, *args, **kwargs: (
             metadata if "/api/" in link else b"<html>denied</html>",
             link,
         ),
@@ -111,3 +111,78 @@ def test_regional_page(monkeypatch):
 def test_video_hosts_do_not_become_playlist_hosts():
     with pytest.raises(ToolError, match="YouTube"):
         dl.playlist_key("https://xhamster.com/videos/test-123?list=abc")
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+def test_gallery_v2(tmp_path, monkeypatch, fallback):
+    gallery = "https://nhentai.net/g/123/"
+    endpoint = "/api/v2/galleries/123"
+    data = json.dumps(
+        {
+            "id": 123,
+            "media_id": "456",
+            "num_pages": 2,
+            "pages": [{"number": i, "path": f"galleries/456/{i}.webp"} for i in [1, 2]],
+        }
+    )
+    wrapper = json.dumps({"status": 200, "body": data})
+    page = f'<script type="application/json" data-sveltekit-fetched data-url="{endpoint}?include=related">{wrapper}</script>'
+    calls = []
+
+    def fetch(url, limit, rate, **kwargs):
+        calls.append(url)
+        if url == "https://nhentai.net" + endpoint:
+            if fallback:
+                raise comic.ReaderHTTPError(403)
+            return data.encode(), url
+        if url == gallery:
+            return page.encode(), url
+        assert kwargs["gallery"] == gallery
+        return b"RIFF0000WEBP", url
+
+    monkeypatch.setattr(comic, "fetch", fetch)
+    out = tmp_path / "book.cbz"
+    comic.archive(gallery + "?tracking=private", out, 10000, 0, lambda *_: None)
+    assert calls[0] == "https://nhentai.net" + endpoint
+    assert (gallery in calls) == fallback
+    assert calls[-2:] == [
+        f"https://i.nhentai.net/galleries/456/{n}.webp" for n in (1, 2)
+    ]
+    with ZipFile(out) as z:
+        assert z.namelist() == ["0001.webp", "0002.webp"]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "https://localhost/1.jpg",
+        "galleries/456/1t.jpg",
+        "galleries/456/2.jpg",
+        "galleries/999/1.jpg",
+    ],
+)
+def test_untrusted_gallery_paths(bad):
+    with pytest.raises(ValueError):
+        comic.gallery_links(
+            {"id": 123, "media_id": "456", "pages": [{"number": 1, "path": bad}]}, "123"
+        )
+
+
+def test_gallery_image_denied(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        comic, "pages", lambda *_: ["https://i.nhentai.net/galleries/456/1.webp"]
+    )
+
+    def denied(*args, **kwargs):
+        raise comic.ReaderHTTPError(403)
+
+    monkeypatch.setattr(comic, "fetch", denied)
+    with pytest.raises(comic.ComicError, match="Image 1 of 1 refused .*403"):
+        comic.archive(
+            "https://nhentai.net/g/123/",
+            tmp_path / "book.cbz",
+            10000,
+            0,
+            lambda *_: None,
+        )
+    assert not list(tmp_path.iterdir())
