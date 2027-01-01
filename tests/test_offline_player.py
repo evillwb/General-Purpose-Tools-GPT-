@@ -69,6 +69,7 @@ def test_csv_preview_and_run(client):
         files={"file": ("test.csv", csv)},
         data={"options": json.dumps({"library": library})},
     ).json()
+    assert data["name"] == "test"
     matched, missing = data["tracks"]
     assert matched["status"] == "in_library" and matched["track_id"] == track
     assert matched["duration_sec"] == 123.4 and missing["status"] == "ready_to_fetch"
@@ -88,7 +89,18 @@ def test_csv_preview_and_run(client):
     )
 
 
-def test_local_tagging_manifest(client):
+def test_local_tagging_manifest(client, monkeypatch):
+    from starlette.datastructures import UploadFile
+
+    seek = UploadFile.seek
+
+    async def chunked(self, *args):
+        if self.filename == "art.png":
+            self.size = None
+        return await seek(self, *args)
+
+    monkeypatch.setattr(UploadFile, "seek", chunked)
+
     from PIL import Image
 
     cover = io.BytesIO()
@@ -208,7 +220,7 @@ def test_lyric_translation_boundaries(client, monkeypatch):
 
     async def chat(self, system, user, timeout):
         assert "Malay" in system and json.loads(user) == body["lines"]
-        return '["Hai","Terima kasih"]'
+        return '\x60\x60\x60json\n["Hai","Terima kasih"]\n\x60\x60\x60'
 
     monkeypatch.setattr(AIClient, "chat", chat)
     assert client.post(path, json=body).json() == {"lines": ["Hai", "Terima kasih"]}

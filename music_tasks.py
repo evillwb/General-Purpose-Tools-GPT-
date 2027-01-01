@@ -21,6 +21,8 @@ def separate(source, *targets, shifts=0):
     model = get_model("htdemucs_6s").eval()
     data, rate = sf.read(source, dtype="float32", always_2d=True)
     x = torch.from_numpy(data.T.copy())
+    if x.shape[0] == 1:
+        x = x.repeat(2, 1)
     ref = x.mean(0)
     scale = ref.std().clamp_min(1e-7)
     device = (
@@ -178,7 +180,7 @@ def resample(x):
         t = np.arange(-48, 49)
         h = np.sinc(0.45 * t) * np.hamming(len(t))
         return np.convolve(np.pad(x, 48), h / h.sum(), "valid")[::2].astype("float32")
-    return resample_poly(x, 1, 2)
+    return resample_poly(x, 1, 2).astype("float32")
 
 
 def transcribe(source, target):

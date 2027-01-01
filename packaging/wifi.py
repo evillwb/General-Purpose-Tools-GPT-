@@ -26,5 +26,6 @@ def enable_phone(app,address,port,key):
                 <form method=post action=/pair><input name=pin type=password inputmode=numeric placeholder="Pairing code" maxlength=12 autocomplete=off required><button>Connect</button></form>''',401,headers={'Cache-Control':'no-store'})
             if request.url.path.startswith(('/api/settings','/api/ai/models')):
                 return PlainTextResponse('Change settings on the laptop.',403)
+            request.state.hub_paired=True
             return await call_next(request)
     app.add_middleware(Pair)

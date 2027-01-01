@@ -23,3 +23,7 @@ py7zr>=1.1.4,<2
 defusedxml
 rarfile
 pillow-heif
+
+cryptography>=42
+qrcode>=8.2
+lxml>=5

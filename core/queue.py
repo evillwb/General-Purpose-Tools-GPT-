@@ -273,7 +273,18 @@ class JobContext:
             raise
         stdout = out.decode("utf-8", "replace")
         if proc.returncode not in ok:
-            reason = clean(error)
+            lines = error.replace("\r\n", "\n").split("\n")
+            reason = clean(
+                "\n".join(
+                    part
+                    for line in lines
+                    for part in line.split("\r")
+                    if not re.search(
+                        r"^\s*(?:frame=|size=|\[download\]\s+\d|.*\d(?:\.\d+)?%\s*(?:\||$|of |ETA))",
+                        part,
+                    )
+                )
+            )
             log.warning("%s failed: %s", name, reason)
             detail = (
                 reason.splitlines()[-1][:200]
@@ -307,7 +318,7 @@ class JobQueue:
                 "CREATE TABLE IF NOT EXISTS recent_jobs(id TEXT PRIMARY KEY, payload TEXT, stamp REAL)"
             )
             db.execute(
-                "DELETE FROM recent_jobs WHERE stamp<? AND json_extract(payload,'$.finished') IS NOT NULL",
+                "DELETE FROM recent_jobs WHERE stamp<? AND json_valid(payload) AND json_extract(payload,'$.finished') IS NOT NULL",
                 (time.time() - MAX_AGE_SECONDS,),
             )
             for key, raw in db.execute(
@@ -315,18 +326,28 @@ class JobQueue:
             ):
                 if not _JOB_DIR.fullmatch(key):
                     continue
-                info = json.loads(raw)
+                try:
+                    info = json.loads(raw)
+                except (json.JSONDecodeError, TypeError, UnicodeError):
+                    continue
+                if not isinstance(info, dict) or not isinstance(
+                    info.get("files"), list
+                ):
+                    continue
                 folder = scratch / key
                 if folder.is_symlink():
                     continue
-                files = [
-                    FileRef(folder / name, label, hid)
-                    for name, label, hid in info.pop("files")
-                    if re.fullmatch(r"[a-f0-9]{32}(?:\.[a-zA-Z0-9]{1,8})?", name)
-                ]
+                try:
+                    files = [
+                        FileRef(folder / name, label, hid)
+                        for name, label, hid in info.pop("files")
+                        if re.fullmatch(r"[a-f0-9]{32}(?:\.[a-zA-Z0-9]{1,8})?", name)
+                    ]
+                    j = Job(key, folder=folder, files=files, **info)
+                except (TypeError, ValueError):
+                    continue
                 for f in files:
                     f.deleted = not f.path.is_file() or f.path.is_symlink()
-                j = Job(key, folder=folder, files=files, **info)
                 self.jobs[key] = j
                 if j.active:
                     j.status, j.message, j.error, j.finished = (
@@ -389,7 +410,7 @@ class JobQueue:
         try:
             if (
                 job.tool == "download"
-                and (delay := job.retry.get("start_at", 0) / 1000 - time.time()) > 0
+                and (delay := (job.retry.get("start_at") or 0) / 1000 - time.time()) > 0
             ):
                 job.message = "Scheduled · " + time.strftime(
                     "%Y-%m-%d %H:%M %Z", time.localtime(time.time() + delay)
@@ -400,10 +421,10 @@ class JobQueue:
                 self.persist(job)
                 if (
                     job.tool in LARGE
-                    and shutil.disk_usage(job.folder).free < 128 * 1024**2
+                    and shutil.disk_usage(job.folder).free < 512 * 1024**2
                 ):
                     raise ToolError(
-                        "Low disk space. Free at least 128 MiB before starting this job."
+                        "Low disk space. Free at least 512 MiB before starting this job."
                     )
                 context = JobContext(job, self.settings, self.tools)
                 await runner(context)

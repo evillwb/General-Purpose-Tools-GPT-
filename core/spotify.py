@@ -15,7 +15,7 @@ MAX_TRACKS = 3000
 
 def spotify_id(url):
     match = re.fullmatch(
-        r"https://open\.spotify\.com/playlist/([a-zA-Z0-9]{22})/?(?:\?[A-Za-z0-9_.~%=&-]{1,512})?",
+        r"https://open\.spotify\.com/(?:intl-[a-z]{2}/)?playlist/([a-zA-Z0-9]{22})/?(?:\?[A-Za-z0-9_.~%=&-]{1,512})?",
         url,
     )
     if not match:
@@ -131,7 +131,11 @@ async def preview_url(url, settings):
                     auth=auth,
                     data={"grant_type": "client_credentials"},
                 )
-                token = response.json().get("access_token")
+                token = (
+                    response.json().get("access_token")
+                    if response.status_code == 200
+                    else None
+                )
             if token:
                 base = "https://api.spotify.com/v1/playlists/" + key
                 headers = {"Authorization": "Bearer " + token}

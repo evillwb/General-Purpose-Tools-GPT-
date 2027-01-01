@@ -34,7 +34,15 @@ def sections(filename, raw):
         for i, t in enumerate(doc.tables, 1):
             yield f"Table {i}", "\n".join(c.text for row in t.rows for c in row.cells)
     elif kind in {".txt", ".md"}:
-        yield "Document", raw.decode("utf-8-sig")
+        for encoding in ("utf-8-sig", "gb18030", "cp1252"):
+            try:
+                text = raw.decode(encoding)
+                break
+            except UnicodeDecodeError:
+                pass
+        else:
+            text = raw.decode("utf-8", errors="replace")
+        yield "Document", text
     else:
         raise ValueError
 
@@ -85,18 +93,49 @@ class DocIndex:
             return db.execute("DELETE FROM docs WHERE doc_id=?", (key,)).rowcount
 
     def search(self, q, ids=None):
-        words = list(dict.fromkeys(re.findall(r"\w+", q)))[:40]
+        stop = set(
+            "a an and are as at be by do does for from how i in is it of on or that the this to was were what when where which who why with".split()
+        )
+        words = list(
+            dict.fromkeys(w for w in re.findall(r"\w+", q.lower()) if w not in stop)
+        )[:40]
         if not words or ids == []:
             return []
-        sql = "SELECT doc_id,filename,page_or_section,content,snippet(docs,4,'','',' … ',42) FROM docs WHERE docs MATCH ?"
-        args = [" OR ".join('"' + w + '"' for w in words)]
-        if ids:
-            sql += " AND doc_id IN (" + ",".join("?" for _ in ids) + ")"
-            args.extend(ids)
+        args = list(ids or [])
+        scope = " AND doc_id IN (" + ",".join("?" for _ in args) + ")" if args else ""
+        cjk = any(re.search(r"[\u3040-\u30ff\u3400-\u9fff]", w) for w in words)
+        rows = {}
         with closing(self.store._connect()) as db:
-            return [
-                dict(doc_id=k, filename=n, page_or_section=p, content=c, snippet=s)
-                for k, n, p, c, s in db.execute(
-                    sql + " ORDER BY bm25(docs) LIMIT 6", args
-                )
-            ]
+            for join in (" AND ", " OR "):
+                if cjk:
+                    terms = list(
+                        dict.fromkeys(
+                            pair
+                            for w in words
+                            for pair in (
+                                [w]
+                                if join == " AND " or len(w) < 3 or w.isascii()
+                                else [w[i : i + 2] for i in range(len(w) - 1)]
+                            )
+                        )
+                    )[:64]
+                    hits = "+".join(["(instr(lower(content),?)>0)"] * len(terms))
+                    query = f"SELECT rowid,doc_id,filename,page_or_section,content,content,({hits}) AS hits FROM docs WHERE hits>=?{scope} ORDER BY hits DESC LIMIT 6"
+                    values = [*terms, len(terms) if join == " AND " else 1, *args]
+                else:
+                    query = f"SELECT rowid,doc_id,filename,page_or_section,content,snippet(docs,4,'','',' … ',42),bm25(docs) FROM docs WHERE docs MATCH ?{scope} ORDER BY bm25(docs) LIMIT 6"
+                    values = [join.join('"' + w + '"' for w in words), *args]
+                for key, k, n, p, c, s, _ in db.execute(query, values):
+                    if cjk:
+                        i = max(
+                            0,
+                            min(c.lower().index(t) for t in terms if t in c.lower())
+                            - 65,
+                        )
+                        s = c[i : i + 240]
+                    rows[key] = dict(
+                        doc_id=k, filename=n, page_or_section=p, content=c, snippet=s
+                    )
+                if len(rows) >= 3:
+                    break
+        return list(rows.values())[:6]

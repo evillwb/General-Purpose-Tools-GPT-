@@ -88,6 +88,9 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         from routers.shuttle import cleanup
+        from routers.manga import watcher
+
+        manga_task = asyncio.create_task(watcher(app))
 
         shelf = asyncio.create_task(cleanup(store))
         sweeper = asyncio.create_task(queue.sweep_forever())
@@ -95,6 +98,9 @@ def create_app(
             yield
         finally:
             shelf.cancel()
+            manga_task.cancel()
+            await asyncio.gather(manga_task, return_exceptions=True)
+            await app.state.shares.stop()
             await asyncio.gather(shelf, return_exceptions=True)
             sweeper.cancel()
             with suppress(asyncio.CancelledError):
@@ -105,6 +111,9 @@ def create_app(
         title="GPT // General Purpose Tools", version=VERSION, lifespan=lifespan
     )
     app.state.settings = store
+    from routers.lan_share import Shares
+
+    app.state.shares = Shares()
     app.state.queue = queue
     app.state.registry = registry
     app.include_router(settings_module.router)
@@ -129,6 +138,21 @@ def create_app(
         if login and host not in {"localhost", "127.0.0.1", "::1"}:
             if request.headers.get("tailscale-user-login", "").casefold() != login:
                 return JSONResponse({"detail": "Private device access only."}, 403)
+        if request.url.path.startswith("/api/share"):
+            local = not request.client or (
+                request.client.host in {"127.0.0.1", "::1", "testclient"}
+                and host in {"127.0.0.1", "::1", "localhost", "testserver"}
+            )
+            paired = getattr(request.state, "hub_paired", False)
+            via_serve = (
+                login
+                and request.headers.get("tailscale-user-login", "").casefold() == login
+            )
+            if not (local or paired or via_serve):
+                return JSONResponse(
+                    {"detail": "Manage shares on the host or an authenticated device."},
+                    403,
+                )
         origin = request.headers.get("origin")
         if (
             origin
@@ -200,6 +224,8 @@ def create_app(
                     ("rate_kib", 16384),
                     ("start_at", int(time.time() * 1000) + 30 * 86400000),
                 ):
+                    if key in params and params[key] is None:
+                        params[key] = 0
                     value = params.get(key, 0)
                     if type(value) is not int or not 0 <= value <= limit:
                         raise ToolError(
@@ -275,18 +301,24 @@ def create_app(
         return describe(find_job(job_id))
 
     @app.get("/api/jobs/{job_id}/events")
-    async def events(job_id: str):
+    async def events(job_id: str, request: Request):
         from fastapi.responses import StreamingResponse
 
         job = find_job(job_id)
 
         async def stream():
             previous = None
-            while True:
+            clock = asyncio.get_running_loop().time
+            last = clock()
+            while not await request.is_disconnected():
                 state = describe(job)
                 if state != previous:
                     yield "data: " + json.dumps(state) + "\n\n"
                     previous = state
+                    last = clock()
+                elif clock() - last >= 15:
+                    yield ": keepalive\n\n"
+                    last = clock()
                 if not job.active:
                     break
                 await asyncio.sleep(0.4)
@@ -336,8 +368,19 @@ def create_app(
                     s.strip() for s in str(params["url"]).splitlines() if s.strip()
                 )
             )
+            if not isinstance(failed, list) or not all(
+                type(i) is int and 0 <= i < len(links) for i in failed
+            ):
+                raise HTTPException(409, "Invalid retry selection.")
             params["url"] = "\n".join(links[i] for i in failed)
-            if params.get("item_presets"):
+            choices = params.get("item_presets")
+            if choices is not None and (
+                not isinstance(choices, list) or len(choices) != len(links)
+            ):
+                raise HTTPException(
+                    409, "Retry formats changed. Review the links again."
+                )
+            if choices:
                 params["item_presets"] = [params["item_presets"][i] for i in failed]
         key, folder = queue.new_folder()
         return describe(

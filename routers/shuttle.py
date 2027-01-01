@@ -114,7 +114,8 @@ def upload(request: Request, file: UploadFile):
     return {"id": key}
 
 
-@router.api_route("/files/{key}", methods=["GET", "DELETE"])
+@router.get("/files/{key}")
+@router.delete("/files/{key}")
 def file_action(request: Request, key: str):
     with storage(request.app.state.settings) as (db, folder):
         row = db.execute(

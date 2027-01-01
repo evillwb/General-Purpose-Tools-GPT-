@@ -205,7 +205,7 @@ html[data-theme=light] :is(.source,.card b,h1,h2,h3,.finder kbd,.tile b,.brand){
   <button id="open-settings">Settings</button>
 </header>
 <main>
-  <div class="row" id="daily"><button id="ask-docs">Ask Your Docs</button>
+  <div class="row" id="daily"><button id="ask-docs">Ask Your Docs</button><button id="clip-article">Clip article</button><button id="lan-share">LAN share</button>
     <input id="drop-text" class="grow" maxlength="16000" placeholder="Quick Drop · Paste a link or note" aria-label="Quick Drop">
     <button id="drop-add" title="Save for 24 hours">Drop · 24h</button><button id="drop-open">Inbox</button>
   </div>
@@ -684,6 +684,153 @@ function orderEditor(field) {
   return {wide: true, el, setPreview, get: () => order.join(', ') || 'none'};
 }
 
+function onTask(status,run){
+  return async event=>{
+    const button=event.currentTarget;
+    button.disabled=true;
+    status.textContent='Working…';
+    try{await run()}catch(error){status.textContent=error.message}
+    finally{button.disabled=false}
+  }
+}
+$('#clip-article').onclick=()=>{
+  const link=h('input',{type:'url',placeholder:'https://…',maxLength:4096}),
+    format=h('select',{},['markdown','pdf','html','epub'].map(value=>h('option',{value},value.toUpperCase()))),
+    index=h('input',{type:'checkbox'}),status=h('p',{role:'status'});
+  openDialog('Clip an article',h('label',{},'Public article URL',link),
+    h('label',{},'Save as',format),h('label',{class:'check'},index,'Also index in Ask Your Docs'),
+    h('button',{class:'main',onclick:onTask(status,async()=>{
+      const response=await fetch('/api/clipper/clip',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:link.value.trim(),format:format.value,index_in_study:index.checked})});
+      if(!response.ok)throw Error((await response.json()).detail||'Could not clip page.');
+      const href=URL.createObjectURL(await response.blob());
+      h('a',{href,download:'article.'+(format.value==='markdown'?'md':format.value)}).click();
+      setTimeout(()=>URL.revokeObjectURL(href),60000);
+      status.textContent=index.checked?'Article prepared and added to Study.':'Article prepared.';
+    })},'Clip & save'),status)
+};
+function watchManga(){
+  const path='/api/manga/watched',name=h('input',{placeholder:'Series title',maxLength:160}),
+    link=h('input',{type:'url',placeholder:'Public HTTPS series page'}),
+    chapter=h('input',{type:'number',placeholder:'Only after chapter…',min:0,step:'any'}),
+    auto=h('input',{type:'checkbox'}),rows=h('div'),status=h('p',{role:'status'});
+  async function refresh(){
+    const series=await api(path);
+    rows.replaceChildren(...series.map(item=>{
+      const url=path+'/'+item.id;
+      return h('div',{class:'box'},h('strong',{},item.title),h('span',{class:'badge'},item.error||(item.last_checked_at?item.new_count+' new · latest '+item.last_chapter:'Unchecked')),
+        h('p',{class:'muted'},(item.auto_cbz?'Auto CBZ · ':'Manual · ')+(item.last_checked_at?new Date(item.last_checked_at*1000).toLocaleString():'No checks yet')),
+        h('div',{class:'row'},h('button',{onclick:onTask(status,()=>check(url+'/sync'))},'Check for new chapters'),
+          item.new_count?h('button',{onclick:onTask(status,()=>check(url+'/sync?download=true'))},'Queue next 10 as CBZ'):null,
+          h('button',{onclick:onTask(status,async()=>{await api(url,{method:'DELETE'});await refresh();status.textContent='Removed.'})},'Unwatch')))
+    }))
+  }
+  async function check(url){
+    const results=[].concat(await api(url,{method:'POST'}));
+    for(const r of results)for(const id of r.job_ids||[])track(await api('/api/jobs/'+id));
+    await refresh();
+    status.textContent=results.map(r=>r.error||r.title+' · '+r.queued+' queued, '+r.new_count+' remaining').join(' / ')||'Add a series first.';
+  }
+  const panel=h('details',{},h('summary',{},'Watched Manga'),h('small',{},'Public chapter links only. Leave the chapter blank to include older chapters. Check only series you may download.'),
+    name,link,chapter,h('label',{class:'check'},auto,'Auto-check every six hours while Hub runs and queue up to ten new chapters per check'),
+    h('div',{class:'row'},h('button',{onclick:onTask(status,async()=>{
+      await postJSON(path,{title:name.value.trim(),url:link.value.trim(),last_chapter:chapter.value,auto_cbz:auto.checked});
+      name.value=link.value=chapter.value='';auto.checked=false;await refresh();status.textContent='Series added.';
+    })},'Watch series'),h('button',{onclick:onTask(status,()=>check(path+'/sync-all'))},'Check all')),status,rows);
+  panel.ontoggle=()=>{if(panel.open)refresh().catch(e=>status.textContent=e.message)};
+  return panel
+}
+function shareButton(ref){
+  return h('button',{onclick:()=>openShares(ref)},'Quick LAN Share (QR)')
+}
+$('#lan-share').onclick=()=>openShares({});
+function openShares(ref){
+  const path='/api/share',upload=h('input',{type:'file'}),ttl=h('input',{type:'number',min:5,max:60,value:15}),
+    count=h('input',{type:'number',min:1,max:100,value:1}),pin=h('input',{type:'password',inputMode:'numeric',maxLength:6,autocomplete:'off',placeholder:'Optional 4–6 digits'}),
+    list=h('div'),status=h('p',{role:'status'}),preview=h('div'),useFile=!ref.job_id&&!ref.drop_id;
+  let current,interval;
+  function revoke(item){
+    return h('button',{onclick:onTask(status,async()=>{
+      await api(path+'/'+item.token,{method:'DELETE'});await refresh();status.textContent='Revoked.'
+    })},'Revoke now')
+  }
+  async function refresh(){
+    const active=await api(path);
+    list.replaceChildren(...active.filter(x=>x.token!==current?.token).map(x=>h('div',{class:'row'},h('span',{},x.name+' · '+x.remaining+' left · expires '+new Date(x.expires_at*1000).toLocaleTimeString()),revoke(x))));
+    if(current&&!active.some(x=>x.token===current.token)){
+      clearInterval(interval);current=null;preview.replaceChildren();status.textContent='Share ended.'
+    }
+  }
+  const submit=onTask(status,async()=>{
+    const args={...ref,ttl_minutes:+ttl.value,max_downloads:+count.value,pin:pin.value};
+    if(current)throw Error('Revoke the current link before creating another.');
+    if(useFile){
+      if(!upload.files[0])throw Error('Choose one file.');
+      const data=new FormData();for(const [k,v] of Object.entries(args))data.append(k,v);data.append('file',upload.files[0]);
+      current=await api(path+'/create',{method:'POST',body:data});
+    }else current=await postJSON(path+'/create',args);
+    pin.value='';status.textContent='';
+    const clock=h('strong',{}),item=current;
+    preview.replaceChildren(h('img',{src:item.qr_svg_or_png,alt:'Scan to download '+item.name,style:'display:block;width:240px;max-width:100%;margin:auto'}),h('p',{style:'overflow-wrap:anywhere'},item.url),
+      h('div',{class:'row'},clock,h('button',{onclick:e=>copyText(item.url,e.currentTarget)},'Copy link'),revoke(item)));
+    clearInterval(interval);
+    function tick(){
+      if(!preview.isConnected||!$('#dialog').open){clearInterval(interval);return}
+      const s=Math.max(0,Math.ceil(item.expires_at-Date.now()/1000));
+      clock.textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0')+' remaining'+(item.pin_required?' · PIN required':'');
+      if(s%5===0)refresh().catch(e=>status.textContent=e.message)
+    }
+    interval=setInterval(tick,1000);tick();await refresh();
+  });
+  openDialog('Quick LAN Share (QR)',h('p',{},'Use trusted Wi-Fi only. This temporary HTTP link is unencrypted. Anyone with the link and optional PIN can download this file until it expires.'),
+    useFile?upload:h('small',{},'Share this item as a single file.'),
+    h('div',{class:'row'},h('label',{},'Minutes',ttl),h('label',{},'Download limit',count),h('label',{},'PIN',pin)),
+    h('button',{class:'main',onclick:submit},'Create QR code'),status,preview,h('h3',{},'Other active shares'),list);
+  refresh().catch(e=>status.textContent=e.message)
+}
+
+function backupCard(){
+ const pass=h('input',{type:'password',autocomplete:'new-password',placeholder:'At least 8 characters'}),
+ file=h('input',{type:'file',accept:'.gpthub'}),status=h('p',{role:'status'});
+ const run=fn=>async e=>{
+ const btn=e.currentTarget;btn.disabled=true;
+ try{if(pass.value.length<8)throw Error('Use at least 8 characters.');status.textContent='Working…';await fn()}
+ catch(error){status.textContent=error.message}finally{btn.disabled=false}};
+ return h('details',{class:'glass'},h('summary',{},'Encrypted Backup & Restore'),
+ h('p',{},'Host only. Saves credentials, preferences, documents, inbox and shared library data. Media files, temporary jobs and browser storage stay on this device. Keep the password safe.'),
+ h('label',{},'Passphrase',pass),h('button',{onclick:run(async()=>{
+ const r=await fetch('/api/backup/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({passphrase:pass.value})});
+ if(!r.ok)throw Error((await r.json()).detail||'Backup failed.');
+ const href=URL.createObjectURL(await r.blob());h('a',{href,download:'Hub.gpthub'}).click();setTimeout(()=>URL.revokeObjectURL(href),60000);status.textContent='Backup prepared.';pass.value='';
+ })},'Export encrypted backup'),file,h('button',{onclick:run(async()=>{
+ if(!file.files.length)throw Error('Select a .gpthub file.');
+ if(!confirm('Replace saved Hub data with this trusted backup? A recovery database will remain in the data folder.')){status.textContent='';return}
+ const f=new FormData();f.append('file',file.files[0]);f.append('passphrase',pass.value);
+ const data=await api('/api/backup/import',{method:'POST',body:f});pass.value='';status.textContent='Restored. Reopen Hub. Previous database: '+data.previous;
+ })},'Restore backup'),status)
+}
+function stampLibrary(use,getImage){
+ const path='/api/pdf/stamps',list=h('div',{class:'row'}),note=h('small',{role:'status'}),
+ name=h('input',{placeholder:'Stamp name',maxLength:70}),words=h('input',{placeholder:'Text or date prefix',maxLength:100}),
+ upload=h('input',{type:'file',accept:'image/png'});
+ const action=fn=>async()=>{try{note.textContent='';await fn()}catch(e){note.textContent=e.message}};
+ const paint=item=>{
+ if(item.image)return item.image;
+ const c=document.createElement('canvas'),pen=c.getContext('2d'),label=[item.text,item.kind==='date'?new Date().toLocaleDateString():''].join(' ').trim();
+ pen.font='bold 44px sans-serif';c.width=Math.ceil(pen.measureText(label).width)+20;c.height=75;
+ pen.font='bold 44px sans-serif';pen.fillText(label,10,53);return c.toDataURL()
+ };
+ async function refresh(){
+ list.replaceChildren(...(await api(path)).map(item=>h('span',{},h('button',{onclick:action(()=>use(paint(item)))},item.name),h('button',{'aria-label':'Delete '+item.name,onclick:action(async()=>{if(confirm('Delete '+item.name+'?')){await api(path+'/'+item.id,{method:'DELETE'});await refresh()}})},'×'))))}
+ const save=kind=>action(async()=>{
+ let image='';
+ if(kind==='signature'){image=getImage();if(!image)throw Error('Draw and choose Use this signature first.')}
+ if(kind==='image'){const file=upload.files[0];if(!file||file.size>1400000)throw Error('Choose a small PNG.');image=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('Cannot read image.'));reader.readAsDataURL(file)})}
+ const item=await postJSON(path,{kind,name:name.value.trim()||kind,image,text:words.value});await refresh();await use(paint(item));note.textContent='Saved. Tap the page to place it.'
+ });
+ action(refresh)();
+ return h('details',{},h('summary',{},'Saved signatures, initials and stamps'),list,name,h('button',{onclick:save('signature')},'Save current signature or initials'),upload,h('button',{onclick:save('image')},'Save PNG'),words,h('button',{onclick:save('text')},'Save text'),h('button',{onclick:save('date')},'Save today’s date'),note)
+}
+
 function signaturePad(use) {
   const pad = h('canvas', {class: 'pad', width: 900, height: 300, 'aria-label': 'Signature drawing area'});
   const pen = pad.getContext('2d');
@@ -845,7 +992,7 @@ function pageEditor(field) {
   new ResizeObserver(draw).observe(stage);
   pick(tool);
   return {wide: true, setPreview, get: () => items.map(({_image, ...item}) => item),
-    el: h('div', {class: 'field'}, h('b', {}, field.label), mode === 'sign' ? signaturePad(setStamp) : null, note, bar, stage)};
+    el: h('div', {class: 'field'}, h('b', {}, field.label), mode === 'sign' ? [signaturePad(setStamp),stampLibrary(setStamp,()=>stamp?.source)] : null, note, bar, stage)};
 }
 
 function makeFields(tool, saved = {}, live = true) {
@@ -1055,7 +1202,7 @@ function openDownloader(tool) {
   const comic=h('details',{},h('summary',{},'Manga downloader · CBZ'),
     h('p',{},'Paste a public gallery or chapter link above. For MangaFire use a /read/ link. Up to 500 pages and 512 MiB per chapter. Script-only or protected readers are unsupported. Only save chapters with permission.'),
     h('button',{onclick:()=>{format.value='comic';describe();options.open=true;}},'Choose CBZ format'));
-  openDialog(tool.name,link,description,options,comic,h('details',{},h('summary',{},'Watched playlists'),
+  openDialog(tool.name,link,description,options,comic,watchManga(),h('details',{},h('summary',{},'Watched playlists'),
     h('button',{onclick:async()=>{try{await postJSON(endpoint,{url:input.value.trim()});await update()}catch(e){result.textContent=e.message}}},'Watch pasted playlist'),watched),review,h('div',{class:'row'},run,
     h('button',{onclick:load},'Load playlist')),result);
 }
@@ -1216,7 +1363,7 @@ function jobView(job) {
     job.status === 'done' ? h('div', {class: 'row'},
       batchActions(job),
       data.studio ? h('button',{class:'main',onclick:()=>practice(job)},'Open practice studio') : null,
-      job.files.slice(0, 12).map(file => h('span',{class:'file-actions'},h('a', {href: file.url, download: file.name}, `${file.name} (${bytes(file.size)})`),mediaAction(file.name,file.history_id),file.history_id?removeButton(file.history_id):null)),
+      job.files.slice(0, 12).map(file => h('span',{class:'file-actions'},h('a', {href: file.url, download: file.name}, `${file.name} (${bytes(file.size)})`),mediaAction(file.name,file.history_id),shareButton({job_id:job.id,file_index:Number(file.url.split("/").pop())}),file.history_id?removeButton(file.history_id):null)),
       job.files.length > 12 ? h('span', {class: 'muted'}, `and ${job.files.length - 12} more in the ZIP`) : null,
       job.files.length > 1 ? h('a', {href: `/api/jobs/${job.id}/zip`,download:"results.zip"}, 'Download all (ZIP)') : null,
       data.tsv ? h('button', {class: 'small', onclick: event => copyText(data.tsv, event.currentTarget)}, 'Copy TSV') : null,
@@ -1254,7 +1401,7 @@ async function poll() {
 
 /* Settings */
 async function openSettings() {
-  openDialog('Settings', h('p', {class: 'muted'}, 'Loading'));
+  openDialog('Settings',h('p',{class:'muted'},'Loading'));
   let current, health;
   try { [current, health] = await Promise.all([api('/api/settings'), api('/api/health')]); }
   catch (error) { openDialog('Settings', h('p', {class: 'bad'}, error.message)); return; }
@@ -1295,7 +1442,7 @@ async function openSettings() {
     control.value=localStorage.getItem(key)||Object.keys(choices)[0];
     return h('label',{},name,control);
   }
-  openDialog('Settings',
+  openDialog('Settings',isDesktop?h('label',{class:'check'},h('input',{type:'checkbox',checked:localStorage.getItem('tray-close')==='yes',onchange:e=>window.setTrayClose(e.target.checked)}),'Minimize to tray on close'):null,isDesktop?window.loginSetting():null,
     h('div',{class:'row'},preference('Theme','hub-theme',{dark:'Dark',light:'Light',black:'AMOLED black'}),preference('Start page','hub-home',{All:'All tools',Favorites:'Favorites'})),
     h('h3',{},'Spotify playlist metadata'),...spotify.map((input,i)=>field(['Client ID','Client secret','User access token for private playlists'][i],input)),
     h('button',{onclick:attempt(async()=>{for(const input of spotify)input.value='';await save(Object.fromEntries(spotify.map(input=>[input.name,''])));return 'Spotify credentials removed.'})},'Remove Spotify credentials'),
@@ -1308,7 +1455,7 @@ async function openSettings() {
       h('button', {onclick: attempt(async () => { await save(); const test=await api('/api/settings/test-ai',{method:'POST'}); if(!test.ok)throw Error(test.error);const found=test.models; names.replaceChildren(...found.map(value => h('option', {value}))); return `Saved. Connected, ${found.length} model(s) found.`; })}, 'Save and test AI'),
       h('button', {onclick: attempt(async () => { await save({ai_api_key: ''}); return 'API key removed.'; })}, 'Remove API key'),
       h('button', {onclick: attempt(async () => { google.value = ''; await save({google_service_account_json: ''}); return 'Google account removed.'; })}, 'Remove Google account')),
-    h('h3',{},'Downloader cookies'),h('input',{type:'file',accept:'.txt',onchange:attempt(async e=>{const form=new FormData();form.append('file',e.target.files[0]);await api('/api/settings/cookies',{method:'PUT',body:form});return 'Cookies saved.'})}),h('button',{onclick:attempt(async()=>{await api('/api/settings/cookies',{method:'DELETE'});return 'Cookies removed.'})},'Remove cookies'),note, h('h3', {}, 'Installed on the server'),
+    backupCard(),h('h3',{},'Downloader cookies'),h('input',{type:'file',accept:'.txt',onchange:attempt(async e=>{const form=new FormData();form.append('file',e.target.files[0]);await api('/api/settings/cookies',{method:'PUT',body:form});return 'Cookies saved.'})}),h('button',{onclick:attempt(async()=>{await api('/api/settings/cookies',{method:'DELETE'});return 'Cookies removed.'})},'Remove cookies'),note, h('h3', {}, 'Installed on the server'),
     h('div', {class: 'row'}, Object.entries(health.tools).map(([tool, info]) => h('span', {class: 'badge ' + (info.available ? 'good' : 'bad')}, `${tool}: ${info.available ? 'found' : 'missing'}`))),
     ...Object.entries(health.module_errors).map(([module, error]) => h('p', {class: 'bad'}, `${module}: ${error}`)));
 }
@@ -1379,7 +1526,7 @@ function inbox(immediate=false,file=null){
             status.textContent='Copied.';
           })},'Copy'):null,
           /^https?:\/\/[^\s]+$/i.test(r.text)?h('a',{href:r.text,target:'_blank',rel:'noopener noreferrer'},'Open'):null,
-          r.name?h('a',{href:url+'/file',download:r.name},r.name+' · '+bytes(r.size_bytes)):null,
+          shareButton({drop_id:r.id}),r.name?h('a',{href:url+'/file',download:r.name},r.name+' · '+bytes(r.size_bytes)):null,
           h('small',{},r.expires_at?'Expires '+new Date(r.expires_at*1000).toLocaleString():'Kept'),
           h('button',{onclick:action(async()=>{await api(url,{method:'DELETE'});await refresh()})},'Delete')));
       return row;

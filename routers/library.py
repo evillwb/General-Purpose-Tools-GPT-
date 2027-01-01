@@ -5,6 +5,7 @@ import functools
 import hashlib
 import io
 import json
+from pathlib import Path
 import os
 import re
 import shutil
@@ -48,7 +49,7 @@ def entries(request, kind):
 
 def save(request, kind, item):
     body = json.dumps(item, ensure_ascii=False)
-    if len(body.encode()) > 256000:
+    if len(body.encode()) > (2000000 if kind == "stamp" else 256000):
         raise HTTPException(413, "Entry too large.")
     with database(request) as db:
         db.execute(
@@ -312,7 +313,10 @@ async def translate(request: Request, body: Translation):
             json.dumps(body.lines, ensure_ascii=False),
             timeout=45,
         )
-        result = json.loads(answer)
+        fence = re.fullmatch(
+            r"\s*\x60{3}(?:json)?\s*(.*?)\s*\x60{3}\s*", answer, re.I | re.S
+        )
+        result = json.loads(fence[1] if fence else answer)
         if (
             not isinstance(result, list)
             or len(result) != len(body.lines)
@@ -471,7 +475,12 @@ async def spotify_preview(request: Request):
                 if len(raw) > 4 * 1024**2:
                     raise HTTPException(413, "Maximum CSV size is 4 MiB.")
                 data = dict(
-                    name="Imported playlist", cover="", tracks=spotify.exportify(raw)
+                    name=Path((upload.filename or "").replace("\\", "/")).stem.strip()[
+                        :70
+                    ]
+                    or "Imported playlist",
+                    cover="",
+                    tracks=spotify.exportify(raw),
                 )
         else:
             body = Preview.model_validate(await request.json())
@@ -554,14 +563,15 @@ async def import_tracks(request: Request):
                 body = ImportPlaylist.model_validate_json(form.get("playlist", ""))
                 if "cover" in form:
                     image = form["cover"]
-                    if (
-                        not isinstance(image, UploadFile)
-                        or not image.size
-                        or image.size > 5 * 1024**2
-                    ):
+                    raw = (
+                        await image.read(5 * 1024**2 + 1)
+                        if isinstance(image, UploadFile)
+                        else b""
+                    )
+                    if not 0 < len(raw) <= 5 * 1024**2:
                         raise HTTPException(422, "Choose cover art up to 5 MiB.")
                     cover = unique_path(folder, ".jpg")
-                    await asyncio.to_thread(prepare_cover, await image.read(), cover)
+                    await asyncio.to_thread(prepare_cover, raw, cover)
                 total = 0
                 for f in form.getlist("files"):
                     if not isinstance(f, UploadFile) or safe_suffix(f.filename) not in {

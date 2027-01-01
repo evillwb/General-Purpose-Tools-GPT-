@@ -122,6 +122,7 @@ def build():
             "ml_task.py",
             "music_tasks.py",
             "README.md",
+            "CHANGELOG.md",
             "RECOVERY.md",
             "VERIFICATION.md",
         ):

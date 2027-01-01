@@ -23,7 +23,53 @@ class Workspace : Form {
     readonly bool check;
     Process worker;
     int result=1;
-    bool closed;
+    bool closed,hideOnClose,quitting;
+    NotifyIcon hubTray;
+    void OpenHub(){
+        Show();
+        if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;
+        Activate();
+    }
+    void LoginSetting(string value){
+        const string path=@"Software\Microsoft\Windows\CurrentVersion\Run", name="GPT Hub";
+        var launcher=Environment.GetEnvironmentVariable("GPT_HUB_LAUNCHER");
+        if(check||!File.Exists(launcher))return;
+        var command="\""+launcher+"\"";
+        try{
+            using(var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(path,false)){
+                var existing=key==null?null:key.GetValue(name) as string;
+                if(value=="yes" && existing!=command &&
+                    MessageBox.Show(this,"Launch this copy of GPT Hub at Windows sign-in?\n"+launcher,
+                    name,MessageBoxButtons.YesNo)==DialogResult.Yes){
+                    using(var edit=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(path))
+                        edit.SetValue(name,command);
+                }else if(value=="no" && existing==command){
+                    using(var edit=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(path,true))
+                        edit.DeleteValue(name,false);
+                }
+            }
+            using(var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(path,false))
+                view.CoreWebView2.PostWebMessageAsString(key!=null && (key.GetValue(name) as string)==command?"login-on":"login-off");
+        }catch(Exception ex){MessageBox.Show(this,ex.Message);}
+    }
+    void TrayMode(bool enabled){
+        hideOnClose=enabled;
+        if(!enabled){if(hubTray!=null){hubTray.Dispose();hubTray=null;}return;}
+        if(hubTray!=null)return;
+        var menu=new ContextMenuStrip();
+        menu.Items.Add("Open GPT Hub",null,delegate{OpenHub();});
+        menu.Items.Add("Quick Drop Clipboard",null,delegate{
+            try{
+                string value=Clipboard.GetText();
+                if(value.Trim().Length==0||value.Length>16000){MessageBox.Show("Copy up to 16,000 characters first.");return;}
+                view.CoreWebView2.PostWebMessageAsJson(new JavaScriptSerializer().Serialize(new {drop=value}));
+            }catch(Exception ex){MessageBox.Show(ex.Message);}
+        });
+        menu.Items.Add("Toggle Phone Sharing",null,delegate{OpenHub();view.CoreWebView2.PostWebMessageAsString("phone");});
+        menu.Items.Add("Quit",null,delegate{quitting=true;Close();});
+        hubTray=new NotifyIcon{Icon=Icon,Text="GPT Hub",ContextMenuStrip=menu,Visible=true};
+        hubTray.DoubleClick+=delegate{OpenHub();};
+    }
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h,int a,ref int v,int n);
 
@@ -38,7 +84,7 @@ class Workspace : Form {
     }
     Workspace(bool testing) {
         check=testing;
-        Text="GPT  //  General Purpose Tools    5.2.25";
+        Text="GPT  //  General Purpose Tools    5.2.26";
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         BackColor=Color.FromArgb(14,16,22);
         StartPosition=FormStartPosition.CenterScreen;
@@ -50,7 +96,9 @@ class Workspace : Form {
         view.Dock=DockStyle.Fill;
         Controls.Add(view);
         Shown+=Start;
+        FormClosing+=(s,e)=>{if(!check&&!quitting&&hideOnClose&&hubTray!=null&&e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();}};
         FormClosed+=delegate{
+            TrayMode(false);
             closed=true;
             if(worker!=null){
                 try{worker.StandardInput.Close();if(!worker.WaitForExit(7500))worker.Kill();}catch{}
@@ -228,10 +276,12 @@ class Workspace : Form {
             var msg=new JavaScriptSerializer().Deserialize<Dictionary<string,string>>(e.WebMessageAsJson);
             // Leave the WebView callback before showing any native modal UI.
             await Task.Yield();
-            if(msg["action"]=="media"){
+            if(msg["action"]=="tray"){TrayMode(msg["value"]=="yes");}
+            else if(msg["action"]=="login"){LoginSetting(msg["value"]);}
+            else if(msg["action"]=="media"){
                 string message=msg["message"];
                 if(message.Length>60)return;
-                Text="GPT Hub 5.2.25  ·  "+message;
+                Text="GPT Hub 5.2.26  ·  "+message;
                 if(!message.StartsWith("Progress ") && WindowState==FormWindowState.Minimized){
                     var tray=new NotifyIcon{Icon=Icon,Text="GPT Hub",Visible=true};
                     tray.ShowBalloonTip(4000,"Media transfers",message,ToolTipIcon.Info);

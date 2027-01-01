@@ -2,7 +2,15 @@
 
 One private toolbox for a Windows laptop and Android Chrome. The Pi is an independent installation. The Windows setup has 48 registered server tools, a workflow builder, a shared shelf, five offline phone tools and local screen recording on supported desktops. The interface uses only local assets.
 
-## GPT Hub for Android 5.2.25 and Windows 5.2.25
+## Host update 5.2.26
+
+- In **Settings → Encrypted Backup & Restore** on the host, choose a passphrase of at least eight characters. Keep it safe. A .gpthub file contains a portable snapshot of credentials, preferences, presets, Quick Drop, history, watched lists, indexed documents, stamps and synced lyrics. The snapshot limit is 128 MiB before compression. Temporary jobs, downloaded files, browser storage, cookies and ML models remain separate. Restore only trusted backups. Restore replaces these tables together and leaves a pre-restore database in the data folder.
+- The Windows app can hide in the system tray when closed. **Quit** exits the app. Starting at sign-in is optional and applies to the current EXE path. Disable it before moving the EXE.
+- Open **Sign PDF** to save signatures, PNGs and text or date stamps. **Clip article** exports public articles as Markdown, HTML, EPUB or PDF and can index the text in Study.
+- **Universal Downloader → Watched Manga** checks public HTTPS series pages with static, numbered chapter links on the same host. Set a starting chapter to skip older chapters. Automatic mode checks about every six hours while Hub runs. Each check queues up to ten unseen chapters for the CBZ worker. Save finished files before job expiry. Readers that need JavaScript or authentication may not work.
+- **LAN share** creates a temporary HTTP link for one file on a private IPv4 interface. Use trusted networks only. Anyone with the link and optional PIN can download up to the chosen limit. Five bad PINs revoke the link. Active shares keep a copy in memory until revoked, used, expired or the app quits. Each file can be up to 64 MiB, or 16 MiB in light mode. Hub itself stays on its existing listener.
+
+## Published downloads for Android 5.2.25 and Windows 5.2.25
 
 [Download Windows x64 5.2.25 (264 MB ZIP)](https://codeload.github.com/evillwb/General-Purpose-Tools-GPT-/zip/refs/heads/windows-5.2.25)
 
@@ -88,19 +96,7 @@ The [offline media editor](media/ANDROID-5.2.md#edit-audio-and-video-offline) tr
 
 The [standalone Android downloader](media/ANDROID-5.2.md) checks and saves supported public HTTPS links directly on the phone. Review playlist entries in groups of ten, then save selected media to an offline playlist or chosen folder.
 
-## 5.1.5 recovery build
-
-Read the [installation and recovery guide](RECOVERY.md) for the integrated Windows and Android packages. The dashboard now includes **Media library** and a **Save offline** action on available downloads. The Android app combines the offline library, the supplied 5.1.1 phone utilities and a paired laptop dashboard.
-
-The following 4.9 notes describe the server and dashboard used as the recovery baseline. For build details, see [Windows packaging](packaging/README.md) and [Android and media builds](media/README.md).
-
-## Changes in 4.9
-
-- **Anime Downloader** supports up to ten consecutive episodes per job. Set Last episode to zero for one. Review the release for each episode when multiple versions match. Subtitles (SRT) downloads separate captions where available. Captions burned into a video cannot be separated with this preset.
-- **Screen recorder** uses the system picker and records video without audio on supported desktops. Stop to preview and save WebM locally. Closing discards unsaved video. The recorder stops at about 200 MB or 15 minutes.
-- **Compress images** targets a KiB limit per still image. The tool reduces quality first and scales dimensions when necessary. **File converter** handles batch conversion between image formats, video formats, audio formats and video to audio.
-- Press **?** for shortcuts. Search history by filename and date, filter by availability and sort by size or time. Retry failed downloads from the current window. Retry inputs stay in memory for up to 30 recent downloader jobs and are lost on reload.
-- The previous guitar transcription accuracy issue is still open.
+[Earlier release notes](CHANGELOG.md)
 
 ## Start here on this laptop
 
@@ -170,7 +166,7 @@ Omit both switches for the smaller development setup. For runtime only install `
 | GPT_HUB_TRACK_MINUTES | 10 |
 | GPT_HUB_WHISPER, GPT_HUB_WHISPER_DEVICE | tiny and cpu |
 
-Use absolute paths for overrides. Credentials, uploaded cookies and clipboard data are local **unencrypted** data. Protect the account and storage. Exclude data, tmp and environments from transfers. Settings returns secret indicators only. Changing AI endpoints removes the old key. Local AI needs a running OpenAI-compatible service and a model. Selecting an external provider sends requested content to it. Google Sheets requires the optional packages and a service account with access to the destination. The service worker caches only the interface and local libraries.
+Use absolute paths for overrides. Windows DPAPI encrypts AI keys, Spotify credentials and Google service account JSON for the current Windows user. On other systems those credentials are stored locally in plaintext. Cookies and clipboard data are unencrypted on disk. Protect the account and storage. Exclude data, tmp and environments from transfers. Settings returns secret indicators only. Changing AI endpoints removes the old key. Local AI needs a running OpenAI-compatible service and a model. Selecting an external provider sends requested content to it. Google Sheets requires the optional packages and a service account with access to the destination. The service worker caches only the interface and local libraries.
 
 Job files expire about 30 minutes after completion. SQLite retains recent job metadata. Restart marks unfinished jobs interrupted. Failed or interrupted downloader jobs retain links and options for retry until job expiry. Avoid entering confidential links. Cleanup runs while the hub is active. The shelf survives restarts until expiry. PDFs signed here contain an image, not a certificate signature. Check important redactions and validate archival conformance separately.
 
@@ -180,16 +176,6 @@ See [Windows verification](VERIFICATION.md) and [Pi setup](systemd/README.md). A
 
 Local browser dependencies are pdf-lib 1.17.1 and qrcode-generator 1.4.4. Their notices are included with the static assets.
 
-## Known issue with Guitar & Stem Studio
-
-Some recordings produce inaccurate or empty guitar tabs. The 4.0.3 Windows package omits Basic Pitch weights and ONNX Runtime. Without a connected ML environment it can estimate just one pitch at a time from the entire mix. Stem separation can also fail silently. This issue is open. For now, try an isolated guitar recording, set BPM manually and check the output against the recording. Future work should compare known notes and chords, check the model and stem actually used, and report empty transcriptions clearly.
-
-## Windows desktop in 4.9.0
-
-Open GPT-Hub-4.9.0.exe. The Windows Forms window uses the installed Microsoft Edge WebView2 Runtime to display the same 56 tiles as the dashboard. The desktop engine processes requests over private pipes. There is no browser tab, URL to open, or listening server during normal desktop use. Settings, PDF editors and forms, workflows, the practice player, the clipboard and shelf, the five device tools and download history are in this window. Click a result to save it before it expires. Desktop favorites stay in the app profile. Workflow presets sync through the active Hub.
-
-Phone sharing is off by default. Choose Phone sharing, select a trusted private network, and enable it to get a temporary address and pairing code. Stop sharing from the same control. The phone connection uses unencrypted HTTP and paired devices can access jobs and history. Use Settings to connect the optional ML environment and restart. Desktop webpage printing fetches public page assets without a listening proxy. It requires Chrome or Edge and may omit interactive content. Desktop download clips are cut after retrieval, so the full source must fit the size limit.
-
 ## Download history
 
-Starting with 4.0.4 the Hub keeps a local SQLite history of completed downloader files, including filenames, sizes and completion dates. History stores a hash of the source identifier. Retry links are stored separately with recent jobs. The list is shared by devices connected to that Hub. Temporary results expire after 30 minutes. Use History to delete a single item, a calendar day in server time, or the entire list. Deletion also removes the corresponding temporary output if available. Copies saved to another folder or device are unaffected. Earlier versions did not save a history.
+The Hub keeps a local SQLite history of completed downloader files, including filenames, sizes and completion dates. History stores a hash of the source identifier. Retry links are stored separately with recent jobs. The list is shared by devices connected to that Hub. Temporary results expire after 30 minutes. Use History to delete a single item, a calendar day in server time, or the entire list. Deletion also removes the corresponding temporary output if available. Copies saved to another folder or device are unaffected. Earlier versions did not save a history.

@@ -35,3 +35,42 @@ def reveal(value):
         if value.startswith("dpapi:")
         else value
     )
+
+
+# Version 1 fixes the KDF cost, salt and nonce lengths. Authenticate the whole header.
+MAGIC = b"GPTHUB\x01"
+
+
+def _key(password, salt):
+    from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+    from cryptography.hazmat.primitives.hashes import SHA256
+
+    if not isinstance(password, str) or not 8 <= len(password) <= 1024:
+        raise ValueError("Use 8–1024 characters.")
+    return PBKDF2HMAC(
+        algorithm=SHA256(), length=32, salt=salt, iterations=600000
+    ).derive(password.encode())
+
+
+def encrypt(data, password):
+    import os
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    salt, nonce = os.urandom(16), os.urandom(12)
+    header = MAGIC + salt + nonce
+    return header + AESGCM(_key(password, salt)).encrypt(nonce, data, header)
+
+
+def decrypt(data, password):
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from cryptography.exceptions import InvalidTag
+
+    n = len(MAGIC)
+    if not data.startswith(MAGIC) or len(data) < n + 44:
+        raise ValueError
+    try:
+        return AESGCM(_key(password, data[n : n + 16])).decrypt(
+            data[n + 16 : n + 28], data[n + 28 :], data[: n + 28]
+        )
+    except InvalidTag as exc:
+        raise ValueError from exc

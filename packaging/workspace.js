@@ -7,6 +7,31 @@
     event.preventDefault();
     send({action:'save',path:link.pathname,name:link.download || 'results.zip'});
   });
+  window.loginSetting=()=>{
+    const input=h('input',{type:'checkbox',id:'login-setting',disabled:true,
+      onchange:e=>send({action:'login',value:e.target.checked?'yes':'no'})});
+    send({action:'login',value:'read'});
+    return h('label',{class:'check'},input,'Launch this copy at Windows sign-in');
+  };
+  window.setTrayClose=enabled=>{
+    const value=enabled?'yes':'no';
+    localStorage.setItem('tray-close',value);send({action:'tray',value});
+  };
+  window.setTrayClose(localStorage.getItem('tray-close')==='yes');
+  window.chrome.webview.addEventListener('message',async ({data})=>{
+    try{
+      if(data==='login-on'||data==='login-off'){
+        const input=$('#login-setting');
+        if(input){input.checked=data==='login-on';input.disabled=false}
+      }else if(data==='phone'){
+        const state=await api('/api/desktop/phone');
+        if(state.url)await phone('','DELETE');else await phone();
+      }else if(typeof data?.drop==='string'){
+        await postJSON('/api/quick-drop',{text:data.drop,expire_24h:true});
+        send({action:'media',message:'Clipboard saved to Quick Drop'});
+      }
+    }catch(e){alert(e.message)}
+  });
   const sharing = h('button',{id:'desktop-share',onclick:()=>phone()},'Phone sharing');
   $('#open-settings').before(sharing);
   function updateWindows(){
