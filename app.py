@@ -193,6 +193,18 @@ def create_app(
                         [("files", form.get(key)) for key in ("old_pdf", "new_pdf")]
                     )
                 files = await save_uploads(form, folder)
+            if tool.id == "download":
+                import time
+
+                for key, limit in (
+                    ("rate_kib", 16384),
+                    ("start_at", int(time.time() * 1000) + 30 * 86400000),
+                ):
+                    value = params.get(key, 0)
+                    if type(value) is not int or not 0 <= value <= limit:
+                        raise ToolError(
+                            "Choose a valid speed limit and start time within 30 days."
+                        )
             tool.check_files(files)
         except ToolError as exc:
             shutil.rmtree(folder, ignore_errors=True)
@@ -214,6 +226,8 @@ def create_app(
                     "preset",
                     "item_presets",
                     "max_mb",
+                    "rate_kib",
+                    "start_at",
                     "start",
                     "end",
                     "subtitles",
@@ -314,6 +328,7 @@ def create_app(
         if not job.retry or job.active:
             raise HTTPException(409, "No retry available.")
         params = job.retry.copy()
+        params.pop("start_at", None)
         failed = job.data.get("failed_links")
         if failed:
             links = list(

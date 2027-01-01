@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 from unittest.mock import patch
 
-apk = Path(__file__).resolve().parents[1] / ".build/release/GPT-Hub-5.2.22.apk"
+apk = Path(__file__).resolve().parents[1] / ".build/release/GPT-Hub-5.2.24.apk"
 with TemporaryDirectory() as directory, ZipFile(apk) as package:
     os.chdir(directory)
     root = Path(directory)
@@ -79,6 +79,15 @@ with TemporaryDirectory() as directory, ZipFile(apk) as package:
         )
     assert run.failure(TimeoutError("timed out"))["retry"]
 
+    with patch.dict(os.environ, {"HUB_RATE": "256"}):
+        settings = run.options(directory, "1080", "https://youtube.com/watch?v=fixture")
+        assert (
+            settings["ratelimit"] == 262144 and settings["check_formats"] == "selected"
+        )
+        assert "check_formats" not in run.options(
+            directory, "1080", "https://notyoutu.be/"
+        )
+    assert "expired" in run.failure(Exception("HTTP Error 410"))["error"]
     public_page = "https://www.pornhub.com/view_video.php?viewkey=abc123"
     assert "check_formats" not in run.options(
         directory, "1080", "https://pornhub.com.example.org/view_video.php"

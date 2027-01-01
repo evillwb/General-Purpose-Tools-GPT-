@@ -12,6 +12,11 @@ import java.lang.ref.WeakReference;
 public final class Playback extends Service {
   static WeakReference<Main> owner = new WeakReference<>(null);
   private MediaSession session;
+  private final BroadcastReceiver unplugged = new BroadcastReceiver() {
+    @Override public void onReceive(Context context, Intent intent) {
+      if (android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())) command("pause");
+    }
+  };
   private static final String CHANNEL = "hub-playback";
   @Override public IBinder onBind(Intent intent) { return null; }
   @Override public void onCreate() {
@@ -25,6 +30,9 @@ public final class Playback extends Service {
       @Override public void onSkipToNext() { command("next"); }
       @Override public void onSkipToPrevious() { command("previous"); }
     });
+    IntentFilter filter = new IntentFilter(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+    if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(unplugged, filter, Context.RECEIVER_NOT_EXPORTED);
+    else registerReceiver(unplugged, filter);
     session.setActive(true);
   }
   void command(String action) {
@@ -66,6 +74,7 @@ public final class Playback extends Service {
   @Override public void onDestroy(){
     session.release();
     getSystemService(NotificationManager.class).cancel(108);
+    unregisterReceiver(unplugged);
     super.onDestroy();
   }
 }

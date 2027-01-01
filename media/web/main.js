@@ -1,3 +1,4 @@
+import { watchTools, validMarks } from './watch.js';
 import { parseLyrics } from './lyrics.js';
 import { openPlaylistZip } from './playlist-zip.js';
 import {
@@ -151,8 +152,19 @@ function write(...changes) {
     }
   });
 }
+const covers = new Map();
+function albumKey(s) {
+  return s?.artist?.trim() && s.album?.trim()
+    ? JSON.stringify([s.artist.trim(), s.album.trim()]).normalize('NFKC').toLowerCase()
+    : null;
+}
+function artFor(s) {
+  return s?.art || covers.get(albumKey(s));
+}
 async function refresh() {
   [songs, lists] = await Promise.all([read('songs'), read('lists')]);
+  covers.clear();
+  for (const song of songs) if (song.art && albumKey(song)) covers.set(albumKey(song), song.art);
   songIndex = new Map(songs.map((s) => [s.id, s]));
   render();
 }
@@ -341,7 +353,11 @@ function newList(first, { group, initial = '', created, rename, copy } = {}) {
         const template = rename || copy;
         const list = template && (await read('lists', template.id));
         if (template && !list) throw Error('Playlist no longer available.');
-        await write(['lists', id, { id, name, ids: list?.ids || group || (first ? [first] : []) }]);
+        await write([
+          'lists',
+          id,
+          { ...list, id, name, ids: list?.ids || group || (first ? [first] : []) },
+        ]);
         dialog.close();
         await refresh();
         if (created) created(id);
@@ -529,6 +545,7 @@ function remember() {
   }
 }
 function stop() {
+  watch.reset();
   clearDeck();
   native?.playback?.('', '', false);
   remember();
@@ -867,15 +884,28 @@ for (let i = 0; i < 5; i++)
   preferenceValues['hub-band-' + i] = Array.from({ length: 19 }, (_, n) => String(n - 9));
 async function profileBackup() {
   const preferences = {};
-  for (const key of [...Object.keys(preferenceValues), 'hub-stars', 'hub-pins']) {
+  for (const key of [
+    ...Object.keys(preferenceValues),
+    'hub-stars',
+    'hub-pins',
+    'hub-shortcuts',
+    'hub-rate',
+  ]) {
     const value = localStorage.getItem(key);
     if (value !== null) preferences[key] = value;
   }
   await saveProfile({
     format: 'hub-playlists-v1',
     preferences,
-    lists: lists.map(({ name, ids }) => ({ name, ids })),
-    tracks: songs.map(({ id, plays, lastPlayed, favorite }) => ({ id, plays, lastPlayed, favorite })),
+    lists: lists.map(({ name, ids, folder, missing }) => ({ name, ids, folder, missing })),
+    tracks: songs.map(({ id, plays, lastPlayed, favorite }) => ({
+      id,
+      plays,
+      lastPlayed,
+      favorite,
+      resume: Number(localStorage.getItem(id)) || 0,
+      marks: validMarks(JSON.parse(localStorage.getItem('hub-marks-' + id) || '[]')),
+    })),
   });
 }
 async function profileRestore(file) {
@@ -883,11 +913,17 @@ async function profileRestore(file) {
   const data = JSON.parse(await file.text());
   if (data.format !== 'hub-playlists-v1' || !data.preferences || !Array.isArray(data.tracks))
     throw Error('Choose a Hub profile.');
-  const { ready } = await previewImport(file, songs);
+  const { ready, skipped } = await previewImport(file, songs);
   const settings = [];
   for (const [k, v] of Object.entries(data.preferences)) {
     if (typeof v !== 'string') continue;
-    if (['hub-pins', 'hub-stars'].includes(k)) {
+    if (k === 'hub-shortcuts' && /^[\w-]{1,40}(,[\w-]{1,40}){0,20}$/.test(v)) settings.push([k, v]);
+    else if (
+      k === 'hub-rate' &&
+      ['0', '256', '512', '1024', '2048', '4096', '8192', '16384'].includes(v)
+    )
+      settings.push([k, v]);
+    else if (['hub-pins', 'hub-stars'].includes(k)) {
       const pins = JSON.parse(v);
       if (
         Array.isArray(pins) &&
@@ -899,13 +935,20 @@ async function profileRestore(file) {
       settings.push([k, v]);
   }
   const names = new Set(lists.map((l) => l.name.toLowerCase()));
-  const changes = ready.map(({ name, ids }) => {
+  const changes = ready.map(({ name, ids, folder, missing }) => {
     const id = randomId();
-    return ['lists', id, { id, ids, name: uniqueName(name, names) }];
+    return ['lists', id, { id, ids, folder, missing, name: uniqueName(name, names) }];
   });
+  let matched = 0;
   for (const r of data.tracks) {
+    if (!r || typeof r.id !== 'string') continue;
     const song = songById(r.id);
     if (!song) continue;
+    matched++;
+    if (Number.isFinite(r.resume) && r.resume >= 0 && r.resume < 1e7)
+      settings.push([song.id, String(r.resume)]);
+    if (Array.isArray(r.marks))
+      settings.push(['hub-marks-' + song.id, JSON.stringify(validMarks(r.marks))]);
     const valid = (n) => (Number.isSafeInteger(n) && n > 0 ? n : 0);
     changes.push([
       'songs',
@@ -915,7 +958,12 @@ async function profileRestore(file) {
   }
   if (
     !confirm(
-      'Restore preferences and listening history for matching files and add ' +
+      matched +
+        ' matching files · ' +
+        (data.tracks.length - matched) +
+        ' unavailable · ' +
+        skipped +
+        ' playlist entries skipped. Restore preferences, bookmarks, positions and listening history and add ' +
         ready.length +
         ' playlists?',
     )
@@ -1347,8 +1395,8 @@ async function importArchive(file) {
 async function restore(file) {
   const { ready, skipped } = await previewImport(file, songs);
   const names = new Set(lists.map((x) => x.name.toLowerCase()));
-  const additions = ready.map(({ name, ids }) => {
-    return { id: randomId(), name: uniqueName(name, names), ids };
+  const additions = ready.map(({ name, ids, folder, missing }) => {
+    return { id: randomId(), name: uniqueName(name, names), ids, folder, missing };
   });
   modal(
     text('h2', 'Review playlists'),
@@ -1400,10 +1448,41 @@ function playlistBrowser(tools, content) {
     btn('Import playlist', () => picker.click()),
   );
   if (lists.length) tools.append(btn('Back up playlists', () => backup(lists)));
-  if (lists.length) tools.append(field);
+  const folder = el(
+    'select',
+    {},
+    el('option', { value: '*' }, 'All folders'),
+    el('option', { value: '' }, 'Unfiled'),
+    ...[...new Set(lists.map((l) => l.folder).filter(Boolean))]
+      .sort()
+      .map((name) => el('option', { value: name }, name)),
+  );
+  folder.setAttribute('aria-label', 'Playlist folder');
+  folder.onchange = () => draw();
+  if (lists.length) tools.append(field, folder);
+  function move(l) {
+    const input = el('input', { maxLength: 50, value: l.folder || '', placeholder: 'Folder name' });
+    modal(
+      text('h2', 'Organize ' + l.name),
+      input,
+      text('small', 'Use the same name to group playlists. Leave blank to unfile.'),
+      btn(
+        'Save folder',
+        async () => {
+          const value = input.value.trim();
+          if (value === '*') throw Error('Choose another folder name.');
+          await write(['lists', l.id, (row) => ({ ...row, folder: value })]);
+          dialog.close();
+          await refresh();
+        },
+        'primary',
+      ),
+    );
+  }
   function draw() {
     const rows = [];
     for (const l of lists.slice().sort((a, b) => a.name.localeCompare(b.name))) {
+      if (folder.value !== '*' && folder.value !== (l.folder || '')) continue;
       const files = l.ids.map(songById).filter(Boolean);
       if (
         search &&
@@ -1420,6 +1499,7 @@ function playlistBrowser(tools, content) {
             text('strong', l.name),
             text('small', files.length + ' files · ' + sizes(files.reduce((n, s) => n + s.size, 0))),
           ),
+          btn(l.folder || 'Move to folder', () => move(l)),
           btn('Open', () => go('lists', l.id)),
         ),
       );
@@ -1457,7 +1537,11 @@ function filtered() {
     (s) =>
       (kind === 'all' ||
         (kind === 'played' && !!s.lastPlayed) ||
-        (kind === 'missing' && !s.art) ||
+        (kind === 'recentAdds' && s.added >= Date.now() - 14 * 86400000) ||
+        (kind === 'rediscover' &&
+          s.favorite &&
+          (!s.lastPlayed || Date.now() - s.lastPlayed > 30 * 86400000)) ||
+        (kind === 'missing' && !artFor(s)) ||
         (kind === 'fresh' && !s.plays) ||
         (kind === 'favorites'
           ? s.favorite
@@ -1479,8 +1563,8 @@ function filtered() {
   return result;
 }
 function artwork(s) {
-  return s?.art
-    ? el('img', { className: 'art', alt: '', src: s.art, loading: 'lazy' })
+  return artFor(s)
+    ? el('img', { className: 'art', alt: '', src: artFor(s), loading: 'lazy' })
     : block('art', s?.video ? '▶' : '♫');
 }
 function tracks() {
@@ -1499,6 +1583,8 @@ function tracks() {
       async () => {
         await write(['songs', s.id, { ...s, favorite: !s.favorite }]);
         songs = await read('songs');
+        covers.clear();
+        for (const song of songs) if (song.art && albumKey(song)) covers.set(albumKey(song), song.art);
         songIndex = new Map(songs.map((s) => [s.id, s]));
         if (view === 'library' || selected()) tracks();
       },
@@ -1681,6 +1767,8 @@ function render() {
           video: 'Video',
           played: 'Listening history',
           fresh: 'Never played',
+          recentAdds: 'Added in 14 days',
+          rediscover: 'Forgotten favorites',
           missing: 'Missing artwork',
           favorites: 'Favorites',
           ...(!list ? { unlisted: 'No playlist' } : {}),
@@ -2267,6 +2355,18 @@ let mode = 'cover',
   syncLine = () => {};
 const playPause = () => (media.paused ? media.play() : media.pause());
 const togglePlay = btn('Play', playPause, 'primary play-toggle');
+const watch = watchTools({
+  el,
+  btn,
+  text,
+  block,
+  modal,
+  dialog,
+  duration: (n) => duration(n) || '0:00',
+  player: () => media,
+  current: () => current,
+});
+bar.querySelector('.row').before(btn('Video controls', watch.open, 'watch-tools'));
 attachControls(media);
 bar.querySelector('.row').prepend(coverButton);
 $('prev').after(togglePlay);
@@ -2313,6 +2413,8 @@ function libraryNav(list) {
       played: sort === 'plays' ? 'Most played' : 'Listening history',
       missing: 'Missing artwork',
       fresh: 'Never played',
+      recentAdds: 'Added in 14 days',
+      rediscover: 'Forgotten favorites',
     }[kind] ||
     'Your library';
   const first = filtered()[0];
@@ -2333,6 +2435,28 @@ function libraryNav(list) {
           'primary',
         ),
         btn('Shuffle', shuffleLibrary),
+        btn('Smart playlists', () =>
+          modal(
+            text('h2', 'Smart playlists'),
+            ...Object.entries({
+              recentAdds: 'Added in 14 days',
+              rediscover: 'Favorites unheard for 30 days',
+              fresh: 'Never played',
+              played: 'Most played',
+            }).map(([key, name]) =>
+              btn(name, () => {
+                dialog.close();
+                go('library');
+                kind = key;
+                sort = key === 'played' ? 'plays' : 'recent';
+                render();
+              }),
+            ),
+          ),
+        ),
+        list?.missing?.length
+          ? btn('Review missing · ' + list.missing.length, () => localImport(list))
+          : null,
         integrated || native?.libraryRequest
           ? btn('Import Playlist', importSpotify, 'mobile-import')
           : null,
@@ -2371,7 +2495,7 @@ function updatePlayer(song) {
   }
   coverButton.replaceChildren(artwork(song));
   sheet.style.removeProperty('--cover');
-  if (song.art) {
+  if (artFor(song)) {
     const img = new Image();
     img.onload = () => {
       if (current !== song.id) return;
@@ -2387,14 +2511,14 @@ function updatePlayer(song) {
       }
       sheet.style.setProperty('--cover', 'rgb(' + [...bins].sort((a, b) => b[1] - a[1])[0][0] + ')');
     };
-    img.src = song.art;
+    img.src = artFor(song);
   }
   if ('mediaSession' in navigator && window.MediaMetadata) {
     navigator.mediaSession.metadata = new MediaMetadata({
       title: song.title,
       artist: song.artist,
       album: song.album,
-      artwork: song.art ? [{ src: song.art }] : [],
+      artwork: artFor(song) ? [{ src: artFor(song) }] : [],
     });
     for (const [key, fn] of Object.entries({
       play: () => media.play(),
@@ -2658,6 +2782,57 @@ async function lyricView(song) {
     ),
   );
   if (integrated || (native?.paired?.() && native?.libraryRequest)) {
+    if (record.lrc) {
+      const target = el(
+        'select',
+        {},
+        ...['English', 'Malay', 'Simplified Chinese', 'Japanese', 'Korean', 'Spanish'].map((t) =>
+          el('option', { value: t }, t),
+        ),
+      );
+      target.setAttribute('aria-label', 'Translate lyrics to');
+      const translate = btn(
+        'Translate',
+        action(async () => {
+          const primary = lines.filter((l) => !l.break);
+          if (!primary.length) throw Error('Import timed lyrics first.');
+          const lang = target.value;
+          if (!confirm('Send these lines to your configured Hub AI for translation into ' + lang + '?'))
+            return;
+          translate.disabled = true;
+          try {
+            const additions = [];
+            for (let i = 0; i < primary.length; i += 30) {
+              status.textContent = 'Translating ' + (i + 1) + ' / ' + primary.length;
+              const batch = primary.slice(i, i + 30);
+              const translated = await hub('lyrics/translate', {
+                target: lang,
+                lines: batch.map((l) => l.parts[0]),
+              });
+              if (version !== revision) return;
+              batch.forEach(({ at, parts }, j) => {
+                const value = translated.lines[j];
+                if (!parts.includes(value))
+                  additions.push(
+                    '[' +
+                      String(Math.floor(at / 60000)).padStart(2, '0') +
+                      ':' +
+                      ((at % 60000) / 1000).toFixed(3).padStart(6, '0') +
+                      ']' +
+                      value,
+                  );
+              });
+            }
+            if (additions.length)
+              await save(parseLyrics(record.lrc).lrc + '\n' + additions.join('\n'), record.offsetMs);
+            else status.textContent = 'Already translated.';
+          } finally {
+            translate.disabled = false;
+          }
+        }),
+      );
+      toolbar.append(target, translate);
+    }
     const isolate = el('input', { type: 'checkbox' });
     toolbar.append(
       btn(
@@ -2722,11 +2897,15 @@ async function lyricView(song) {
       },
       'lyric' + (line.break ? ' dots' : ''),
     );
-    b.append(line.parts[0], ...line.parts.slice(1).map((t) => text('small', t)));
+    const words = line.words || [];
+    b.append(
+      ...(words.length ? words.map((w) => text('span', w.value)) : [line.parts[0]]),
+      ...line.parts.slice(1).map((t) => text('small', t)),
+    );
     return b;
   });
   scroller.append(...nodes);
-  for (const event of ['wheel', 'touchmove', 'pointerdown', 'keydown'])
+  for (const event of ['wheel', 'touchmove', 'keydown'])
     scroller.addEventListener(
       event,
       () => {
@@ -2753,6 +2932,15 @@ async function lyricView(song) {
       else hi = mid;
     }
     const index = lo - 1;
+    if (last !== index) nodes[last]?.querySelector('.word-now')?.classList.remove('word-now');
+    if (lines[index]?.words) {
+      const active = lines[index].words.findLastIndex(
+        (w) => w.at <= media.currentTime * 1000 - record.offsetMs,
+      );
+      nodes[index]
+        .querySelectorAll('span')
+        .forEach((s, i) => s.classList.toggle('word-now', i === active));
+    }
     if (index === last && (manual || back.hidden)) return;
     last = index;
     back.hidden = !manual;
@@ -2922,6 +3110,7 @@ function attachControls(node) {
   };
   node.ontimeupdate = () => {
     if (node === media) {
+      if (songById(current)?.video) watch.tick();
       syncLine();
       preload();
     }
@@ -2964,7 +3153,148 @@ window.playerCommand = (cmd) => {
 };
 start().catch(fail);
 
-function importSpotify() {
+import { matcher, playlistId, parseExport } from './local-playlists.js';
+function localImport(list) {
+  const url = el('input', { type: 'url', placeholder: 'https://open.spotify.com/playlist/…' });
+  const csv = el('input', { type: 'file', accept: '.csv,text/csv' });
+  const status = text('small', '');
+  function review(name, tracks) {
+    const match = matcher(songs);
+    const rows = tracks.map((track) => ({ track, id: match(track), include: true }));
+    const content = block('stack'),
+      summary = text('small', '');
+    const title = el('input', { value: name.slice(0, 70), maxLength: 70, readOnly: !!list });
+    let offset = 0;
+    function paint() {
+      const missing = rows.filter((r) => r.include && !r.id).length;
+      summary.textContent =
+        rows.filter((r) => r.include && r.id).length +
+        ' matched · ' +
+        missing +
+        ' missing · ' +
+        (offset + 1) +
+        '–' +
+        Math.min(offset + 10, rows.length) +
+        ' of ' +
+        rows.length;
+      content.replaceChildren(
+        ...rows.slice(offset, offset + 10).map((r) => {
+          const check = el('input', { type: 'checkbox', checked: r.include });
+          check.onchange = () => {
+            r.include = check.checked;
+            paint();
+          };
+          const pick = el('input', { type: 'search', placeholder: 'Find a local song', hidden: true }),
+            results = block('stack');
+          pick.oninput = () => {
+            results.replaceChildren(
+              ...songs
+                .filter((s) => !s.video && matches(s, pick.value.toLowerCase()))
+                .slice(0, 8)
+                .map((s) =>
+                  btn(s.title + ' · ' + s.artist, () => {
+                    r.id = s.id;
+                    paint();
+                  }),
+                ),
+            );
+          };
+          return block(
+            'stack',
+            el('label', {}, check, r.track.title + ' · ' + r.track.artist),
+            btn(r.id ? 'Matched · ' + songById(r.id).title : 'Missing · Choose local file', () => {
+              pick.hidden = false;
+              pick.focus();
+              pick.oninput();
+            }),
+            pick,
+            results,
+          );
+        }),
+      );
+    }
+    paint();
+    modal(
+      text('h2', 'Match Preview'),
+      title,
+      summary,
+      block(
+        'row',
+        btn('Previous', () => {
+          offset = Math.max(0, offset - 10);
+          paint();
+        }),
+        btn('Next 10', () => {
+          if (offset + 10 < rows.length) offset += 10;
+          paint();
+        }),
+      ),
+      text('small', 'Checked missing tracks stay in this playlist for later review.'),
+      btn(
+        'Save playlist',
+        async () => {
+          const name = title.value.trim();
+          if (
+            !name ||
+            lists.some((l) => l.id !== list?.id && l.name.toLowerCase() === name.toLowerCase())
+          )
+            throw Error('Choose a unique playlist name.');
+          const id = list?.id || randomId(),
+            ids = [
+              ...new Set([
+                ...(list?.ids || []),
+                ...rows.filter((r) => r.include && r.id).map((r) => r.id),
+              ]),
+            ];
+          const missing = rows.filter((r) => r.include && !r.id).map((r) => r.track);
+          if (!list && !ids.length && !missing.length) throw Error('Select tracks first.');
+          await write(['lists', id, { ...list, id, name, ids, missing }]);
+          dialog.close();
+          await refresh();
+          go('lists', id);
+        },
+        'primary',
+      ),
+      content,
+    );
+  }
+  if (list) return review(list.name, list.missing);
+  modal(
+    text('h2', 'Import Playlist'),
+    text(
+      'p',
+      'Match music on this phone. Public previews can be partial. Use CSV for a complete offline list.',
+    ),
+    url,
+    el('label', {}, 'Or use an Exportify CSV', csv),
+    btn(
+      'Match Preview',
+      async () => {
+        try {
+          const file = csv.files[0];
+          if (file) {
+            if (file.size > 4000000) throw Error('Choose a CSV under 4 MB.');
+            return review(file.name.replace(/\.csv$/i, ''), parseExport(await file.text()));
+          }
+          const id = playlistId(url.value);
+          status.textContent = 'Reading playlist…';
+          const response = await fetch('/spotify/' + id);
+          if (!response.ok) throw Error('Preview unavailable. Use an Exportify CSV.');
+          const data = await response.json();
+          if (!data.tracks.length) throw Error('No public tracks. Try CSV.');
+          if (status.isConnected) review(data.name, data.tracks);
+        } catch (e) {
+          status.textContent = e.message;
+        }
+      },
+      'primary',
+    ),
+    status,
+    native?.paired?.() ? btn('Use paired Hub', () => importSpotify(true)) : null,
+  );
+}
+function importSpotify(paired = false) {
+  if (native && paired !== true) return localImport();
   const url = el('input', { type: 'url', placeholder: 'https://open.spotify.com/playlist/…' });
   const csv = el('input', { type: 'file', accept: '.csv,text/csv', hidden: true });
   const audio = el('input', {

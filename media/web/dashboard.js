@@ -222,12 +222,14 @@ export function dashboard({
   }
   if (scanner)
     fast.push(['ocr', 'Scan & read', 'Searchable PDFs'], ['receipt', 'Receipts', 'Review & save CSV']);
+  const shortcuts = new Map();
   for (const [id, label, caption] of fast) {
     const button = btn('', () => launch(id), 'hub-fast');
     button.append(
       block('row hub-tile-top', symbol(id), icon('arrow')),
       block('grow', text('strong', label), text('small', caption)),
     );
+    shortcuts.set(id, { label, button });
     cards.append(button);
   }
   if (converter) {
@@ -236,6 +238,7 @@ export function dashboard({
       symbol('pdf-to-word'),
       block('grow', text('strong', 'Document converter'), text('small', 'PDF, Office, Markdown & HTML')),
     );
+    shortcuts.set('office', { label: 'Document converter', button: shortcut });
     cards.append(shortcut);
   }
   const category = el(
@@ -360,7 +363,67 @@ export function dashboard({
       }),
     );
   search.oninput = category.onchange = paint;
-  const quick = block('stack hub-shortcuts', text('h2', 'Quick access'), cards);
+  const defaults = [...shortcuts.keys()];
+  let order = (localStorage.getItem('hub-shortcuts') || '').split(',').filter((id) => shortcuts.has(id));
+  if (!order.length) order = defaults.slice();
+  function renderQuick() {
+    cards.replaceChildren(...order.map((id) => shortcuts.get(id).button));
+  }
+  renderQuick();
+  function customize() {
+    const dialog = document.querySelector('dialog');
+    const rows = block('stack');
+    function save() {
+      localStorage.setItem('hub-shortcuts', order.join(','));
+      renderQuick();
+      paintRows();
+    }
+    function paintRows() {
+      rows.replaceChildren(
+        ...[...order, ...defaults.filter((id) => !order.includes(id))].map((id) => {
+          const i = order.indexOf(id);
+          const toggle = el('input', {
+            type: 'checkbox',
+            checked: i >= 0,
+            disabled: i >= 0 && order.length === 1,
+          });
+          toggle.onchange = () => {
+            order = i >= 0 ? order.filter((x) => x !== id) : order.concat(id);
+            save();
+          };
+          return block(
+            'row',
+            el('label', { className: 'grow' }, toggle, shortcuts.get(id).label),
+            i > 0
+              ? btn('Move up', () => {
+                  order.splice(i, 1);
+                  order.splice(i - 1, 0, id);
+                  save();
+                })
+              : null,
+          );
+        }),
+      );
+    }
+    paintRows();
+    modal(
+      text('h2', 'Customize shortcuts'),
+      rows,
+      block(
+        'row',
+        btn('Restore defaults', () => {
+          order = defaults.slice();
+          save();
+        }),
+        btn('Done', () => dialog.close(), 'primary'),
+      ),
+    );
+  }
+  const quick = block(
+    'stack hub-shortcuts',
+    block('row', text('h2', 'Quick access'), btn('Customize', customize)),
+    cards,
+  );
   const updater = updates({ el, text, block, btn, settings });
   const palette = ['Mint', 'Sky', 'Lilac', 'Peach'];
   const colors = block('hub-colors');
@@ -409,7 +472,14 @@ export function dashboard({
       block(
         'row',
         text('h2', 'Settings'),
-        btn('Done', () => dialog.close(), 'primary'),
+        btn(
+          'Done',
+          () => {
+            dialog.close();
+            panel.remove();
+          },
+          'primary',
+        ),
       ),
       appearance,
       direct?.settings(),

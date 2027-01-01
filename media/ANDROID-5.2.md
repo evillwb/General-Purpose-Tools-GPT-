@@ -1,14 +1,22 @@
-# GPT Hub preview for Android 5.2.22 and Windows 5.2.21
+# GPT Hub preview for Android 5.2.24 and Windows 5.2.24
 
 ## Update
 
-Install **GPT-Hub-5.2.22.apk** on an ARM64 phone over the previous signed build (GPT Hub Media 5.1.4 or later). Keep the existing app installed so Android can preserve its private storage. If Android reports a signing conflict, cancel installation and check which package is installed before clearing anything. The original 5.1.1 phone app has its own identity and can remain installed.
+Install **GPT-Hub-5.2.24.apk** on an ARM64 phone over the previous signed build (GPT Hub Media 5.1.4 or later). Keep the existing app installed so Android can preserve its private storage. If Android reports a signing conflict, cancel installation and check which package is installed before clearing anything. The original 5.1.1 phone app has its own identity and can remain installed.
 
-Close the previous Windows app before launching **GPT-Hub-5.2.21.exe** on Windows x64. Both apps keep separate libraries. Existing Windows 5.1.5 installations still work with **Transfers** and **Laptop tools**. The **Downloads** tool works with the laptop switched off. Internet is required for checking links and downloading.
+Close the previous Windows app before launching **GPT-Hub-5.2.24.exe** on Windows x64. Both apps keep separate libraries. Existing Windows 5.1.5 installations still work with **Transfers** and **Laptop tools**. The **Downloads** tool works with the laptop switched off. Internet is required for checking links and downloading.
 
 For the first install, use the [Android download page](../ANDROID.md). On Windows, **Settings → Get Android app** displays a QR code for the public GitHub downloads folder.
 
 Open **Settings → App updates → Check now**. In Android builds 5.2.11 through 5.2.17, open **App updates** from the home screen. Enable daily checks to read the GitHub checksum list on app launch once a day. Hub follows the **Wi-Fi only** preference in Downloads. Tap **Download APK** to fetch a newer version. Keep Hub open. It checks SHA-256, the package, version and signing certificate before opening the save picker. Open the saved APK in Android Files to install it. The check contacts GitHub and never uploads your library.
+
+## Player, editing and backups in 5.2.24
+
+Start a video and choose **Video controls**. Use **Set A**, seek ahead at least half a second, then choose **Set B**. Clear the loop to continue normally. Up to 100 bookmarks per video are stored locally. SRT and VTT files apply to the current playback session. Picture-in-picture appears only on supporting browsers.
+
+In Android **Media editor**, select a range, then choose a rotation or speed preset. **Repeat preview** loops the selected interval. Export writes a new file. Windows offers the same rotation and speed choices under **Trim media**.
+
+In **Playlists**, choose **Move to folder** and enter a folder name. This groups playlists without moving files. To unfile a playlist, click the folder name and clear the field. Under **Storage & backup**, save media ZIPs and a separate profile. Restore media first. Confirm the match counts before restoring the profile. Playlists receive new names on conflict. Matching files receive the saved play history, favorites, bookmarks and resume positions.
 
 ## Android 5.2.22
 
@@ -178,7 +186,7 @@ On **Android**, paste a single public video link and tap **Check links**, or cho
 
 On **Android**, the first video page job unpacks tools to private storage. Allow extra free space for the engine, separate streams and the finished file. Internet is required. Public video pages use MP4 up to 1080p by default. Choose a lower resolution, 1440p, 2160p, original quality, MP3 or M4A under **Options**. These are requests. The site determines availability when the job runs. Original quality can merge separate tracks into MKV. Playback depends on the phone's codecs.
 
-1. In **Downloads**, paste a public HTTPS link or share it to **GPT Hub 5.2.22**. Tap **Download** for the displayed video preset and destination, or **Options** to review them. Direct files retain their original format by default. Shared links never start automatically.
+1. In **Downloads**, paste a public HTTPS link or share it to **GPT Hub 5.2.24**. Tap **Download** for the displayed video preset and destination, or **Options** to review them. Direct files retain their original format by default. Shared links never start automatically.
 2. Enable **Wi-Fi only** if you want to avoid mobile downloads. Choose **Check links**. Hub contacts the source and may check multiple media variants to identify file types and sizes. This uses some data even before saving.
 3. Review the available choices and select one per link. Uncheck any you want to skip. Original preserves the source. On compatible files you can extract an AAC track into M4A or repackage H.264 and AAC into MP4 without re-encoding. These options depend on the codecs present. Try Original if conversion fails.
 4. Choose **Offline library** for supported audio or video, or **Selected folder** for files such as PDFs and ZIPs. Use Android's folder picker to grant access to a folder you control. The folder is remembered for later jobs.

@@ -493,6 +493,8 @@ async def retrieve(
     report = DownloadReport(ctx, budget)
     if gallery:
         cmd = [ctx.require("gallery-dl"), "--config-ignore", "--no-part", "-D", folder]
+        if p.get("rate_kib"):
+            cmd += ["--limit-rate", str(integer(p, "rate_kib", 0, 1, 16384)) + "K"]
     else:
         cmd = [
             ctx.require("yt-dlp"),
@@ -534,6 +536,17 @@ async def retrieve(
             "-o",
             str(folder / "%(title).80B [%(id).24B].%(ext)s"),
         ]
+        if p.get("rate_kib"):
+            cmd += ["--limit-rate", str(integer(p, "rate_kib", 0, 1, 16384)) + "K"]
+        if (
+            mode in LIMITS
+            and mode != "exact1080"
+            and re.fullmatch(
+                r"(?:[a-z0-9-]+\.)*(?:youtube\.com|youtu\.be)",
+                urlsplit(url).hostname or "",
+            )
+        ):
+            cmd += ["--check-formats"]
         if publisher:
             # Recheck the publisher against the full metadata before any transfer.
             cmd += [

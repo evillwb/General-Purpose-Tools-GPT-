@@ -191,6 +191,8 @@ html[data-theme] :is(.card,.glass,.chips button,button,input,select,textarea,#se
 html[data-theme] :is(button.main,.chips button.on){background:var(--accent);color:var(--bg)}
 html[data-theme=light] :is(.source,.card b,h1,h2,h3,.finder kbd,.tile b,.brand){color:var(--text)}
 @media(prefers-reduced-motion:no-preference){button,.card{transition:background-color .15s,border-color .15s,transform .15s}}
+@media(prefers-reduced-motion:no-preference){.tile{transition:transform .18s ease,border-color .18s ease}.tile:active{transform:scale(.98)}}
+@media(min-width:760px) and (max-width:1100px) and (orientation:landscape){#grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 </style>
 </head>
 <body>
@@ -951,7 +953,8 @@ function openDownloader(tool) {
   const fields=makeFields(tool,{preset:localStorage.getItem('download-format')||'full'});
   const input=fields.el.querySelector('textarea'), link=input.parentElement;
   const format=fields.el.querySelector('select'), description=h('p',{class:'muted'});
-  const options=h('details',{},h('summary',{},'Options'),fields.el);
+  const later=h('input',{type:'datetime-local'}),rate=h('select',{},...[0,256,512,1024,2048,4096,8192,16384].map(n=>h('option',{value:String(n)},n?n+' KiB/s':'Unlimited')));
+  const options=h('details',{},h('summary',{},'Options'),fields.el,h('label',{},'Speed limit',rate),h('label',{},'Start after (keep Hub running)',later));
   const describe=()=>description.textContent=format.selectedOptions[0].textContent+' · Download history';
   format.onchange=describe;
   describe();
@@ -1026,6 +1029,8 @@ function openDownloader(tool) {
       params.item_presets=chosen.map(x=>x.preset||params.preset);
     }
     if(!params.url.trim()){result.textContent='Enter a link or select items.';return}
+    if(later.value)params.start_at=new Date(later.value).getTime();
+    params.rate_kib=Number(rate.value);
     localStorage.setItem('download-format',params.preset);
     start(path,'params',params,[],run,result,job=>{
       if(chosen.length && items.includes(chosen[0])){
@@ -1191,7 +1196,7 @@ const title = job => job.tool === 'workflow' ? 'Workflow' : (tools.find(tool => 
 
 function jobView(job) {
   const data = job.data || {};
-  const state = job.status === 'queued' && job.position ? `Waiting, ${job.position} ahead` : job.message;
+  const state = job.status === 'queued' && job.position && !job.message?.startsWith('Scheduled') ? `Waiting, ${job.position} ahead` : job.message;
   return h('div', {class: 'glass job','data-id':job.id},
     h('div', {class: 'row'}, h('b', {class: 'grow'}, title(job)), h('span', {class: job.status === 'error' ? 'bad' : job.status === 'done' ? 'good' : 'muted'}, state),
       active(job)&&job.tool==='download'&&!data.paused ? h('button',{class:'small',title:'Resume restarts the current link',onclick:async()=>{

@@ -19,6 +19,8 @@ export function editor({ $, el, block, btn, text, sizes, read, go, visible }) {
     copying = false,
     originalBytes = 0,
     last = '',
+    playbackStart = 0,
+    repeatClip = false,
     playbackEnd = null,
     controls,
     preferred;
@@ -113,6 +115,10 @@ export function editor({ $, el, block, btn, text, sizes, read, go, visible }) {
   }
   preview.ontimeupdate = () => {
     if (playbackEnd !== null && preview.currentTime >= playbackEnd) {
+      if (repeatClip) {
+        preview.currentTime = playbackStart;
+        return;
+      }
       preview.pause();
       playbackEnd = null;
     }
@@ -129,6 +135,14 @@ export function editor({ $, el, block, btn, text, sizes, read, go, visible }) {
   };
   function options(s) {
     const video = !!s.width;
+    repeatClip = false;
+    const repeat = el('input', { type: 'checkbox', onchange: () => (repeatClip = repeat.checked) });
+    preview.onended = () => {
+      if (repeatClip && playbackEnd !== null) {
+        preview.currentTime = playbackStart;
+        preview.play().catch(() => {});
+      }
+    };
     preview.hidden = false;
     preview.classList.toggle('sound', !video);
     detail.textContent += ['', clock(s.duration), video ? s.width + ' × ' + s.height : 'Audio'].join(
@@ -140,6 +154,10 @@ export function editor({ $, el, block, btn, text, sizes, read, go, visible }) {
           ['high', 'Compress · up to 1080p'],
           ['balanced', 'Compress · up to 720p'],
           ['small', 'Compress · up to 480p'],
+          ['right', 'Rotate clockwise · 90°'],
+          ['left', 'Rotate counterclockwise · 90°'],
+          ['slow', 'Slow motion · 0.5×'],
+          ['fast', 'Fast motion · 2×'],
           ['gif', 'Loop · GIF'],
           ['webp', 'Loop · animated WebP'],
         ]
@@ -209,6 +227,7 @@ export function editor({ $, el, block, btn, text, sizes, read, go, visible }) {
     }
     const play = btn('Preview clip', async () => {
       const [, a, b] = values();
+      playbackStart = a / 1000;
       playbackEnd = b / 1000;
       preview.currentTime = a / 1000;
       try {
@@ -235,7 +254,16 @@ export function editor({ $, el, block, btn, text, sizes, read, go, visible }) {
       preview.muted = loop || (!silent.hidden && mute.checked);
       const valid = a >= 0 && b <= s.duration && b - a >= 100;
       play.disabled = start.disabled = !valid;
-      length.textContent = valid ? clock(b - a) : 'Invalid range';
+      const speed = kind === 'slow' ? 0.5 : kind === 'fast' ? 2 : 1;
+      preview.playbackRate = speed;
+      preview.style.transform =
+        kind === 'right'
+          ? 'rotate(90deg) scale(.55)'
+          : kind === 'left'
+            ? 'rotate(-90deg) scale(.55)'
+            : '';
+      playbackEnd = null;
+      length.textContent = valid ? clock(Math.round((b - a) / speed)) : 'Invalid range';
       if (!valid) {
         estimate.textContent = 'Choose at least 0.1 seconds within this file.';
         return;
@@ -283,6 +311,7 @@ export function editor({ $, el, block, btn, text, sizes, read, go, visible }) {
       silent,
       shorten,
       estimate,
+      el('label', { className: 'row net-toggle' }, repeat, 'Repeat preview'),
       block('row studio-actions', play, start),
       text('small', 'Your original stays unchanged. Keep Hub open while exporting.'),
       btn('Close file', () => {

@@ -107,6 +107,7 @@ public class Main extends Activity {
                 if(!req.getMethod().equals("GET")||!req.getUrl().toString().startsWith(ORIGIN+"/"))return error(403);
                 String path=req.getUrl().getPath();
                 try{
+                    if(path.matches("/spotify/[a-zA-Z0-9]{22}"))return spotify(path.substring(9));
                     if(path.matches("/internet/[a-f0-9-]{36}")){
                         String id=path.substring(10);
                         if(!"ready".equals(Downloads.read(Main.this,id).optString("state")))return error(404);
@@ -173,6 +174,26 @@ public class Main extends Activity {
     }
     private WebResourceResponse error(int status){
         return new WebResourceResponse("text/plain","UTF-8",status,"Unavailable",null,new ByteArrayInputStream(new byte[0]));
+    }
+    private WebResourceResponse spotify(String id) {
+        okhttp3.Request request=new okhttp3.Request.Builder().url("https://open.spotify.com/embed/playlist/"+id).build();
+        try(okhttp3.Response page=WebSource.CLIENT.newBuilder().followRedirects(false).callTimeout(15,java.util.concurrent.TimeUnit.SECONDS).build().newCall(request).execute()){
+            if(!page.isSuccessful())return error(502);
+            byte[] bytes=page.peekBody(4000001).bytes();
+            if(bytes.length>4000000)return error(413);
+            org.jsoup.nodes.Element script=org.jsoup.Jsoup.parse(new String(bytes,"UTF-8")).getElementById("__NEXT_DATA__");
+            if(script==null)return error(404);
+            org.json.JSONObject entity=new org.json.JSONObject(script.data()).getJSONObject("props").getJSONObject("pageProps").getJSONObject("state").getJSONObject("data").getJSONObject("entity");
+            org.json.JSONArray items=entity.getJSONArray("trackList"), tracks=new org.json.JSONArray();
+            for(int i=0;i<items.length() && i<3000;i++){
+                org.json.JSONObject item=items.getJSONObject(i);
+                String title=item.optString("title","");
+                if(title.trim().isEmpty())continue;
+                tracks.put(new org.json.JSONObject().put("title",title).put("artist",item.optString("subtitle","")).put("seconds",item.optLong("duration",0)/1000.0));
+            }
+            String json=new org.json.JSONObject().put("name",entity.optString("name",entity.optString("title","Spotify playlist"))).put("tracks",tracks).toString();
+            return response("application/json",new ByteArrayInputStream(json.getBytes("UTF-8")));
+        }catch(Exception unavailable){return error(502);}
     }
     private WebResourceResponse history(String path) throws IOException {
         Transfers.Session s=Transfers.session;
@@ -266,7 +287,7 @@ public class Main extends Activity {
             Transfers.Session session = Transfers.session;
             if (session == null || !session.paired() || key == null || !key.matches("[a-f0-9-]{36}")
                     || path == null || data == null || data.length() > 8388608) return false;
-            boolean allowed = "POST".equals(method) && path.matches("lyrics/(lookup|generate)|import/spotify/(preview|run)")
+            boolean allowed = "POST".equals(method) && path.matches("lyrics/(lookup|generate|translate)|import/spotify/(preview|run)")
                 || "PUT".equals(method) && path.matches("lyrics/[a-f0-9]{64}");
             if (!allowed) return false;
             byte[] body = data.getBytes(java.nio.charset.StandardCharsets.UTF_8);

@@ -147,9 +147,29 @@ with sync_playwright() as p:
     page.locator("#files").set_input_files(
         [folder / x for x in ["test.mp3", "renamed.mp3", "test.webm"]]
     )
-    expect(page.locator("#notice")).to_contain_text("2 added · 1 identical", timeout=20000)
+    expect(page.locator("#notice")).to_contain_text(
+        "2 added · 1 identical", timeout=20000
+    )
     show("#content", "Silent test")
     show("#content", "Hub QA · Lab")
+    page.locator(".track").filter(has_text="Video").locator(".name").first.click()
+    playing()
+    page.locator("#media").evaluate("v=>v.pause()")
+    click("Video controls")
+    page.locator("#editor select").select_option("1.5")
+    assert page.locator("#media").evaluate("v=>v.playbackRate") == 1.5
+    click("Bookmark position")
+    expect(page.locator("#editor").get_by_text("Remove", exact=True)).to_be_visible()
+    page.locator("#editor input[type=file]").set_input_files(
+        dict(
+            name="captions.srt",
+            mimeType="text/plain",
+            buffer=b"1\n00:00:00,000 --> 00:00:01,000\nExample",
+        )
+    )
+    expect(page.locator("#editor")).to_contain_text("1 cues")
+    page.locator("#cancel").click()
+    click("Close player")
     expect(page.locator(".track img")).to_have_count(2)
     page.locator(".track .name").last.click()
     playing()
@@ -417,6 +437,12 @@ with sync_playwright() as p:
     click("All playlists")
     page.get_by_placeholder("Search playlists or tracks").fill("Queued")
     expect(page.locator(".list")).to_have_count(1)
+    click("Move to folder")
+    page.get_by_placeholder("Folder name").fill("Commute")
+    click("Save folder")
+    expect(page.locator(".list")).to_contain_text(["Commute"])
+    page.get_by_label("Playlist folder").select_option("Commute")
+    expect(page.locator(".list")).to_have_count(1)
     with page.expect_download() as backup:
         click("Back up playlists")
     picker = page.locator("#tools input[type=file]")
@@ -430,6 +456,9 @@ with sync_playwright() as p:
     show("#editor", "2 new playlists")
     click("Import playlists")
     show("#content", "Travel (2)")
+    page.get_by_label("Playlist folder").select_option("Commute")
+    expect(page.locator(".list")).to_have_count(2)
+    page.get_by_label("Playlist folder").select_option("*")
     picker.set_input_files(
         dict(
             name="Trip.m3u8",

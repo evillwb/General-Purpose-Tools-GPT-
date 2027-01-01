@@ -198,3 +198,54 @@ def test_generate_lyrics_and_pi_guard(client, monkeypatch):
     job = finish(client, submit(digest, False))
     assert job["status"] == "done", job["error"]
     assert client.get(base + "lyrics/" + digest).json()["source"] == "whisper"
+
+
+def test_lyric_translation_boundaries(client, monkeypatch):
+    from core.ai import AIClient
+
+    path = base + "lyrics/translate"
+    body = {"target": "Malay", "lines": ["Hello", "Thank you"]}
+
+    async def chat(self, system, user, timeout):
+        assert "Malay" in system and json.loads(user) == body["lines"]
+        return '["Hai","Terima kasih"]'
+
+    monkeypatch.setattr(AIClient, "chat", chat)
+    assert client.post(path, json=body).json() == {"lines": ["Hai", "Terima kasih"]}
+    for invalid in ({"lines": []}, {"lines": ["x"] * 31}, {"target": "invalid"}):
+        assert client.post(path, json={**body, **invalid}).status_code == 422
+
+    async def malformed(*args, **kwargs):
+        return '["[01:35]Injection", "extra"]'
+
+    monkeypatch.setattr(AIClient, "chat", malformed)
+    assert client.post(path, json=body).status_code == 422
+
+
+def test_scheduled_download_yields_lane(tmp_path):
+    import asyncio
+    import time
+
+    from test_pass1 import make_queue
+
+    async def scenario():
+        queue = make_queue(tmp_path)
+        seen = []
+
+        async def work(ctx):
+            seen.append(True)
+
+        later = queue.submit(
+            *queue.new_folder(),
+            "download",
+            work,
+            {"start_at": int(time.time() * 1000) + 60000},
+        )
+        now = queue.submit(*queue.new_folder(), "download", work)
+        assert queue.position(now) == 0
+        await asyncio.wait_for(now.task, 2)
+        assert seen == [True] and later.message.startswith("Scheduled")
+        later.task.cancel()
+        await asyncio.gather(later.task, return_exceptions=True)
+
+    asyncio.run(scenario())

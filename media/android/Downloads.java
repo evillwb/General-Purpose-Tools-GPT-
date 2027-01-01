@@ -76,6 +76,46 @@ public class Downloads extends Service {
   // Process death loses service ownership. Never silently start mobile data on relaunch.
   private static boolean recovered;
 
+  private static void arm(Context c, long time) {
+    PendingIntent wake=PendingIntent.getBroadcast(c, 92, new Intent(c,Wake.class),
+        PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    AlarmManager alarm=c.getSystemService(AlarmManager.class);
+    if(time==Long.MAX_VALUE) alarm.cancel(wake);
+    else alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,time,wake);
+  }
+
+  static void dispatch(Context c) {
+    boolean ready=false;
+    synchronized(LOCK){
+      long now=System.currentTimeMillis(),next=Long.MAX_VALUE;
+      try{
+        for(JSONObject job:rows(c)){
+          if("scheduled".equals(job.optString("state"))){
+            long at=job.getLong("startAt");
+            if(at>now){next=Math.min(next,at);continue;}
+            save(c,job.put("state","queued"));
+          }
+          if("queued".equals(job.optString("state"))) ready=true;
+        }
+        arm(c,next);
+      }catch(JSONException ignored){return;}
+    }
+    if(ready)start(c);
+  }
+
+  public static final class Wake extends BroadcastReceiver {
+    @Override public void onReceive(Context c, Intent intent){
+      try{dispatch(c);}catch(RuntimeException blocked){
+        NotificationManager nm=c.getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Internet downloads",NotificationManager.IMPORTANCE_DEFAULT));
+        nm.notify(93,new Notification.Builder(c,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download)
+          .setContentTitle("Scheduled downloads paused").setContentText("Open Downloads to resume.")
+          .setAutoCancel(true).setContentIntent(PendingIntent.getActivity(c,93,
+            new Intent(c,Main.class).setAction("hub.DOWNLOADS"),PendingIntent.FLAG_IMMUTABLE)).build());
+      }
+    }
+  }
+
   static void recover(Context c) {
     synchronized (LOCK) {
       if (recovered) return;
@@ -96,6 +136,7 @@ public class Downloads extends Service {
       } catch (JSONException ignored) {
       }
     }
+    try {dispatch(c);}catch(RuntimeException ignored){}
   }
 
   static String snapshot(Context c) throws Exception {
@@ -187,9 +228,13 @@ public class Downloads extends Service {
             throw new Exception("Choose a library playlist.");
           job.put("listId", listId);
         }
-        job.put("id", UUID.randomUUID().toString())
+        long at=choice.optLong("startAt",0);
+        int limit=choice.optInt("rate",0);
+        if(at<0||at>System.currentTimeMillis()+30L*86400000||limit<0||limit>16384)
+          throw new Exception("Choose a valid rate and time within 30 days.");
+        job.put("rate",limit).put("startAt",at).put("id", UUID.randomUUID().toString())
             .put("created", System.currentTimeMillis() + i)
-            .put("state", "queued")
+            .put("state", at>System.currentTimeMillis() ? "scheduled" : "queued")
             .put("inputName", job.getString("name"))
             .put("name", name)
             .put("mode", mode)
@@ -204,7 +249,7 @@ public class Downloads extends Service {
       for (JSONObject j : additions) editor.putString(PREFIX + j.getString("id"), j.toString());
       if (!editor.commit()) throw new Exception("Could not save the queue. Check free space.");
     }
-    start(c);
+    dispatch(c);
   }
 
   static void purge(Context c, String id) {
@@ -239,7 +284,10 @@ public class Downloads extends Service {
     synchronized (LOCK) {
       JSONObject j = read(c, id);
       String state = j.getString("state");
-      if (action.equals("pause") && (state.equals("queued") || state.equals("running"))) {
+      if(action.equals("now") && state.equals("scheduled")){
+        save(c,j.put("state","queued").put("startAt",0));
+        dispatch(c);
+      } else if (action.equals("pause") && (state.equals("queued") || state.equals("running"))) {
         if (j.optBoolean("saving")) throw new Exception("Finishing the selected file.");
         save(c, j.put("state", "paused").put("message", "Paused"));
         WebSource call = current;

@@ -487,6 +487,8 @@ final class WebSource {
         }
         byte[] buf = new byte[65536];
         long got = offset;
+        int rate=job.optInt("rate",0);
+        long began=System.nanoTime();
         monitor.progress("Downloading", got, total);
         for (int size; (size = in.read(buf)) != -1; ) {
           monitor.check();
@@ -496,6 +498,13 @@ final class WebSource {
             throw new Rejected("Storage is low. Free space to resume.");
           out.write(buf, 0, size);
           got += size;
+          if(rate>0){
+            long due=(got-offset)*1000/(rate*1024L);
+            while(due>(System.nanoTime()-began)/1000000){
+              monitor.check();
+              Thread.sleep(25);
+            }
+          }
           monitor.progress("Downloading", got, total);
         }
         if (got == 0 || total >= 0 && got != total) throw new IOException("Incomplete download");

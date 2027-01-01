@@ -58,9 +58,11 @@ final class Engine {
   }
 
   static synchronized File install(Context c) throws Exception {
-    File root = new File(c.getFilesDir(), "engine-50207");
+    // Never execute downloaded code. Bind the extracted runtime to the signed package.
+    String revision=Long.toString(c.getPackageManager().getPackageInfo(c.getPackageName(),0).getLongVersionCode());
+    File root = new File(c.getFilesDir(), "engine-"+revision);
     // Existing installations already have the same pinned runtime. Refresh only the runner.
-    File runner = new File(root, "run-50222.py");
+    File runner = new File(root, "run-50224.py");
     if (root.isDirectory()) {
       if (!runner.isFile()) {
         File next = new File(root, "runner.tmp");
@@ -107,28 +109,30 @@ final class Engine {
       Files.copy(in, new File(stage, runner.getName()).toPath());
     }
     if (!stage.renameTo(root)) throw new IOException();
+    File[] old=c.getFilesDir().listFiles();
+    if(old!=null)for(File f:old)if(f.getName().matches("engine-[0-9]+")&&!root.equals(f)) remove(f);
     return root;
   }
 
   static JSONObject playlist(Context c, String raw, WebSource.Monitor monitor) throws Exception {
     String id = WebSource.checked(raw).queryParameter("list");
     if (!id.matches("[a-zA-Z0-9_-]{2,100}")) throw new WebSource.Rejected("Invalid playlist ID.");
-    return run(c, "playlist", "https://www.youtube.com/playlist?list=" + id, null, monitor);
+    return run(c, "playlist", "https://www.youtube.com/playlist?list=" + id, null, monitor,0);
   }
 
   static JSONObject probe(Context c, String link, WebSource.Monitor monitor) throws Exception {
-    return run(c, "probe", link, null, monitor);
+    return run(c, "probe", link, null, monitor,0);
   }
 
   static void download(Context c, JSONObject job, File part, WebSource.Monitor monitor)
       throws Exception {
-    JSONObject result = run(c, job.getString("engine"), job.getString("link"), part, monitor);
+    JSONObject result = run(c, job.getString("engine"), job.getString("link"), part, monitor,job.optInt("rate",0));
     if (result.has("resolution")) job.put("resolution", result.getString("resolution"));
     job.put("name", result.getString("name")).put("type", result.getString("type"));
   }
 
   private static JSONObject run(
-      Context c, String preset, String link, File part, WebSource.Monitor monitor)
+      Context c, String preset, String link, File part, WebSource.Monitor monitor,int rate)
       throws Exception {
     // Apply the same validation to tasks saved by older versions.
     if (!preset.equals("playlist")) link = WebSource.mediaLink(WebSource.checked(link));
@@ -147,8 +151,9 @@ final class Engine {
     try {
       monitor.check();
       ProcessBuilder pb =
-          new ProcessBuilder(bin + "/libpython.so", "-B", root + "/run-50222.py", bin, preset);
+          new ProcessBuilder(bin + "/libpython.so", "-B", root + "/run-50224.py", bin, preset);
       pb.directory(work);
+      pb.environment().put("HUB_RATE",Integer.toString(rate));
       pb.environment()
           .put("LD_LIBRARY_PATH", root + "/library/usr/lib:" + root + "/ffmpeg/usr/lib");
       pb.environment().put("PYTHONHOME", root + "/library/usr");

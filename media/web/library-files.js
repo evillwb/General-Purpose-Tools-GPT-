@@ -69,7 +69,10 @@ export function backup(lists) {
   if (lists.length > 2000) throw Error('Back up at most 2,000 playlists.');
   return indexFile(
     'Hub-playlists.json',
-    JSON.stringify({ format: 'hub-playlists-v1', lists: lists.map(({ name, ids }) => ({ name, ids })) }),
+    JSON.stringify({
+      format: 'hub-playlists-v1',
+      lists: lists.map(({ name, ids, folder, missing }) => ({ name, ids, folder, missing })),
+    }),
   );
 }
 
@@ -216,8 +219,26 @@ export async function previewImport(file, songs) {
       throw Error('Invalid playlist backup.');
     const ids = [...new Set(list.ids.filter((id) => known.has(id)))];
     skipped += list.ids.length - ids.length;
-    if (ids.length || (!list.ids.length && /\.json$/i.test(file.name)))
-      ready.push({ name: list.name.trim().slice(0, 70), ids });
+    const folder =
+      typeof list.folder === 'string' && list.folder !== '*' ? list.folder.trim().slice(0, 50) : '';
+    const missing = Array.isArray(list.missing)
+      ? list.missing
+          .slice(0, 3000)
+          .filter((t) => typeof t?.title === 'string' && typeof t.artist === 'string')
+          .map((t) => ({
+            title: t.title.slice(0, 300),
+            artist: t.artist.slice(0, 300),
+            album: typeof t.album === 'string' ? t.album.slice(0, 300) : '',
+            seconds: Number.isFinite(t.seconds) && t.seconds > 0 ? t.seconds : 0,
+          }))
+      : [];
+    if (ids.length || missing.length || (!list.ids.length && /\.json$/i.test(file.name)))
+      ready.push({
+        name: list.name.trim().slice(0, 70),
+        ids,
+        ...(folder ? { folder } : {}),
+        ...(missing.length ? { missing } : {}),
+      });
   }
   return { ready, skipped };
 }

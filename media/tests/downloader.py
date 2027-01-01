@@ -12,7 +12,7 @@ with wave.open(buf, "wb") as sample:
     sample.setparams((1, 2, 8000, 0, "NONE", "NONE"))
     sample.writeframes(bytes(32000))
 data = buf.getvalue()
-with ZipFile(root / ".build/release/GPT-Hub-5.2.22.apk") as apk, sync_playwright() as p:
+with ZipFile(root / ".build/release/GPT-Hub-5.2.24.apk") as apk, sync_playwright() as p:
 
     def serve(route):
         path = route.request.url[len(base) :]
@@ -329,7 +329,11 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.22.apk") as apk, sync_playwright
     assert dialog.evaluate("node=>node.scrollWidth<=node.clientWidth")
     dialog.screenshot(path=str(root / ".build/retry-preview.png"))
     dialog.get_by_role("button", name="Close", exact=True).click()
-    page.wait_for_function("cancels===1")
+    expect(dialog).to_be_hidden()
+    page.evaluate("""async () => {
+      for(let i=0; i<300 && cancels===0; i++) await new Promise(requestAnimationFrame);
+    }""")
+    assert page.evaluate("cancels") == 1
     assert page.evaluate("tries.length") == 0
     page.evaluate("""() => {
       window.goodChoices=HubDownloads.retryResult;
@@ -403,8 +407,17 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.22.apk") as apk, sync_playwright
     expect(common).to_have_value("")
     expect(page.locator(".net-totals")).to_contain_text("1 with unknown size")
     assert page.evaluate("document.body.scrollWidth<=innerWidth")
+    page.get_by_label("Speed limit").select_option("512")
+    later = page.locator('input[type="datetime-local"]')
+    planned = later.evaluate("""input => {
+      const date=new Date(Date.now()+86400000);
+      date.setMinutes(date.getMinutes()-date.getTimezoneOffset());
+      input.value=date.toISOString().slice(0,16);
+      return new Date(input.value).getTime();
+    }""")
     click("Download selected")
     assert page.evaluate("chosen.map(c=>c.token)") == ["0-mp3", "1-1080"]
+    assert page.evaluate("chosen.map(c=>[c.rate,c.startAt])") == [[512, planned]] * 2
     expect(page.get_by_role("button", name="Check selected (7)")).to_be_enabled()
     click("Next 10")
     click("Previous")

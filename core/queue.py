@@ -387,6 +387,14 @@ class JobQueue:
 
     async def _run(self, job: Job, runner: Runner) -> None:
         try:
+            if (
+                job.tool == "download"
+                and (delay := job.retry.get("start_at", 0) / 1000 - time.time()) > 0
+            ):
+                job.message = "Scheduled · " + time.strftime(
+                    "%Y-%m-%d %H:%M %Z", time.localtime(time.time() + delay)
+                )
+                await asyncio.sleep(delay)
             async with self.lane(job.tool):
                 job.status, job.message = "running", "Working"
                 self.persist(job)
@@ -442,6 +450,11 @@ class JobQueue:
         for item in list(self.jobs.values()):
             if item.id == job.id:
                 return ahead
+            if (
+                item.status == "queued"
+                and item.retry.get("start_at", 0) > time.time() * 1000
+            ):
+                continue
             if item.active and self.lane(item.tool) is self.lane(job.tool):
                 ahead += 1
         return 0

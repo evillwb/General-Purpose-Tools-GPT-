@@ -168,6 +168,17 @@ export function downloader({
     defaults.replaceChildren(text('span', format), text('span', where));
     prefName.textContent = selectedFolder.textContent;
   }
+  function speed() {
+    const control = el(
+      'select',
+      { onchange: () => localStorage.setItem('hub-rate', control.value) },
+      ...[0, 256, 512, 1024, 2048, 4096, 8192, 16384].map((n) =>
+        el('option', { value: String(n) }, n ? n + ' KiB/s' : 'Unlimited'),
+      ),
+    );
+    control.value = localStorage.getItem('hub-rate') || '0';
+    return el('label', {}, 'Speed limit', control);
+  }
   function settings() {
     const format = el(
       'select',
@@ -198,6 +209,8 @@ export function downloader({
     return block(
       'stack hub-preferences',
       text('h3', 'Downloads'),
+      speed(),
+      text('small', 'Engine · yt-dlp 2026.12.12 · Updated through signed app updates'),
       el('label', {}, 'Default video format', format),
       el('label', {}, 'Default destination', save),
       location,
@@ -633,10 +646,13 @@ export function downloader({
     }
     updateLists();
     let submit;
+    const later = el('input', { type: 'datetime-local' });
     review.append(
       block(
         'box stack',
         el('label', {}, 'Save to', destination),
+        block('row', speed(), el('label', {}, 'Start after (optional)', later)),
+        text('small', 'Android may delay a scheduled start. Reopen Hub after restarting the phone.'),
         folder,
         selectedFolder,
         playlist,
@@ -662,6 +678,16 @@ export function downloader({
             }
             if (destination.value === 'library' && target.value)
               for (const file of batch) file.listId = target.value;
+            if (later.value) {
+              const at = new Date(later.value).getTime();
+              if (!(at > Date.now() && at <= Date.now() + 30 * 86400000)) {
+                error.textContent = 'Choose a future time within 30 days.';
+                return;
+              }
+              for (const file of batch) file.startAt = at;
+            }
+            for (const file of batch)
+              if (+localStorage.getItem('hub-rate')) file.rate = +localStorage.getItem('hub-rate');
             const problem = api.enqueue(JSON.stringify(batch));
             if (problem) {
               error.textContent = problem;
@@ -821,6 +847,11 @@ export function downloader({
       stats.push(sizes(j.speed) + '/s');
       if (j.size > j.bytes)
         stats.push(duration(Math.max(1, Math.ceil((j.size - j.bytes) / j.speed))) + ' left');
+    }
+    if (j.rate) stats.push(j.rate + ' KiB/s limit');
+    if (j.state === 'scheduled') {
+      stats.push(new Date(j.startAt).toLocaleString());
+      controls.append(btn('Start now', () => action(j, 'now')));
     }
     if (running && !j.saving) controls.append(btn('Pause', () => action(j, 'pause')));
     if (['failed', 'paused'].includes(j.state)) {

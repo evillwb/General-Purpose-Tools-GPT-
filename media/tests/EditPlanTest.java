@@ -11,6 +11,10 @@ public final class EditPlanTest {
 
   public static void main(String[] args) {
     EditPlan p = new EditPlan(8000, true, 2160, 3840, 16000000, "balanced", 250, 5250, false);
+    EditPlan slow = new EditPlan(8000, true, 1280, 720, 2000000, "slow", 0, 8000, false);
+    EditPlan fast = new EditPlan(8000, true, 1280, 720, 2000000, "fast", 0, 8000, false);
+    assert slow.estimate == fast.estimate * 4 && fast.speed == 2f;
+    assert new EditPlan(8000, true, 1280, 720, 2000000, "left", 0, 8000, false).rotation == 270;
     assert p.startUs == 250000 && p.tailUs == 2750000;
     assert p.width == 720 && p.height == 1280 && p.fps == 30;
     assert p.sound && p.estimate == 1455000;

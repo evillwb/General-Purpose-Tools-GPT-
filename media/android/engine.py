@@ -113,6 +113,7 @@ def options(bin_dir, preset, url=""):
         js_runtimes={"quickjs": {"path": bin_dir + "/libqjs.so"}},
         ffmpeg_location=bin_dir + "/libffmpeg.so",
         socket_timeout=25,
+        ratelimit=int(os.getenv("HUB_RATE", "0")) * 1024 or None,
         retries=3,
         fragment_retries=3,
         extractor_retries=3,
@@ -139,6 +140,10 @@ def options(bin_dir, preset, url=""):
             r"(?:[a-z0-9-]+\.)*pornhub\.(com|org|net)", page.hostname or ""
         )
         and (page.path == "/view_video.php" or page.path.startswith("/embed/"))
+    ):
+        opts["check_formats"] = "selected"
+    if preset.isdigit() and re.fullmatch(
+        r"(?:[a-z0-9-]+\.)*(?:youtube\.com|youtu\.be)", page.hostname or ""
     ):
         opts["check_formats"] = "selected"
     if preset == "playlist":
@@ -300,6 +305,14 @@ def run(bin_dir, preset, url):
 def failure(error):
     # Never send the original exception (possibly including a signed URL) to notifications.
     reason = re.sub(r"https?://\S+", "", str(error).lower())
+    if "http error 451" in reason:
+        return {
+            "error": "Unavailable for legal reasons (451). Choose another public source."
+        }
+    if "http error 410" in reason or "url has expired" in reason:
+        return {
+            "error": "This media link expired or was removed. Check the original public page again."
+        }
     if "http error 403" in reason and "webpage" in reason:
         return {
             "error": "The site refused the video page (403). Check public access in your browser. Changing quality cannot fix page access."

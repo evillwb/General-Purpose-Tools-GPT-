@@ -4,6 +4,8 @@ package io.github.evillwb.gpthub.media;
 final class EditPlan {
   final long startUs, tailUs, estimate, lengthMs;
   final int width, height, fps, videoRate;
+  final int rotation;
+  final float speed;
   final boolean sound;
   final String suffix, mime;
 
@@ -23,6 +25,8 @@ final class EditPlan {
         || to - from < 100
         || duration > Long.MAX_VALUE / 1000)
       throw new IllegalArgumentException("Choose at least 0.1 seconds within the file.");
+    rotation = "right".equals(mode) ? 90 : "left".equals(mode) ? 270 : 0;
+    speed = "slow".equals(mode) ? 0.5f : "fast".equals(mode) ? 2f : 1f;
     startUs = from * 1000;
     tailUs = (duration - to) * 1000;
     lengthMs = to - from;
@@ -77,6 +81,10 @@ final class EditPlan {
         major = 1920;
         rate = 5000000;
         break;
+      case "right":
+      case "left":
+      case "slow":
+      case "fast":
       case "trim":
         minor = major = Math.max(w, h);
         rate = sourceRate > 0 ? Math.min(50000000, Math.max(1000000, sourceRate)) : 8000000;
@@ -97,6 +105,6 @@ final class EditPlan {
     if (!audioOnly && !"trim".equals(mode) && sourceRate > 0)
       rate = Math.min(rate, Math.max(150000, (int) ((sourceRate - (audio ? 128000 : 0)) * 0.75)));
     videoRate = rate;
-    estimate = Math.round((to - from) / 8000.0 * (rate + (sound ? 128000 : 0)));
+    estimate = Math.round((to - from) / 8000.0 / speed * (rate + (sound ? 128000 : 0)));
   }
 }

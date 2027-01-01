@@ -126,7 +126,7 @@ with TemporaryDirectory() as directory:
             # Exercise the exact paired dashboard HTML shipped inside the signed APK.
             from zipfile import ZipFile
 
-            apk = ROOT / "media/.build/release/GPT-Hub-5.2.22.apk"
+            apk = ROOT / "media/.build/release/GPT-Hub-5.2.24.apk"
             with ZipFile(apk) as package:
                 dashboard = package.read("assets/tools/index.html")
             phone = browser.new_page(viewport=dict(width=360, height=780))
@@ -196,7 +196,17 @@ with TemporaryDirectory() as directory:
                 )
             ):
                 click(".lyric-tools", "+0.25s")
+            expect(locate(".lyric-tools small")).to_have_text("0.25s")
             page.eval_on_selector("video", "e=>e.pause()")
+            # Wait for the automatic smooth centering after the timing adjustment.
+            locate(".lyric-lines").evaluate("""async node => {
+              let last = node.scrollTop, stable = 0;
+              for (let i = 0; i < 90 && stable < 5; ++i) {
+                await new Promise(requestAnimationFrame);
+                stable = node.scrollTop === last ? stable + 1 : 0;
+                last = node.scrollTop;
+              }
+            }""")
             locate(".lyric").last.click()
             assert (
                 abs(page.eval_on_selector("video", "e=>e.currentTime") - 10.25) < 0.05
@@ -284,7 +294,10 @@ with TemporaryDirectory() as directory:
             )
             expect(locate(".track")).to_have_count(2)
             locate(".track .name").first.click()
-            page.wait_for_function("document.querySelector('#media').readyState>=3")
+            locate("#media").evaluate("""async e => {
+              for(let i=0; i<500 && e.readyState<3; i++) await new Promise(requestAnimationFrame);
+              if(e.readyState<3)throw Error("Media not ready");
+            }""")
             page.evaluate("document.querySelector('#media').currentTime=10")
             expect(locate("#playing")).to_have_text("Signal", timeout=12000)
             assert page.evaluate("document.querySelector('#media').currentTime>0.3")

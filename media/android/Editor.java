@@ -206,8 +206,8 @@ public final class Editor {
       EditPlan p = plan(mode, from, to, mute);
       return new JSONObject()
           .put("bytes", p.estimate)
-          .put("width", p.width)
-          .put("height", p.height)
+          .put("width", p.rotation == 0 ? p.width : p.height)
+          .put("height", p.rotation == 0 ? p.height : p.width)
           .toString();
     } catch (Exception e) {
       return "{}";
@@ -277,6 +277,8 @@ public final class Editor {
       running =
           Transcoder.into(file.getPath())
               .addDataSource(clip)
+              .setVideoRotation(p.rotation)
+              .setSpeed(p.speed)
               .setVideoTrackStrategy(videoStrategy(p))
               .setAudioTrackStrategy(
                   p.sound

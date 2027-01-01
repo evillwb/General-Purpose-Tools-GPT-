@@ -1475,3 +1475,62 @@ html[data-theme] button.lyric {
       transform 0.16s;
   }
 }
+.lyric .word-now {
+  color: var(--mint);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.hub-shortcuts > .row {
+  justify-content: space-between;
+}
+.hub-shortcuts .hub-fast {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--mint) 9%, var(--panel)), var(--panel));
+  border-radius: 18px;
+}
+.hub-fast .hub-tile-top svg {
+  width: 22px;
+  height: 22px;
+}
+@media (min-width: 740px) and (orientation: landscape) {
+  .hub-shortcuts .hub-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .hub-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .hub-fast {
+    min-height: 100px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hub-fast,
+  .hub-item,
+  .lyric span {
+    transition:
+      transform 0.16s ease,
+      color 0.16s ease,
+      border-color 0.16s ease;
+  }
+  .hub-fast:active,
+  .hub-item:active {
+    transform: scale(0.975);
+  }
+}
+#player:not(.video) .watch-tools {
+  display: none;
+}
+#player.video .watch-tools {
+  display: block;
+  margin: 0 auto 6px;
+  padding: 5px 16px;
+  color: var(--mint);
+  font-size: 13px;
+}
+#player.video video {
+  height: min(34dvh, 350px);
+}
+@media (max-height: 500px) {
+  #player.video video {
+    height: 42dvh;
+  }
+}

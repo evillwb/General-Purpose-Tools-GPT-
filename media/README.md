@@ -65,3 +65,12 @@ Run `python3 tests/documents.py` after building the APK with PyMuPDF, Chromium, 
 The Android PDF worker loads qpdf 12.2.0 from the bundled WebAssembly package for protection. The native ZIP bridge uses zip4j 2.12.0. Run `python3 tests/secure_zip.py` after the Android build with pyzipper 0.4.0 installed to check AES-256 interoperability, wrong passwords, damaged data and unsafe paths. The document tests verify output with PyMuPDF, including password prompts, flattened redactions and rejection of changed pages.
 
 On an ARM64 device in airplane mode, open a protected copy in a second PDF viewer, check masked areas on portrait and landscape pages, then create and extract an AES ZIP with a local folder. Test a canceled destination picker and an incorrect password. Confirm that the original documents remain unchanged.
+
+### 5.2.23
+
+- Choose a speed limit and optional start time up to 30 days away in download options. Keep the desktop Hub running. Android uses an inexact alarm. Reopen Hub after reboot, and resume manually if Android blocks a background start. Use **Start now** to bring a scheduled Android download forward. The Android extractor refreshes from the signed APK on upgrade. Automatic YouTube quality checks apply to capped video presets. Exact 1080p never silently selects a lower resolution.
+- On Android, open **Library → Import Playlist** to match an Exportify CSV offline or retrieve public Spotify embed metadata online. The embed may omit songs. Prefer CSV for a complete list. Matching uses title, artist and a five-second duration tolerance when durations are available. Ambiguous tracks stay in **Review missing** until matched or unchecked. This import never retrieves audio.
+- Smart playlists update when you open them. Artwork can come from another local track with the same artist and album. For word highlighting import enhanced LRC with inline timestamps such as `[00:01.00]<00:01.00>First <00:01.50>second`. Translate sends timed lines to the configured Hub AI after confirmation and saves the result alongside the original on success. Android needs pairing for translation.
+- Use **Quick access → Customize** on Android to show, hide or move shortcuts. These preferences are local to the phone.
+
+Run `node tests/local-playlists.mjs` from this directory to check the local importer and enhanced LRC parser without network access.

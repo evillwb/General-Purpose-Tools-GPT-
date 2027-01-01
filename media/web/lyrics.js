@@ -29,7 +29,19 @@ export function parseLyrics(input) {
     const previous = lines.at(-1);
     if (previous && at - previous.at > 5000)
       lines.push({ at: previous.at + 3500, parts: ['• • •'], break: true });
-    lines.push({ at, parts });
+    const words = [];
+    let start = at,
+      end = 0;
+    for (const tag of parts[0].matchAll(/<(\d+):([0-5]\d)\.(\d{1,3})>/g)) {
+      if (tag.index > end) words.push({ at: start, value: parts[0].slice(end, tag.index) });
+      start = Number(tag[1]) * 60000 + Number(tag[2]) * 1000 + Number(tag[3].padEnd(3, '0'));
+      end = tag.index + tag[0].length;
+    }
+    if (end) {
+      if (parts[0].length > end) words.push({ at: start, value: parts[0].slice(end) });
+      parts[0] = words.map((w) => w.value).join('');
+    }
+    lines.push(words.length ? { at, parts, words } : { at, parts });
   }
   const offsetMs = Math.max(
     -10000,

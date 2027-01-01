@@ -39,6 +39,45 @@ async def trim(ctx, files, p):
     end = number(p, "end", 0, 0, 86400)
     if end and end <= start:
         raise ToolError("End must be later than start.")
+    effect = choice(p, "effect", "none", ("none", "right", "left", "slow", "fast"))
+    if effect != "none":
+        if item.path.suffix.lower() not in VIDEO:
+            raise ToolError("Choose a video for rotation or speed changes.")
+        filters = {
+            "right": "transpose=clock",
+            "left": "transpose=cclock",
+            "slow": "setpts=2*PTS",
+            "fast": "setpts=0.5*PTS",
+        }
+        audio = {"slow": "atempo=0.5", "fast": "atempo=2.0"}
+        await ctx.run(
+            [
+                ctx.require("ffmpeg"),
+                *BASE,
+                "-ss",
+                start,
+                *(["-t", end - start] if end else []),
+                "-i",
+                item.path,
+                "-map",
+                "0:v:0",
+                "-map",
+                "0:a:0?",
+                "-vf",
+                filters[effect] + ",pad=ceil(iw/2)*2:ceil(ih/2)*2",
+                *(["-af", audio[effect]] if effect in audio else []),
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-movflags",
+                "+faststart",
+                ctx.output(out_name(item, "-" + effect + ".mp4")),
+            ]
+        )
+        return
     await ctx.run(
         [
             ctx.require("ffmpeg"),
@@ -398,6 +437,16 @@ TOOLS = [
         [
             field("start", "Start (seconds)", "number", 0),
             field("end", "End (0 to keep the rest)", "number", 0),
+            select(
+                "effect",
+                "Video edit",
+                "none",
+                none="Trim only",
+                right="Rotate clockwise 90°",
+                left="Rotate counterclockwise 90°",
+                slow="Slow motion 0.5×",
+                fast="Fast motion 2×",
+            ),
         ],
     ),
     media(

@@ -58,6 +58,9 @@ def test_ffmpeg(client, tmp_path):
         ("file-converter", {"format": "mp4"}),
         ("video-compress", {}),
         ("trim", {"end": 1}),
+        ("trim", {"effect": "right"}),
+        ("trim", {"effect": "fast"}),
+        ("trim", {"effect": "slow"}),
         ("animation", {}),
         ("animation", {"format": "webp"}),
         ("animation", {"start": 0.5, "seconds": 1, "width": 160, "fps": 8}),
@@ -67,6 +70,31 @@ def test_ffmpeg(client, tmp_path):
     ]:
         _, [data] = run(client, key, [("video.mp4", src)], params)
         assert 0 < len(data) <= 8000000
+        if "effect" in params:
+            import json
+            import subprocess
+
+            result = tmp_path / "edited.mp4"
+            result.write_bytes(data)
+            meta = json.loads(
+                subprocess.check_output(
+                    [
+                        INSTALLED["ffprobe"],
+                        "-v",
+                        "error",
+                        "-show_streams",
+                        "-show_format",
+                        "-of",
+                        "json",
+                        result,
+                    ]
+                )
+            )
+            if params["effect"] == "right":
+                assert meta["streams"][0]["width"] == 120
+            else:
+                expected = 1 if params["effect"] == "fast" else 4
+                assert abs(float(meta["format"]["duration"]) - expected) < 0.35
         if key == "animation" and "fps" in params:
             with Image.open(io.BytesIO(data)) as gif:
                 assert gif.size == (160, 120) and gif.n_frames == 8
