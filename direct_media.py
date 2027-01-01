@@ -50,4 +50,13 @@ if __name__ == "__main__":
         if k.lower().endswith("_proxy"):
             del os.environ[k]
     sys.addaudithook(guard)
+    if (
+        module == "yt_dlp"
+        and len(sys.argv) > 2
+        and sys.argv[-2] == "--"
+        and "pornhub." in sys.argv[-1]
+    ):
+        from core.public_video import bind_page
+
+        bind_page(sys.argv[-1])
     runpy.run_module(module, run_name="__main__", alter_sys=True)

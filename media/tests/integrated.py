@@ -66,6 +66,11 @@ with TemporaryDirectory() as directory:
                 ).first.click()
                 pane = page.locator("#dialog")
                 expect(pane.get_by_text("1080p MP4", exact=False).first).to_be_visible()
+                pane.locator("summary").filter(has_text="Manga downloader").click()
+                pane.get_by_role("button", name="Choose CBZ format").click()
+                expect(pane.locator(".fields select").first).to_have_value("comic")
+                pane.locator(".fields select").first.select_option("full")
+                pane.locator("summary").filter(has_text="Options").first.click()
                 pane.locator("textarea").fill(
                     "\n".join(f"https://example.invalid/{n}" for n in range(12))
                 )
@@ -126,7 +131,7 @@ with TemporaryDirectory() as directory:
             # Exercise the exact paired dashboard HTML shipped inside the signed APK.
             from zipfile import ZipFile
 
-            apk = ROOT / "media/.build/release/GPT-Hub-5.2.24.apk"
+            apk = ROOT / "media/.build/release/GPT-Hub-5.2.25.apk"
             with ZipFile(apk) as package:
                 dashboard = package.read("assets/tools/index.html")
             phone = browser.new_page(viewport=dict(width=360, height=780))

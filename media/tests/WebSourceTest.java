@@ -23,7 +23,13 @@ public class WebSourceTest {
             .code(200);
     byte[] body = data;
     String mime = "video/mp4";
-    if (path.equals("/feed")) {
+    if (path.equals("/view_video.php")) {
+      assert req.url().host().equals("de.pornhub.com");
+      assert req.header("Cookie")==null;
+      if ("denied".equals(req.url().queryParameter("viewkey")))res.code(403);
+      body="<html>public fixture</html>".getBytes();
+      mime="text/html";
+    } else if (path.equals("/feed")) {
       mime = "application/rss+xml";
       body =
           ("<rss xmlns:media='http://search.yahoo.com/mrss/'><channel><title>Test feed</title>"
@@ -232,6 +238,19 @@ public class WebSourceTest {
                 assert size <= total;
               }
             });
+    assert WebSource.videoSite(WebSource.checked("https://xhamster.com/videos/fixture"));
+    assert WebSource.videoSite(WebSource.checked("https://www.dailymotion.com/video/fixture"));
+    assert !WebSource.videoSite(WebSource.checked("https://xhamster.com.example.org/"));
+    assert !WebSource.videoSite(WebSource.checked("https://cdn.xhamster.com/fixture.mp4"));
+    assert WebSource.comicSite(WebSource.checked("https://nhentai.net/g/1/"));
+    assert WebSource.comicSite(WebSource.checked("https://mangafire.to/read/fixture"));
+    assert !WebSource.comicSite(WebSource.checked("https://nhentai.net.example.org/g/1/"));
+    String regional="https://de.pornhub.com/view_video.php?viewkey=";
+    assert new String(source.landingPage(WebSource.checked(regional+"abc123"))).contains("public fixture");
+    try {
+      source.landingPage(WebSource.checked(regional+"denied"));
+      throw new AssertionError("Allowed refusal");
+    } catch(WebSource.Rejected e){ assert e.getMessage().contains("403"); }
     for (String addr :
         new String[] {
           "http://example.org",

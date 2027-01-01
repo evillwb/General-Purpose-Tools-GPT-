@@ -176,6 +176,7 @@ presets = {
     "wav": "Mono WAV 16 kHz",
     "subs": "Subtitles (SRT)",
     "gallery": "Image album",
+    "comic": "Manga chapter · CBZ",
 }
 
 MIB = 1024**2
@@ -542,7 +543,7 @@ async def retrieve(
             mode in LIMITS
             and mode != "exact1080"
             and re.fullmatch(
-                r"(?:[a-z0-9-]+\.)*(?:youtube\.com|youtu\.be)",
+                r"(?:[a-z0-9-]+\.)*(?:youtube\.com|youtu\.be|pornhub\.(?:net|org|com)|xhamster\d*\.(?:com|one|desi)|xvideos\.com|vimeo\.com|dailymotion\.com)",
                 urlsplit(url).hostname or "",
             )
         ):
@@ -711,10 +712,69 @@ async def retrieve(
     return check_results(paths, budget)
 
 
+async def chapter(ctx, url, p, budget, scratch):
+    from core.comic import checked, ComicError
+
+    try:
+        page = checked(url)
+    except ComicError as exc:
+        raise ToolError(str(exc)) from exc
+    if any(number(p, key, 0, 0, 86400) for key in ("start", "end")) or flag(
+        p, "cookies"
+    ):
+        raise ToolError("Turn off cookies and clip times for public chapters.")
+    slug = re.sub("[^a-zA-Z0-9.-]+", "-", page.path).strip("-")[-48:] or "pages"
+    output = (scratch or ctx.temp_dir()) / f"Chapter-{slug}.cbz"
+    helper = Path(__file__).resolve().parents[1] / "core" / "comic.py"
+    problem = None
+
+    def line(message):
+        nonlocal problem
+        if message.startswith("READER "):
+            problem = message[7:][:200]
+        match = re.fullmatch(r"PAGE (\d+) (\d+)", message)
+        if match:
+            current, total = map(int, match.groups())
+            ctx.progress(5 + 90 * current / total, f"Saving page {current} of {total}")
+
+    try:
+        await ctx.run(
+            [
+                sys.executable,
+                "-B",
+                helper,
+                url,
+                output,
+                budget.remaining,
+                integer(p, "rate_kib", 0, 0, 16384),
+            ],
+            timeout=21600,
+            on_line=line,
+        )
+    except ToolError as exc:
+        if problem:
+            raise ToolError(problem) from exc
+        raise
+    if not output.is_file():
+        raise ToolError("No chapter archive was created.")
+    budget.check(output.stat().st_size)
+    return [output]
+
+
 async def fetch(ctx, p, *, budget=Budget(), scratch=None, publisher=None):
     url = normalize_link(p.get("url"))
     await public(url)
     mode = choice(p, "preset", "full", tuple(presets))
+    from core.comic import GALLERY, READER
+
+    if publisher is None and (
+        mode == "comic"
+        or (
+            urlsplit(url).hostname in GALLERY | READER
+            and not urlsplit(url).path.lower().endswith((".zip", ".cbz", ".pdf"))
+        )
+    ):
+        return await chapter(ctx, url, p, budget, scratch)
     if mode in LIMITS:
         ctx.require("ffprobe")
     ctx.progress(5, "Finding formats")
@@ -763,7 +823,8 @@ def playlist_key(raw):
             and page.port in (None, 443)
             and page.username is None
             and re.fullmatch(
-                r"(?:[a-z0-9-]+\.)*(?:youtube\.com|youtu\.be)", page.hostname or ""
+                r"(?:[a-z0-9-]+\.)*(?:youtube\.com|youtu\.be)",
+                page.hostname or "",
             )
             and re.fullmatch(r"[a-zA-Z0-9_-]{2,100}", key)
         )

@@ -143,7 +143,8 @@ def options(bin_dir, preset, url=""):
     ):
         opts["check_formats"] = "selected"
     if preset.isdigit() and re.fullmatch(
-        r"(?:[a-z0-9-]+\.)*(?:youtube\.com|youtu\.be)", page.hostname or ""
+        r"(?:[a-z0-9-]+\.)*(?:youtube\.com|youtu\.be|xhamster\d*\.(?:com|one|desi)|xvideos\.com|vimeo\.com|dailymotion\.com)",
+        page.hostname or "",
     ):
         opts["check_formats"] = "selected"
     if preset == "playlist":
@@ -259,6 +260,24 @@ def probe(client, info, bin_dir):
 
 
 def run(bin_dir, preset, url):
+    if preset == "comic":
+        import comic
+
+        try:
+            comic.archive(
+                url,
+                Path("finished"),
+                comic.MAX_BYTES,
+                int(os.getenv("HUB_RATE", "0")),
+                lambda i, n: report("pages", i, n),
+            )
+            return {"type": "application/vnd.comicbook+zip"}
+        except comic.ComicError as exc:
+            return {"error": str(exc)}
+    if Path("landing.html").is_file():
+        from public_video import bind_page
+
+        bind_page(url, Path("landing.html").read_bytes())
     from yt_dlp import YoutubeDL
     from yt_dlp.globals import plugin_dirs
 

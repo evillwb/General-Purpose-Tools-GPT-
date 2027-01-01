@@ -203,6 +203,8 @@ public class Downloads extends Service {
         job.put("sourceKey", duplicateKey(job.getString("source")));
         job.remove("source");
         String mode = choice.getString("mode");
+        if (job.optBoolean("comic") && (!mode.equals("original") || !choice.optBoolean("toFolder")))
+          throw new Exception("Save CBZ chapters to a folder.");
         if (!mode.matches("original|audio|mp4")) throw new Exception("Invalid output.");
         String name = job.getString("name");
         if (!mode.equals("original"))
@@ -471,9 +473,9 @@ public class Downloads extends Service {
                   }
                 };
             try {
-              stage(j, j.has("engine") ? "Checking video source" : "Connecting");
+              stage(j, j.optBoolean("comic") ? "Reading chapter" : j.has("engine") ? "Checking video source" : "Connecting");
               current = new WebSource(WebSource.CLIENT, monitor);
-              if (j.has("engine")) Engine.download(this, j, part, monitor);
+              if (j.has("engine") || j.optBoolean("comic")) Engine.download(this, j, part, monitor);
               else current.copy(j, part, path(this, id, ".tag"));
               break;
             } catch (WebSource.Rejected permanent) {

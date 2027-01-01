@@ -67,6 +67,35 @@ final class WebSource {
     return url.newBuilder().fragment(null).build();
   }
 
+  static boolean videoSite(HttpUrl url) {
+    if (url.encodedPath().matches("(?i).*\\.(mp4|mov|webm|mp3|m4a|zip|pdf|cbz|mkv|flac|wav|ogg|aac|opus|m4v)$")) return false;
+    return url.host().matches("([a-z0-9-]+\\.)*(youtube\\.com|youtube-nocookie\\.com|youtu\\.be|x\\.com|twitter\\.com|facebook\\.com|fb\\.watch|instagram\\.com|pornhub\\.(com|org|net)|tiktok\\.com|reddit\\.com|redd\\.it|xhamster\\d*\\.(com|one|desi)|xhms\\.pro|xhday\\.com|xhvid\\.com|vimeo\\.com|dailymotion\\.com|dai\\.ly|bilibili\\.com|b23\\.tv|twitch\\.tv|streamable\\.com|xvideos\\.com|xnxx\\.com|redgifs\\.com|rumble\\.com)");
+  }
+
+  static boolean comicSite(HttpUrl url) {
+    return url.host().matches("(www\\.)?(nhentai\\.net|mangafire\\.to)") &&
+        !url.encodedPath().matches("(?i).*\\.(cbz|zip|pdf|jpg|webp|png)$");
+  }
+
+  static boolean landing(HttpUrl url) {
+    return url.host().matches("([a-z0-9-]+\\.)*pornhub\\.(com|org|net)")
+        && url.encodedPath().equals("/view_video.php");
+  }
+
+  // Use the same public, redirect-validated client as direct downloads. No WebView
+  // access, browser cookies, authentication, or second attempt after a refusal.
+  byte[] landingPage(HttpUrl page) throws IOException {
+    try (Response response = open(page.toString(), 0, "")) {
+      HttpUrl result = response.request().url();
+      if (!landing(result) || !Objects.equals(page.queryParameter("viewkey"), result.queryParameter("viewkey"))
+          || !page(mime(response)) || response.code()!=200)
+        throw new Rejected("This video redirected to another page. Check public access.");
+      byte[] html=response.peekBody(4194305).bytes();
+      if (html.length>4194304) throw new Rejected("Video page exceeds 4 MB.");
+      return html;
+    }
+  }
+
   // Collapse alternate public share URLs without rewriting arbitrary signed file URLs.
   static String mediaLink(HttpUrl url) throws Rejected {
     String host = url.host();
@@ -185,6 +214,8 @@ final class WebSource {
         validator = "";
         continue;
       }
+      if (status == 403 && landing(target))
+        throw new Rejected("This site refused the public page (403). Hub cannot use browser sessions. Use a download link provided by the site.");
       if (status == 429)
         throw new Rejected("The site is rate limiting requests. Wait before trying again.");
       if (status >= 500 || status == 408)

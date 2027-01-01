@@ -54,4 +54,6 @@ def bundle(apk, cache):
         project = name.split("-")[0].replace("_", "-")
         url = f"https://files.pythonhosted.org/packages/py3/y/{project}/{file}"
         apk.write(artifact(cache / file, url, digest), f"assets/engine/{project}.zip")
+    for module in ("comic.py", "public_video.py"):
+        apk.write("../core/" + module, "assets/engine/" + module)
     apk.write("android/engine.py", "assets/engine/run.py")

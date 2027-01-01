@@ -155,15 +155,20 @@ public class DownloadBridge {
 
   @JavascriptInterface
   public String preview(String input) {
-    return inspect(input, false);
+    return inspect(input, false, false);
   }
 
   @JavascriptInterface
   public String checkFormats(String input) {
-    return inspect(input, true);
+    return inspect(input, true, false);
   }
 
-  private String inspect(String input, boolean checkFormats) {
+  @JavascriptInterface
+  public String chapters(String input) {
+    return inspect(input, false, true);
+  }
+
+  private String inspect(String input, boolean checkFormats, boolean chapters) {
     if (input.length() > 83000) return "Shorten the list of links.";
     final Set<String> links = new LinkedHashSet<>();
     for (String raw : input.split("\n")) {
@@ -196,8 +201,19 @@ public class DownloadBridge {
             try {
               row.put("host", WebSource.checked(url).host());
               WebSource source = inspectorSource(token);
-              boolean video = Engine.supports(url);
-              JSONArray found = video ? Engine.options(url) : source.inspect(url);
+              okhttp3.HttpUrl parsed = WebSource.checked(url);
+              boolean comic = chapters || WebSource.comicSite(parsed);
+              boolean video = !comic && Engine.supports(url);
+              JSONArray found;
+              if (comic) {
+                String slug = parsed.encodedPath().replaceAll("[^a-zA-Z0-9.-]+","-").replaceAll("^-|-$","");
+                if (slug.length()>48) slug=slug.substring(slug.length()-48);
+                String suffix=Downloads.duplicateKey(url).replaceAll("[^a-zA-Z0-9]","").substring(0,8);
+                found = new JSONArray().put(new JSONObject().put("comic",true)
+                    .put("link",url).put("quality","Manga chapter · CBZ")
+                    .put("name","Chapter-"+slug+"-"+suffix+".cbz")
+                    .put("type","application/vnd.comicbook+zip").put("size",-1));
+              } else found = video ? Engine.options(url) : source.inspect(url);
               JSONObject matches = null;
               if (checkFormats && video) {
                 JSONObject details = Engine.probe(host, url, source.monitor);

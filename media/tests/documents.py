@@ -54,7 +54,7 @@ def pdf(title, count):
 
 fixtures = {"guide": pdf("G", 3), "notes": pdf("N", 1), "broken": b"oops"}
 base = "https://media.gpt-hub.invalid"
-with ZipFile(root / ".build/release/GPT-Hub-5.2.24.apk") as apk, sync_playwright() as p:
+with ZipFile(root / ".build/release/GPT-Hub-5.2.25.apk") as apk, sync_playwright() as p:
     browser = p.chromium.launch(
         executable_path=os.getenv("CHROME", "/usr/bin/chromium"), args=["--no-sandbox"]
     )

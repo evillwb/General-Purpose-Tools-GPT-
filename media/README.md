@@ -74,3 +74,9 @@ On an ARM64 device in airplane mode, open a protected copy in a second PDF viewe
 - Use **Quick access → Customize** on Android to show, hide or move shortcuts. These preferences are local to the phone.
 
 Run `node tests/local-playlists.mjs` from this directory to check the local importer and enhanced LRC parser without network access.
+
+### 5.2.25 downloader
+
+- On Android use **Universal Downloader → Check links** for available video formats. xHamster, Vimeo, Dailymotion, Streamable, Twitch, Bilibili and several other public video hosts now use the packaged video extractor. Direct media files still use the resumable file downloader. Android loads public Pornhub video pages with its guarded HTTPS client and gives the downloaded HTML to the extractor in the job's private scratch directory. Windows preserves the submitted regional page when the extractor requests its canonical equivalent. A real access refusal, DRM or a browser check can still prevent a download.
+- Paste a permitted public gallery or chapter URL and open **Manga downloader · CBZ**. Android uses **Review chapters** followed by a folder choice and **Download selected**. Windows uses **Choose CBZ format** followed by **Download**. Use one link per line. Each chapter produces one numbered CBZ archive. Android requires a chosen folder for CBZ files.
+- The gallery adapter reads public nhentai.net gallery metadata for /g/number/ links. The chapter reader uses publicly exposed page images in static HTML, including MangaFire /read/ links when available. It does not execute reader scripts or open browser sessions. Readers that hide images behind JavaScript, verification or a login can fail. A successful export includes the detected page images only. Limits are 500 pages and 512 MiB per chapter (24 MiB per image), subject to the desktop batch limit.

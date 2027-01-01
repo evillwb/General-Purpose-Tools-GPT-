@@ -1031,7 +1031,7 @@ function openDownloader(tool) {
     if(!params.url.trim()){result.textContent='Enter a link or select items.';return}
     if(later.value)params.start_at=new Date(later.value).getTime();
     params.rate_kib=Number(rate.value);
-    localStorage.setItem('download-format',params.preset);
+    if(params.preset!=='comic')localStorage.setItem('download-format',params.preset);
     start(path,'params',params,[],run,result,job=>{
       if(chosen.length && items.includes(chosen[0])){
         chosen.forEach((row,i)=>row.checked=!!job.data?.failed_links?.includes(i));
@@ -1052,7 +1052,10 @@ function openDownloader(tool) {
       }},'Remove'))));
   }
   update().catch(()=>{});
-  openDialog(tool.name,link,description,options,h('details',{},h('summary',{},'Watched playlists'),
+  const comic=h('details',{},h('summary',{},'Manga downloader · CBZ'),
+    h('p',{},'Paste a public gallery or chapter link above. For MangaFire use a /read/ link. Up to 500 pages and 512 MiB per chapter. Script-only or protected readers are unsupported. Only save chapters with permission.'),
+    h('button',{onclick:()=>{format.value='comic';describe();options.open=true;}},'Choose CBZ format'));
+  openDialog(tool.name,link,description,options,comic,h('details',{},h('summary',{},'Watched playlists'),
     h('button',{onclick:async()=>{try{await postJSON(endpoint,{url:input.value.trim()});await update()}catch(e){result.textContent=e.message}}},'Watch pasted playlist'),watched),review,h('div',{class:'row'},run,
     h('button',{onclick:load},'Load playlist')),result);
 }

@@ -259,7 +259,7 @@ export function downloader({
   }
   url.oninput = clearIndex;
   wifi.onchange = () => api.wifi(wifi.checked);
-  function checkLinks(entries, immediately = false, lookup = false) {
+  function checkLinks(entries, immediately = false, lookup = false, chapter = false) {
     note('');
     const choice = !entries.length && lookup && selected.length === 1 ? selected[0].format() : null;
     const previousDestination = destination.value;
@@ -273,7 +273,7 @@ export function downloader({
     reviewing = entries;
     const input = entries.length ? entries.map((x) => x.link).join('\n') : url.value.trim();
     const probe = lookup && api.checkFormats;
-    const problem = probe ? api.checkFormats(input) : api.preview(input);
+    const problem = chapter ? api.chapters(input) : probe ? api.checkFormats(input) : api.preview(input);
     if (problem) return showError(problem);
     waiting = true;
     inspect.textContent = 'Cancel check';
@@ -361,9 +361,26 @@ export function downloader({
       btn('Open list file', () => picker.click()),
     ),
     block('row net-secondary', btn('Load playlist', load), inspect),
+    api.chapters
+      ? el(
+          'details',
+          {},
+          el('summary', {}, 'Manga downloader · CBZ'),
+          text(
+            'p',
+            'Paste up to ten HTTPS chapter links above, one per line. Save public page images in reading order to a folder. For MangaFire use /read/ links. Script-only readers, verification and login are unsupported.',
+          ),
+          btn('Review chapters', () => {
+            if (!waiting) {
+              clearIndex();
+              checkLinks([], false, false, true);
+            }
+          }),
+        )
+      : null,
     text(
       'small',
-      'Public links only. Review up to 200 items, ten at a time. Only download with permission.',
+      'Public videos including YouTube, xHamster, Vimeo and Dailymotion. Review ten links at a time. Only download with permission.',
     ),
     warning,
   );
@@ -724,7 +741,15 @@ export function downloader({
     );
     reviewedSubmit = submit;
     if (!quick) review.scrollIntoView({ block: 'start' });
-    if (quick && rows.length === 1 && selected[0].choice()) submit.click();
+    if (rows.some((r) => r.choices?.[0]?.comic)) {
+      review.prepend(
+        text(
+          'small',
+          'CBZ · Select a folder. Up to 500 pages and 512 MiB per chapter. Only save chapters you have permission to download.',
+        ),
+      );
+      review.scrollIntoView({ block: 'start' });
+    } else if (quick && rows.length === 1 && selected[0].choice()) submit.click();
   }
   function action(j, cmd) {
     if (

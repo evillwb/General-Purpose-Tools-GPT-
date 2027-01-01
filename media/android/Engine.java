@@ -11,11 +11,7 @@ import org.json.*;
 
 final class Engine {
   static boolean supports(String raw) throws IOException {
-    HttpUrl url = WebSource.checked(raw);
-    return url.host()
-            .matches(
-                "(.+\\.)?(youtube\\.com|youtu\\.be|x\\.com|twitter\\.com|facebook\\.com|fb\\.watch|instagram\\.com|pornhub\\.(com|org|net)|tiktok\\.com|reddit\\.com|redd\\.it)")
-        && !url.encodedPath().matches("(?i).*\\.(mp4|mov|webm|mp3|m4a|zip|pdf)$");
+    return WebSource.videoSite(WebSource.checked(raw));
   }
 
   static boolean isPlaylist(String raw) throws IOException {
@@ -62,7 +58,7 @@ final class Engine {
     String revision=Long.toString(c.getPackageManager().getPackageInfo(c.getPackageName(),0).getLongVersionCode());
     File root = new File(c.getFilesDir(), "engine-"+revision);
     // Existing installations already have the same pinned runtime. Refresh only the runner.
-    File runner = new File(root, "run-50224.py");
+    File runner = new File(root, "run-50225.py");
     if (root.isDirectory()) {
       if (!runner.isFile()) {
         File next = new File(root, "runner.tmp");
@@ -108,6 +104,11 @@ final class Engine {
     try (InputStream in = c.getAssets().open("engine/run.py")) {
       Files.copy(in, new File(stage, runner.getName()).toPath());
     }
+    for (String module : new String[]{"comic.py", "public_video.py"}) {
+      try (InputStream in = c.getAssets().open("engine/" + module)) {
+        Files.copy(in, new File(stage,module).toPath());
+      }
+    }
     if (!stage.renameTo(root)) throw new IOException();
     File[] old=c.getFilesDir().listFiles();
     if(old!=null)for(File f:old)if(f.getName().matches("engine-[0-9]+")&&!root.equals(f)) remove(f);
@@ -126,7 +127,8 @@ final class Engine {
 
   static void download(Context c, JSONObject job, File part, WebSource.Monitor monitor)
       throws Exception {
-    JSONObject result = run(c, job.getString("engine"), job.getString("link"), part, monitor,job.optInt("rate",0));
+    JSONObject result = run(c, job.optBoolean("comic") ? "comic" : job.getString("engine"), job.getString("link"), part, monitor,job.optInt("rate",0));
+    if (job.optBoolean("comic")) return;
     if (result.has("resolution")) job.put("resolution", result.getString("resolution"));
     job.put("name", result.getString("name")).put("type", result.getString("type"));
   }
@@ -150,8 +152,15 @@ final class Engine {
     Process child = null;
     try {
       monitor.check();
+      HttpUrl page = WebSource.checked(link);
+      if (!preset.equals("comic") && WebSource.landing(page)) {
+        monitor.stage("Reading public video page");
+        WebSource source = new WebSource(WebSource.CLIENT, monitor);
+        Files.write(new File(work,"landing.html").toPath(),source.landingPage(page));
+        monitor.check();
+      }
       ProcessBuilder pb =
-          new ProcessBuilder(bin + "/libpython.so", "-B", root + "/run-50224.py", bin, preset);
+          new ProcessBuilder(bin + "/libpython.so", "-B", root + "/run-50225.py", bin, preset);
       pb.directory(work);
       pb.environment().put("HUB_RATE",Integer.toString(rate));
       pb.environment()
@@ -182,6 +191,7 @@ final class Engine {
           previous = snapshot;
           String[] n = snapshot.split(" ");
           switch (n[0]) {
+            case "pages": monitor.stage("Saving page " + n[1] + " of " + n[2]); break;
             case "prepare": monitor.stage("Preparing file"); break;
             case "merge": monitor.stage("Combining video and audio"); break;
             case "extract": monitor.stage("Extracting audio"); break;

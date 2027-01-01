@@ -12,7 +12,7 @@ with wave.open(buf, "wb") as sample:
     sample.setparams((1, 2, 8000, 0, "NONE", "NONE"))
     sample.writeframes(bytes(32000))
 data = buf.getvalue()
-with ZipFile(root / ".build/release/GPT-Hub-5.2.24.apk") as apk, sync_playwright() as p:
+with ZipFile(root / ".build/release/GPT-Hub-5.2.25.apk") as apk, sync_playwright() as p:
 
     def serve(route):
         path = route.request.url[len(base) :]
@@ -46,6 +46,7 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.24.apk") as apk, sync_playwright
         wifi(v){status.wifi=v},
         folder(){status.folder='Movies'},
         cancelPreview(){result=''},
+        chapters(input){window.chapterInput=input;result=JSON.stringify([{host:'example.org',choices:[{token:'comic',comic:true,quality:'Manga chapter · CBZ',type:'application/vnd.comicbook+zip',size:-1,name:'Chapter-1.cbz'}]}]);return ''},
         collection(url){result=JSON.stringify({title:'Field recordings',skipped:2,
           items:Array.from({length:12},(_,i)=>({title:'Episode '+(i+1),host:'example.org',link:'https://example.org/'+(i+1)}))});return ''},
         preview(url){window.lastChecked=url;result=JSON.stringify([{host:'example.org',choices:[{token:'1',quality:'720p',type:'video/mp4',size:1048576,name:'clip.mp4'},
@@ -61,6 +62,13 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.24.apk") as apk, sync_playwright
         page.get_by_role("button", name=name, exact=True).click()
 
     expect(page.locator("textarea")).to_have_value("https://example.org/test")
+    page.locator("summary").filter(has_text="Manga downloader").first.click()
+    click("Review chapters")
+    expect(page.get_by_label("Save to")).to_have_value("folder")
+    expect(page.get_by_text("Chapter-1.cbz", exact=True)).to_be_visible()
+    assert page.evaluate("chapterInput") == "https://example.org/test"
+    page.locator("textarea").fill("https://example.org/next")
+    page.locator("textarea").fill("https://example.org/test")
     page.get_by_label("Wi-Fi only").check()
     click("Check links")
     expect(page.get_by_text("clip.mp4", exact=True)).to_be_visible()

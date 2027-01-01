@@ -9,11 +9,17 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 from unittest.mock import patch
 
-apk = Path(__file__).resolve().parents[1] / ".build/release/GPT-Hub-5.2.24.apk"
+apk = Path(__file__).resolve().parents[1] / ".build/release/GPT-Hub-5.2.25.apk"
 with TemporaryDirectory() as directory, ZipFile(apk) as package:
     os.chdir(directory)
     root = Path(directory)
-    for file in ("yt-dlp.zip", "yt-dlp-ejs.zip", "run.py"):
+    for file in (
+        "yt-dlp.zip",
+        "yt-dlp-ejs.zip",
+        "run.py",
+        "public_video.py",
+        "comic.py",
+    ):
         package.extract("assets/engine/" + file)
     for file in ("yt-dlp.zip", "yt-dlp-ejs.zip"):
         with ZipFile("assets/engine/" + file) as wheel:
@@ -22,6 +28,39 @@ with TemporaryDirectory() as directory, ZipFile(apk) as package:
     import run
     import yt_dlp
 
+    import comic
+    from yt_dlp.extractor.xhamster import XHamsterIE
+
+    assert XHamsterIE.suitable("https://xhamster.com/videos/test-video-123456")
+    with patch.object(
+        comic,
+        "fetch",
+        side_effect=[
+            (b'<div id="reader"><img data-src="/1.png"></div>', "https://example.org/"),
+            (b"\x89PNG\r\n\x1a\nfixture", "https://example.org/1.png"),
+        ],
+    ):
+        result = run.run(directory, "comic", "https://example.org/read/one")
+        assert result["type"] == "application/vnd.comicbook+zip"
+        with ZipFile("finished") as archive:
+            assert archive.namelist() == ["0001.png"]
+        Path("finished").unlink()
+    Path("landing.html").write_text(
+        '<h1 class="title">Example</h1><script>var flashvars_1 = {"mediaDefinitions":[{"quality":"720","videoUrl":"https://example.invalid/sample_720p_1200k.mp4"}]};</script>'
+    )
+    with patch.object(
+        yt_dlp.YoutubeDL,
+        "urlopen",
+        side_effect=AssertionError("Unexpected page refetch"),
+    ):
+        preview = run.run(
+            directory, "probe", "https://de.pornhub.com/view_video.php?viewkey=abc123"
+        )
+        assert "720" in preview["matches"], preview
+    Path("landing.html").unlink()
+    print(
+        "Bundled chapter worker, public landing page handoff and video routing passed"
+    )
     for name in ("ffmpeg", "ffprobe"):
         assert package.read("lib/arm64-v8a/lib" + name + ".so")[:4] == b"\x7fELF"
         (root / ("lib" + name + ".so")).symlink_to(shutil.which(name))
