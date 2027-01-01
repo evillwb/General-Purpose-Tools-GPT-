@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import sys
+from urllib.parse import urlsplit
 
 
 def guard(event, args):
@@ -102,7 +103,7 @@ def select(info, *, incomplete=False):
         return "Unavailable"
 
 
-def options(bin_dir, preset):
+def options(bin_dir, preset, url=""):
     opts = dict(
         quiet=True,
         no_warnings=True,
@@ -129,6 +130,17 @@ def options(bin_dir, preset):
         fixup="never",
         hls_prefer_native=True,
     )
+    # Test only candidates advertised by the public video extractor.
+    # A stale rendition must not prevent selection of another valid stream.
+    page = urlsplit(url)
+    if (
+        preset not in ("probe", "playlist")
+        and re.fullmatch(
+            r"(?:[a-z0-9-]+\.)*pornhub\.(com|org|net)", page.hostname or ""
+        )
+        and (page.path == "/view_video.php" or page.path.startswith("/embed/"))
+    ):
+        opts["check_formats"] = "selected"
     if preset == "playlist":
         opts.update(
             extract_flat=True, playlistend=201, noplaylist=False, skip_download=True
@@ -150,8 +162,10 @@ def options(bin_dir, preset):
         opts.update(format="bv*+ba/b", merge_output_format="mkv")
     else:
         opts.update(
-            format=("bv[ext=mp4][vcodec^=avc]+ba[ext=m4a]/b[ext=mp4][vcodec^=avc]/"
-                    "bv[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv+ba/b"),
+            format=(
+                "bv[ext=mp4][vcodec^=avc]+ba[ext=m4a]/b[ext=mp4][vcodec^=avc]/"
+                "bv[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv+ba/b"
+            ),
             merge_output_format="mp4",
             postprocessors=[dict(key="FFmpegVideoConvertor", preferedformat="mp4")],
         )
@@ -244,7 +258,7 @@ def run(bin_dir, preset, url):
     from yt_dlp.globals import plugin_dirs
 
     plugin_dirs.value = []
-    with YoutubeDL(options(bin_dir, preset)) as client:
+    with YoutubeDL(options(bin_dir, preset, url)) as client:
         client.format_selector = ranked(client.format_selector, preset)
         info = client.extract_info(url, download=preset not in ("playlist", "probe"))
         if preset == "probe":
@@ -286,6 +300,10 @@ def run(bin_dir, preset, url):
 def failure(error):
     # Never send the original exception (possibly including a signed URL) to notifications.
     reason = re.sub(r"https?://\S+", "", str(error).lower())
+    if "http error 403" in reason and "webpage" in reason:
+        return {
+            "error": "The site refused the video page (403). Check public access in your browser. Changing quality cannot fix page access."
+        }
     rules = (
         (
             ("http error 429", "too many requests", "rate limit"),
@@ -384,5 +402,7 @@ if __name__ == "__main__":
     except Exception as exc:
         data = failure(exc)
         if sys.argv[2] == "exact1080" and "format is unavailable" in data["error"]:
-            data["error"] = "No playable 1080p video with audio. Choose Change format to see available resolutions, or try Up to 1080p."
+            data["error"] = (
+                "No playable 1080p video with audio. Choose Change format to see available resolutions, or try Up to 1080p."
+            )
     Path("result.json").write_text(json.dumps(data))

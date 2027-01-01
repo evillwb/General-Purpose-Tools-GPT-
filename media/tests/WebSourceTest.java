@@ -296,6 +296,12 @@ public class WebSourceTest {
     assert aliases.getJSONArray("items").getJSONObject(0).getString("link").equals(youtube);
     for (String[] fixture :
         new String[][] {
+          {"https://de.pornhub.com/view_video.php?share=1&amp;viewkey=abc123",
+            "https://de.pornhub.com/view_video.php?viewkey=abc123"},
+          {"https://www.pornhub.com/video/show?list=2&viewkey=ph123",
+            "https://www.pornhub.com/view_video.php?viewkey=ph123"},
+          {"https://pornhub.com.example.org/view_video.php?x=1&viewkey=abc",
+            "https://pornhub.com.example.org/view_video.php?x=1&viewkey=abc"},
           {"https://mobile.twitter.com/name/status/123?s=20", "https://x.com/name/status/123"},
           {
             "https://instagram.com/reels/abc123/?igsh=alias",
@@ -305,6 +311,12 @@ public class WebSourceTest {
           {"https://www.youtube-nocookie.com/embed/abcde123456", youtube},
           {"https://example.org/test.mp4?sig=abc", "https://example.org/test.mp4?sig=abc"}
         }) assert WebSource.mediaLink(WebSource.checked(fixture[0])).equals(fixture[1]);
+    for (String query : new String[]{"share=1","viewkey=abc&viewkey=def","viewkey=bad%2Fkey"}) {
+      try {
+        WebSource.mediaLink(WebSource.checked("https://www.pornhub.com/view_video.php?" + query));
+        throw new AssertionError("Invalid viewkey accepted");
+      } catch (WebSource.Rejected expected) { assert expected.getMessage().contains("viewkey"); }
+    }
     StringBuilder input = new StringBuilder();
     for (int i = 0; i < 201; i++) input.append(ROOT + "/unrequested/" + i + "\n");
     JSONObject capped = new CollectionSource(source).load(input.toString());

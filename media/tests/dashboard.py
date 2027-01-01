@@ -37,7 +37,7 @@ field.field_type = fitz.PDF_WIDGET_TYPE_TEXT
 field.rect = fitz.Rect(40, 125, 260, 160)
 source.add_widget(field)
 pdf = doc.tobytes()
-with ZipFile(root / ".build/release/GPT-Hub-5.2.21.apk") as apk, sync_playwright() as p:
+with ZipFile(root / ".build/release/GPT-Hub-5.2.22.apk") as apk, sync_playwright() as p:
     browser = p.chromium.launch(
         executable_path=os.getenv("CHROME", "/usr/bin/chromium"), args=["--no-sandbox"]
     )
@@ -69,10 +69,10 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.21.apk") as apk, sync_playwright
     page.context.route(base + "/**", serve)
     page.add_init_script("""
     window.active=false;
-    const update={current:'5.2.21',state:'idle',daily:false};
+    const update={current:'5.2.22',state:'idle',daily:false};
     window.HubUpdates={status:()=>JSON.stringify(update),
       daily(enabled){update.daily=enabled},
-      check(){update.available='5.2.22'},
+      check(){update.available='5.2.23'},
       download(){update.message='Update verification failed. Download discarded.'}};
     window.HubMedia={paired(){return window.active},openTool(id){window.opened=id},phoneTools(){}};
     window.HubDownloads={shared(){return null},cancelPreview(){},
@@ -137,10 +137,10 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.21.apk") as apk, sync_playwright
     dialog.get_by_label("Wi-Fi only", exact=True).check()
     page.locator("summary").filter(has_text="App updates").click()
     click("Check now")
-    expect(page.get_by_text("Update available · 5.2.22")).to_be_visible()
+    expect(page.get_by_text("Update available · 5.2.23")).to_be_visible()
     click("Download APK")
     expect(page.get_by_text("Update verification failed.", exact=False)).to_be_visible()
-    page.get_by_text("Update available · 5.2.22").click()
+    page.get_by_text("Update available · 5.2.23").click()
     click("Done")
     expect(page.locator(".hub-settings-button.has-update")).to_be_visible()
     page.reload()

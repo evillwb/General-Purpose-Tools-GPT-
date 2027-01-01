@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 from unittest.mock import patch
 
-apk = Path(__file__).resolve().parents[1] / ".build/release/GPT-Hub-5.2.21.apk"
+apk = Path(__file__).resolve().parents[1] / ".build/release/GPT-Hub-5.2.22.apk"
 with TemporaryDirectory() as directory, ZipFile(apk) as package:
     os.chdir(directory)
     root = Path(directory)
@@ -78,6 +78,47 @@ with TemporaryDirectory() as directory, ZipFile(apk) as package:
             and not result.get("retry")
         )
     assert run.failure(TimeoutError("timed out"))["retry"]
+
+    public_page = "https://www.pornhub.com/view_video.php?viewkey=abc123"
+    assert "check_formats" not in run.options(
+        directory, "1080", "https://pornhub.com.example.org/view_video.php"
+    )
+    assert run.options(directory, "probe", public_page)["check_formats"] is False
+    assert (
+        "video page"
+        in run.failure(Exception("Unable to download webpage: HTTP Error 403"))["error"]
+    )
+    # Exercise the APK's selector with a dead high rendition and a working lower one.
+    opts = run.options(directory, "1080", public_page)
+    with yt_dlp.YoutubeDL(opts) as client:
+        formats = [
+            dict(
+                format_id=str(h),
+                width=h * 16 // 9,
+                height=h,
+                url=f"https://example.invalid/{h}",
+                ext="mp4",
+                vcodec="avc1",
+                acodec="aac",
+            )
+            for h in (720, 1080)
+        ]
+
+        def simulate(path, info, **kw):
+            assert kw["test"]
+            return info["height"] == 720, None
+
+        with patch.object(client, "dl", side_effect=simulate):
+            assert (
+                client._select_formats(
+                    formats, run.ranked(client.format_selector, "1080")
+                )[0]["height"]
+                == 720
+            )
+            assert not client._select_formats(
+                formats, run.ranked(client.format_selector, "exact1080")
+            )
+    print("Public rendition fallback and strict selection passed")
 
     # Mixed source formats: a low MP4 must not outrank a full HD stream.
     def pick(preset, heights, portrait=False):
@@ -174,7 +215,9 @@ with TemporaryDirectory() as directory, ZipFile(apk) as package:
         assert check["matches"]["1080"]["resolution"] == "1280×720"
         assert "error" in run.probe(client, {"is_live": True}, directory)
     print("Metadata-only inspection, portrait support and missing qualities passed")
-    run.progress(dict(status="downloading", downloaded_bytes=15, total_bytes_estimate=100))
+    run.progress(
+        dict(status="downloading", downloaded_bytes=15, total_bytes_estimate=100)
+    )
     assert Path("progress").read_text() == "download 15 100"
     run.progress(dict(status="finished"))
     assert Path("progress").read_text() == "prepare 0 0"
@@ -276,13 +319,16 @@ with TemporaryDirectory() as directory, ZipFile(apk) as package:
             download=download,
         )
 
-    with patch.object(yt_dlp.YoutubeDL, "extract_info", split_fixture), patch.object(
-        run, "report", wraps=run.report
-    ) as reports:
+    with (
+        patch.object(yt_dlp.YoutubeDL, "extract_info", split_fixture),
+        patch.object(run, "report", wraps=run.report) as reports,
+    ):
         result = run.run(directory, "exact1080", "https://example.invalid")
         assert result["resolution"] == "1080×1920"
         stages = [call.args[0] for call in reports.call_args_list]
-        assert stages.index("video") < stages.index("audio") < stages.index("merge"), stages
+        assert stages.index("video") < stages.index("audio") < stages.index("merge"), (
+            stages
+        )
         assert "prepare" in stages, stages
         print("Separate video, audio and merge progress passed")
         streams = subprocess.check_output(

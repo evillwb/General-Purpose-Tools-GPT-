@@ -60,7 +60,7 @@ final class Engine {
   static synchronized File install(Context c) throws Exception {
     File root = new File(c.getFilesDir(), "engine-50207");
     // Existing installations already have the same pinned runtime. Refresh only the runner.
-    File runner = new File(root, "run-50221.py");
+    File runner = new File(root, "run-50222.py");
     if (root.isDirectory()) {
       if (!runner.isFile()) {
         File next = new File(root, "runner.tmp");
@@ -130,6 +130,8 @@ final class Engine {
   private static JSONObject run(
       Context c, String preset, String link, File part, WebSource.Monitor monitor)
       throws Exception {
+    // Apply the same validation to tasks saved by older versions.
+    if (!preset.equals("playlist")) link = WebSource.mediaLink(WebSource.checked(link));
     monitor.check();
     File root;
     try {
@@ -145,7 +147,7 @@ final class Engine {
     try {
       monitor.check();
       ProcessBuilder pb =
-          new ProcessBuilder(bin + "/libpython.so", "-B", root + "/run-50221.py", bin, preset);
+          new ProcessBuilder(bin + "/libpython.so", "-B", root + "/run-50222.py", bin, preset);
       pb.directory(work);
       pb.environment()
           .put("LD_LIBRARY_PATH", root + "/library/usr/lib:" + root + "/ffmpeg/usr/lib");

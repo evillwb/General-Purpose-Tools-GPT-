@@ -68,9 +68,21 @@ final class WebSource {
   }
 
   // Collapse alternate public share URLs without rewriting arbitrary signed file URLs.
-  static String mediaLink(HttpUrl url) {
+  static String mediaLink(HttpUrl url) throws Rejected {
     String host = url.host();
     List<String> path = url.pathSegments();
+    // The single-video extractor requires viewkey as the first parameter.
+    // Keep the original HTTPS authority, including regional domains.
+    if (host.matches("([a-z0-9-]+\\.)*pornhub\\.(com|org|net)")
+        && url.encodedPath().matches("/(view_video\\.php|video/show)/?")) {
+      HttpUrl page = url.newBuilder().encodedQuery(
+          url.encodedQuery() == null ? "" : url.encodedQuery().replace("&amp;", "&")).build();
+      List<String> keys = page.queryParameterValues("viewkey");
+      if (keys.size() != 1 || keys.get(0) == null || !keys.get(0).matches("[a-z0-9]{1,128}"))
+        throw new Rejected("Copy a complete Pornhub video page link with one valid viewkey.");
+      return page.newBuilder().encodedPath("/view_video.php").query(null)
+          .addQueryParameter("viewkey", keys.get(0)).build().toString();
+    }
     if (host.matches("(.+\\.)?(youtube\\.com|youtu\\.be|youtube-nocookie\\.com)")) {
       String id = null;
       if (host.equals("youtu.be") || host.equals("www.youtu.be")) id = path.get(0);

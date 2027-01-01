@@ -2,13 +2,13 @@
 
 One private toolbox for a Windows laptop and Android Chrome. The Pi is an independent installation. The Windows setup has 48 registered server tools, a workflow builder, a shared shelf, five offline phone tools and local screen recording on supported desktops. The interface uses only local assets.
 
-## GPT Hub 5.2.21
+## GPT Hub for Android 5.2.22 and Windows 5.2.21
 
 [Download Windows x64 5.2.21 (264 MB ZIP)](https://codeload.github.com/evillwb/General-Purpose-Tools-GPT-/zip/refs/heads/windows-5.2.21)
 
 Choose **Extract All**, open the folder and double-click **Create GPT Hub.cmd**. Windows PowerShell joins the six parts locally and verifies the EXE checksum. After verification, open **GPT-Hub-5.2.21.exe**. The desktop app requires Microsoft Edge WebView2 Runtime.
 
-Run the updated Hub on your laptop or Pi to use the shared features. Installing the Android APK alone updates phone features and the paired dashboard. The signed Android APK is available on GitHub. [Download GPT Hub 5.2.21 for Android](ANDROID.md).
+Run the updated Hub on your laptop or Pi to use the shared features. Installing the Android APK alone updates phone features and the paired dashboard. The signed Android APK is available on GitHub. [Download GPT Hub 5.2.22 for Android](ANDROID.md).
 ### New in 5.2.21
 
 - **Downloads** on Windows can pause a job, keep completed items and restart unfinished links with Resume. Previously downloaded links start unchecked in batch review. Android has a notification pause action and prefers AVC video at the selected resolution. Strict 1080p still requires an available source. Account and verification requirements still apply.
