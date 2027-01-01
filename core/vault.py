@@ -12,24 +12,35 @@ def transform(raw, decrypt=False):
     buf = c.create_string_buffer(raw)
     source = Blob(len(raw), c.cast(buf, c.c_void_p))
     dest = Blob()
-    fn = (
-        c.windll.crypt32.CryptUnprotectData
-        if decrypt
-        else c.windll.crypt32.CryptProtectData
-    )
+    protect_data = c.windll.crypt32.CryptProtectData
+    unprotect_data = c.windll.crypt32.CryptUnprotectData
+    free = c.windll.kernel32.LocalFree
+    blob = c.POINTER(Blob)
+    tail = [blob, c.c_void_p, c.c_void_p, c.c_uint32, blob]
+    protect_data.argtypes = [blob, c.c_wchar_p, *tail]
+    unprotect_data.argtypes = [blob, c.POINTER(c.c_wchar_p), *tail]
+    protect_data.restype = unprotect_data.restype = c.c_int32
+    free.argtypes = [c.c_void_p]
+    free.restype = c.c_void_p
+    fn = unprotect_data if decrypt else protect_data
     if not fn(c.byref(source), None, None, None, None, 1, c.byref(dest)):
         raise c.WinError()
     try:
         return c.string_at(dest.data, dest.length)
     finally:
-        c.windll.kernel32.LocalFree(c.c_void_p(dest.data))
+        if dest.data:
+            free(dest.data)
 
 
 def protect(value):
+    if value == "":
+        return ""
     return "dpapi:" + base64.b64encode(transform(value.encode())).decode()
 
 
 def reveal(value):
+    if value == "":
+        return ""
     return (
         transform(base64.b64decode(value[6:], validate=True), True).decode()
         if value.startswith("dpapi:")

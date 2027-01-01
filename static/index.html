@@ -1110,6 +1110,7 @@ function openDownloader(tool) {
   function page(n) {
     offset=n;
     const rows=items.slice(n,n+10);
+    const count=()=>{run.textContent='Download selected ('+items.filter(x=>x.checked).length+' across all pages)'};
     const mark=checked=>{for(const row of rows)row.checked=checked;page(n)};
     review.replaceChildren(
       h('p',{},(n+1)+'–'+(n+rows.length)+' of '+items.length+source),
@@ -1121,14 +1122,14 @@ function openDownloader(tool) {
         preset.value=row.preset||'';
         return h('div',{class:'row',style:'margin:8px 0'},
           h('label',{class:'check',style:'overflow-wrap:anywhere;flex:1 1 220px;min-width:0'},
-            h('input',{type:'checkbox',checked:row.checked,onchange:e=>row.checked=e.target.checked}),row.title),preset);
+            h('input',{type:'checkbox',checked:row.checked,onchange:e=>{row.checked=e.target.checked;count()}}),row.title),preset);
       }),
       h('div',{class:'row'},
         h('button',{disabled:n===0,onclick:()=>page(n-10)},'Previous'),
         h('button',{onclick:()=>mark(true)},'Select page'),
         h('button',{onclick:()=>mark(false)},'Clear page'),
         h('button',{disabled:n+10>=items.length,onclick:()=>page(n+10)},'Next 10')));
-    run.textContent='Download selected';
+    count();
   }
   async function present(data){
     if(!data?.items?.length)return;
@@ -1170,7 +1171,8 @@ function openDownloader(tool) {
   const run=h('button',{class:'main',onclick:()=>{
     const params=fields.get();
     if(!items.length && (/\n/.test(params.url.trim()) || /^https:\/\/(?:[\w-]+\.)*youtube\.com\/playlist\?/i.test(params.url.trim())))return load();
-    const chosen=items.slice(offset,offset+10).filter(x=>x.checked);
+    const chosen=items.filter(x=>x.checked);
+    if(chosen.length>10&&!confirm('Download all '+chosen.length+' selected links across all pages?'))return;
     if(items.length){
       params.url=chosen.map(x=>x.link).join('\n');
       params.item_presets=chosen.map(x=>x.preset||params.preset);

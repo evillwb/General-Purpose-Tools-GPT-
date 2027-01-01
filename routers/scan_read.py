@@ -1,6 +1,7 @@
 import functools
 import re
 import subprocess
+from time import monotonic
 
 from fastapi import APIRouter, Request
 
@@ -9,8 +10,12 @@ from core.queue import ToolError
 router = APIRouter()
 
 
-@functools.lru_cache(maxsize=8)
 def languages(path):
+    return _languages(path, int(monotonic() // 60))
+
+
+@functools.lru_cache(maxsize=8)
+def _languages(path, minute):
     if not path:
         return ["eng"]
     try:
@@ -41,7 +46,7 @@ async def validate_lang(ctx, value):
     if (
         not isinstance(value, str)
         or len(value) > 128
-        or not re.fullmatch(r"[a-zA-Z0-9_+]+", value)
+        or not re.fullmatch(r"[a-zA-Z0-9_]+(?:\+[a-zA-Z0-9_]+)*", value)
     ):
         raise ToolError("Invalid OCR language.")
     installed = await ctx.thread(languages, ctx.tools.get("tesseract"))

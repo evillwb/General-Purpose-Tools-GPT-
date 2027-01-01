@@ -56,6 +56,16 @@ class DocIndex:
             )
 
     def add(self, name, raw):
+        return self.add_many([(name, raw)])[0]
+
+    def add_many(self, documents):
+        results = []
+        with closing(self.store._connect()) as db, db:
+            for name, raw in documents:
+                results.append(self._insert(db, name, raw))
+        return results
+
+    def _insert(self, db, name, raw):
         key = uuid.uuid4().hex
         now = time.time()
         chunks = []
@@ -75,8 +85,7 @@ class DocIndex:
             ) from exc
         if not chunks:
             raise ToolError("No text found. Run OCR first.")
-        with closing(self.store._connect()) as db, db:
-            db.executemany("INSERT INTO docs VALUES(?,?,?,?,?,?)", chunks)
+        db.executemany("INSERT INTO docs VALUES(?,?,?,?,?,?)", chunks)
         return dict(doc_id=key, filename=name, chunks=len(chunks), created_at=now)
 
     def list(self):

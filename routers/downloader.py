@@ -15,6 +15,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request, UploadFile
 
+from core import settings, vault
 from core.queue import ToolError
 from core.registry import Tool
 
@@ -48,11 +49,20 @@ async def save(request: Request, file: UploadFile):
     ):
         raise HTTPException(422, "Use Netscape cookies.txt under 1 MB.")
     path = jar(request)
+    if settings.IS_WINDOWS:
+        content = vault.protect(content.decode("latin1")).encode("ascii")
     import tempfile
 
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
-        f.write(content)
-    os.replace(f.name, path)
+    f = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
+    try:
+        with f:
+            f.write(content)
+        os.replace(f.name, path)
+    except OSError as exc:
+        Path(f.name).unlink(missing_ok=True)
+        raise HTTPException(
+            503, "Could not save cookies. Check file permissions or locks."
+        ) from exc
     return status(request)
 
 
@@ -78,7 +88,12 @@ async def public(url):
         )
         for *_, addr in addresses:
             ip = ipaddress.ip_address(addr[0])
-            if not ip.is_global or ip.is_multicast or ip.is_reserved:
+            if (
+                not ip.is_global
+                or ip.is_multicast
+                or ip.is_reserved
+                or getattr(ip, "ipv4_mapped", None)
+            ):
                 raise ValueError()
         return next(
             (a[-1][:2] for a in addresses if a[0] == socket.AF_INET),
@@ -130,6 +145,7 @@ async def proxy(client, out):
         )
         if tunnel:
             out.write(b"HTTP/1.1 200 OK\r\n\r\n")
+            await out.drain()
         else:
             u = urlsplit(url)
             path = u._replace(
@@ -593,7 +609,15 @@ async def retrieve(
                     "Add an authorized cookies.txt in Settings or turn off saved cookies."
                 )
             temp = ctx.temp(".txt")
-            temp.write_bytes(cookie.read_bytes())
+            content = cookie.read_bytes()
+            if content.startswith(b"dpapi:"):
+                try:
+                    content = vault.reveal(content.decode("ascii")).encode("latin1")
+                except (ValueError, OSError, AttributeError) as exc:
+                    raise ToolError(
+                        "Cannot unlock saved cookies. Upload cookies.txt again."
+                    ) from exc
+            temp.write_bytes(content)
             cmd += ["--cookies", temp]
         async with nullcontext() if desktop else job_proxy() as srv:
             if desktop:
@@ -913,8 +937,8 @@ async def download(ctx, files, p, *, publisher=None):
         if len(urls) != 1:
             raise ToolError("Paste one playlist URL.")
         return await review_playlist(ctx, urls[0])
-    if not 1 <= len(urls) <= 10:
-        raise ToolError("Enter one to ten media URLs, one per line.")
+    if not 1 <= len(urls) <= 200:
+        raise ToolError("Enter one to 200 media URLs, one per line.")
     selections = p.get("item_presets")
     if selections is not None and (
         not isinstance(selections, list)

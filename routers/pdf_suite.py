@@ -218,6 +218,8 @@ def preview_page(preview_id: str, page: int, request: Request, width: int = 900)
         if not 1 <= page <= doc.page_count:
             raise HTTPException(404, "Page not found.")
         source = doc[page - 1]
+        if source.rect.width <= 0 or source.rect.height <= 0:
+            raise HTTPException(422, "Invalid PDF page dimensions.")
         scale = min(1600, max(60, width)) / source.rect.width
         scale = min(scale, 4000 / source.rect.height)
         image = source.get_pixmap(matrix=pages.fitz.Matrix(scale, scale)).tobytes("png")

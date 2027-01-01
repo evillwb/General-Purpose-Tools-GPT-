@@ -16,16 +16,18 @@ def index(request: Request, files: list[UploadFile]):
     if len(files) > 12:
         raise HTTPException(413, "Choose up to 12 files.")
     store = DocIndex(request.app.state.settings)
-    result = []
-    for f in files:
-        data = f.file.read(25000001)
-        if len(data) > 25000000:
-            raise HTTPException(413, "Maximum 25 MB per document.")
-        try:
-            result.append(store.add(safe_filename(f.filename), data))
-        except ToolError as e:
-            raise HTTPException(422, str(e)) from e
-    return result
+
+    def documents():
+        for f in files:
+            data = f.file.read(25000001)
+            if len(data) > 25000000:
+                raise HTTPException(413, "Maximum 25 MB per document.")
+            yield safe_filename(f.filename), data
+
+    try:
+        return store.add_many(documents())
+    except ToolError as e:
+        raise HTTPException(422, str(e)) from e
 
 
 @router.get("/index")

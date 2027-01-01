@@ -29,7 +29,10 @@ def listing(request: Request):
 async def add(request: Request):
     data = b""
     name = ""
-    if request.headers.get("content-type", "").split(";")[0] == "application/json":
+    if (
+        request.headers.get("content-type", "").split(";")[0].strip().lower()
+        == "application/json"
+    ):
         try:
             body = await request.json()
         except ValueError as e:
@@ -43,7 +46,9 @@ async def add(request: Request):
                 name = safe_filename(file.filename)
                 data = await file.read(LIMIT + 1)
     text = body.get("text", "")
-    expires = body.get("expire_24h", False)
+    expires = body.get("expire_24h")
+    if expires is None:
+        expires = False
     if (
         not isinstance(text, str)
         or len(text) > 16000
