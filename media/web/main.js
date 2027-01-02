@@ -704,6 +704,8 @@ const home = native?.openTool
       converter,
       scanner,
       applyTheme,
+      reader: books.shelf,
+      openCaptions,
       librarySearch(query) {
         return [
           ...lists
@@ -2282,6 +2284,8 @@ async function start() {
     if (ready.length) await runQueue(ready, true);
   }
   async function fromHistory(id) {
+    if (integrated && id?.store === 'books') return books.shelf();
+    if (integrated && id?.store === 'captions') return openCaptions();
     if (integrated && id?.store === 'comic' && Number.isSafeInteger(id.key) && /\.cbz$/i.test(id.name)) {
       note('Saving chapter offline…');
       const r = await fetch('/api/download-history/' + id.key + '/file', { cache: 'no-store' });
@@ -2397,6 +2401,46 @@ let mode = 'cover',
   syncLine = () => {};
 const playPause = () => (media.paused ? media.play() : media.pause());
 const togglePlay = btn('Play', playPause, 'primary play-toggle');
+function openCaptions() {
+  go('library');
+  const videos = songs.filter((s) => s.video);
+  const selection = el(
+    'select',
+    { ariaLabel: 'Local video' },
+    ...videos.map((s) => el('option', { value: s.id }, s.title || s.name)),
+  );
+  modal(
+    text('h2', 'Local subtitles'),
+    text(
+      'p',
+      'Choose a library video to transcribe or translate into English. Processing stays on this device.',
+    ),
+    videos.length ? selection : text('small', 'Add a video to the library first.'),
+    videos.length
+      ? btn(
+          'Open video controls',
+          async () => {
+            await play(selection.value);
+            if (media.readyState < 1)
+              await new Promise((resolve, reject) => {
+                media.addEventListener('loadedmetadata', resolve, { once: true });
+                setTimeout(() => reject(Error('Check the video format.')), 8000);
+              });
+            media.pause();
+            watch.open();
+          },
+          'primary',
+        )
+      : btn(
+          'Add video',
+          () => {
+            dialog.close();
+            $('add').click();
+          },
+          'primary',
+        ),
+  );
+}
 const watch = watchTools({
   el,
   btn,
@@ -2407,6 +2451,7 @@ const watch = watchTools({
   duration: (n) => duration(n) || '0:00',
   player: () => media,
   current: () => current,
+  sourceFile: (id) => read('bodies', id),
 });
 bar.querySelector('.row').before(btn('Video controls', watch.open, 'watch-tools'));
 attachControls(media);

@@ -630,6 +630,34 @@ async def retrieve(
                 cmd += ["-S", "res,vcodec:h264,acodec:aac"]
     start, end = [number(p, k, 0, 0, 86400) for k in ("start", "end")]
     desktop = os.getenv("GPT_HUB_DESKTOP") == "1"
+    video = mode in LIMITS or mode == "original"
+    smart = integer(p, "fit_mb", 0, 0, MAX_MB) if video and not audio_retry else 0
+    captions = video and not audio_retry and flag(p, "subtitles") and not (start or end)
+    if not gallery:
+        if not p.get("rate_kib") and flag(p, "parallel", True):
+            cmd += [
+                "--concurrent-fragments",
+                "2" if os.getenv("GPT_HUB_LIGHT") == "1" else "4",
+            ]
+        if captions:
+            language = choice(
+                p,
+                "caption_lang",
+                "en",
+                ("en", "zh", "ja", "ko", "ms", "es", "fr", "de", "id"),
+            )
+            cmd += [
+                "--write-subs",
+                "--write-auto-subs",
+                "--sub-langs",
+                language + ".*",
+                "--convert-subs",
+                "srt",
+            ]
+    if smart and not desktop:
+        raise ToolError(
+            "Smart video size requires the packaged desktop or Android app."
+        )
     if start or end:
         if end <= start or gallery or mode == "subs":
             raise ToolError("Choose a valid clip ending after its start.")
@@ -662,6 +690,19 @@ async def retrieve(
                     "-B",
                     helper,
                     "gallery_dl" if gallery else "yt_dlp",
+                    *(
+                        ["--hub-fit", str(min(smart * MIB, budget.remaining))]
+                        if smart
+                        else []
+                    ),
+                    *(
+                        [
+                            "--hub-update",
+                            str(ctx.settings.path.with_name("video-engine")),
+                        ]
+                        if not gallery and flag(p, "update_engine")
+                        else []
+                    ),
                     *cmd[1:],
                 ]
                 if not gallery:
@@ -769,6 +810,16 @@ async def retrieve(
             ]
         )
         clipped.replace(source)
+    if captions:
+        paths += sorted(
+            f
+            for f in folder.glob("*.srt")
+            if f.is_file() and not f.is_symlink() and f.stat().st_size
+        )
+    if smart and paths and paths[0].stat().st_size > smart * MIB:
+        raise ToolError(
+            "Final video exceeds the smart size limit. Choose a smaller resolution."
+        )
     return check_results(paths, budget)
 
 
@@ -871,7 +922,12 @@ async def fetch(ctx, p, *, budget=Budget(), scratch=None, publisher=None):
             ) from None
     result = source.with_suffix(".mp4")
     target.replace(result)
-    return check_results([result], budget)
+    cap = integer(p, "fit_mb", 0, 0, MAX_MB) * MIB
+    if cap and result.stat().st_size > cap:
+        raise ToolError(
+            "Converted video exceeds the smart size limit. Choose a smaller resolution."
+        )
+    return check_results([result, *files[1:]], budget)
 
 
 def playlist_key(raw):
@@ -1074,6 +1130,44 @@ TOOLS = [
                 DEFAULT_MB,
                 min=1,
                 max=MAX_MB,
+            ),
+            *(
+                [
+                    field(
+                        "fit_mb",
+                        "Smart video size per file (MB, 0 disables)",
+                        "number",
+                        0,
+                        min=0,
+                        max=MAX_MB,
+                    ),
+                    field(
+                        "update_engine",
+                        "Update yt-dlp from PyPI daily on use (installs separate code)",
+                        "checkbox",
+                        False,
+                    ),
+                ]
+                if os.getenv("GPT_HUB_DESKTOP") == "1"
+                else []
+            ),
+            field("parallel", "Accelerate segmented downloads", "checkbox", True),
+            field(
+                "subtitles", "Save available SRT beside full videos", "checkbox", False
+            ),
+            select(
+                "caption_lang",
+                "Subtitle language",
+                "en",
+                en="English",
+                zh="Chinese",
+                ja="Japanese",
+                ko="Korean",
+                ms="Malay",
+                es="Spanish",
+                fr="French",
+                de="German",
+                id="Indonesian",
             ),
             field("start", "Start seconds", "number", 0),
             field("end", "End seconds (0 for entire file)", "number", 0),

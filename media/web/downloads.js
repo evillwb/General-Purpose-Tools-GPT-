@@ -187,6 +187,80 @@ export function downloader({
     control.value = localStorage.getItem('hub-rate') || '0';
     return el('label', {}, 'Speed limit', control);
   }
+  function advanced() {
+    function pref(key, label, choices, initial) {
+      const input = el(
+        'select',
+        {
+          onchange: () => {
+            localStorage.setItem('net-' + key, input.value);
+            for (const other of document.querySelectorAll('[data-preference="' + key + '"]'))
+              other.value = input.value;
+          },
+        },
+        ...Object.entries(choices).map(([value, title]) => el('option', { value }, title)),
+      );
+      input.dataset.preference = key;
+      input.value = localStorage.getItem('net-' + key) || initial;
+      return el('label', {}, label, input);
+    }
+    return el(
+      'details',
+      {},
+      el('summary', {}, 'Smart size, captions and engine'),
+      block(
+        'stack',
+        pref(
+          'fit',
+          'Smart video size per file',
+          {
+            0: 'No limit',
+            25: '25 MB',
+            50: '50 MB',
+            100: '100 MB',
+            250: '250 MB',
+            500: '500 MB',
+            1024: '1 GB',
+            2048: '2 GB',
+          },
+          '0',
+        ),
+        pref(
+          'caption',
+          'Embed available MP4 subtitles',
+          {
+            off: 'Off',
+            en: 'English',
+            zh: 'Chinese',
+            ja: 'Japanese',
+            ko: 'Korean',
+            ms: 'Malay',
+            es: 'Spanish',
+            fr: 'French',
+            de: 'German',
+            id: 'Indonesian',
+          },
+          'off',
+        ),
+        pref(
+          'parallel',
+          'Segmented downloads',
+          { on: 'Parallel · up to 4', off: 'Single connection' },
+          'on',
+        ),
+        pref(
+          'updates',
+          'Video engine',
+          { off: 'Use bundled yt-dlp', on: 'Auto-update from PyPI' },
+          'off',
+        ),
+        text(
+          'small',
+          'For video sites only. Smart size skips unknown sizes. Speed limits use one stream. Auto-update installs separate yt-dlp code from PyPI, checked daily at download time. Turn it off to return to the bundled engine.',
+        ),
+      ),
+    );
+  }
   function settings() {
     const format = el(
       'select',
@@ -218,7 +292,7 @@ export function downloader({
       'stack hub-preferences',
       text('h3', 'Downloads'),
       speed(),
-      text('small', 'Engine · yt-dlp 2026.12.12 · Updated through signed app updates'),
+      advanced(),
       el('label', {}, 'Default video format', format),
       el('label', {}, 'Default destination', save),
       location,
@@ -379,6 +453,7 @@ export function downloader({
       btn('Open list file', () => picker.click()),
     ),
     block('row net-secondary', btn('Load playlist', load), inspect),
+    advanced(),
     api.chapters
       ? el(
           'details',
@@ -724,6 +799,13 @@ export function downloader({
             }
             for (const file of batch)
               if (+localStorage.getItem('hub-rate')) file.rate = +localStorage.getItem('hub-rate');
+            for (const file of batch) {
+              const get = (k) => localStorage.getItem('net-' + k);
+              if (+get('fit')) file.fit = +get('fit');
+              if (get('caption') && get('caption') !== 'off') file.caption = get('caption');
+              if (get('parallel') === 'off') file.parallel = false;
+              if (get('updates') === 'on') file.updates = true;
+            }
             const problem = api.enqueue(JSON.stringify(batch));
             if (problem) {
               error.textContent = problem;

@@ -17,13 +17,13 @@ async def run(self,args,**kwargs):
         args=[sys.executable,'-m',args[0].replace('-','_'),*args[1:]]
     return await old_run(self,args,**kwargs)
 JobContext.run=run
+if any(arg in sys.argv for arg in ('--bridge','--desktop','--check-desktop')):
+    os.environ['GPT_HUB_DESKTOP']='1'
 from app import app
 if '--bridge' in sys.argv:
-    os.environ['GPT_HUB_DESKTOP']='1'
     import bridge
     asyncio.run(bridge.serve(app))
 elif '--desktop' in sys.argv or '--check-desktop' in sys.argv:
-    os.environ['GPT_HUB_DESKTOP']='1'
     os.environ['TCL_LIBRARY']=str(Path(sys.executable).parent/'tcl'/'tcl8.6')
     os.environ['TK_LIBRARY']=str(Path(sys.executable).parent/'tcl'/'tk8.6')
     from desktop import main

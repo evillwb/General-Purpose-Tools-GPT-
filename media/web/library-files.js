@@ -55,7 +55,7 @@ async function save(name, produce) {
   }
 }
 
-function indexFile(name, body) {
+export function indexFile(name, body) {
   const bytes = utf8.encode(body);
   if (bytes.length > maxIndex) throw Error('Playlist exceeds 8 MB. Export smaller groups.');
   return save(name, (write) => write(bytes));

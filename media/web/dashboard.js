@@ -133,6 +133,8 @@ export function dashboard({
   scanner,
   applyTheme,
   librarySearch,
+  reader,
+  openCaptions,
   direct,
   modal,
 }) {
@@ -149,23 +151,25 @@ export function dashboard({
       : 'All',
     scroll = 0;
   const route = (id) =>
-    scanner && ['ocr', 'receipt'].includes(id)
-      ? 'scans'
-      : converter && formats[id]
-        ? 'office'
-        : photoModes[id]
-          ? 'photos'
-          : pdfModes.includes(id)
-            ? 'documents'
-            : ['trim', 'video-compress', 'animation', 'normalize'].includes(id)
-              ? 'studio'
-              : id === 'download'
-                ? 'internet'
-                : ['extract', 'pack'].includes(id)
-                  ? 'files'
-                  : personal.some((x) => x[0] === id)
-                    ? id
-                    : null;
+    id === 'subtitles'
+      ? 'library'
+      : scanner && ['ocr', 'receipt'].includes(id)
+        ? 'scans'
+        : converter && formats[id]
+          ? 'office'
+          : photoModes[id]
+            ? 'photos'
+            : pdfModes.includes(id)
+              ? 'documents'
+              : ['trim', 'video-compress', 'animation', 'normalize'].includes(id)
+                ? 'studio'
+                : id === 'download'
+                  ? 'internet'
+                  : ['extract', 'pack'].includes(id)
+                    ? 'files'
+                    : personal.some((x) => x[0] === id)
+                      ? id
+                      : null;
   const fast = [
     ['library', 'Library', 'Audio & video'],
     ['download', 'Downloads', 'Public links'],
@@ -204,6 +208,7 @@ export function dashboard({
           go('studio');
         }),
       );
+    if (!remote && id === 'subtitles') return openCaptions();
     if (remote || !dest) return openLaptop(id);
     if (id === 'legacy') return native.phoneTools();
     if (dest === 'scans' && scanner.select(id) === false) return;
@@ -286,6 +291,8 @@ export function dashboard({
     $('stats').textContent = tools.length + ' tools · ' + pins.size + ' pinned';
     const query = search.value.trim().toLowerCase();
     results.replaceChildren(...(query ? librarySearch(query) : []));
+    if (query && /manga|books?|cbr|cbz|epub|reader/.test(query))
+      results.prepend(btn('Manga & books', reader));
     results.hidden = !results.childElementCount;
     const remote = filter === 'Laptop';
     quick.hidden = !!query || filter !== 'All' || !!category.value;
@@ -422,6 +429,11 @@ export function dashboard({
   const quick = block(
     'stack hub-shortcuts',
     block('row', text('h2', 'Quick access'), btn('Customize', customize)),
+    block(
+      'hub-feature',
+      btn('Manga & books', reader, 'books-action'),
+      btn('Local subtitles', openCaptions, 'captions-action'),
+    ),
     cards,
   );
   const updater = updates({ el, text, block, btn, settings });

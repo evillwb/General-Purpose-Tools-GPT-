@@ -37,7 +37,7 @@ field.field_type = fitz.PDF_WIDGET_TYPE_TEXT
 field.rect = fitz.Rect(40, 125, 260, 160)
 source.add_widget(field)
 pdf = doc.tobytes()
-with ZipFile(root / ".build/release/GPT-Hub-5.2.28.apk") as apk, sync_playwright() as p:
+with ZipFile(root / ".build/release/GPT-Hub-5.2.29.apk") as apk, sync_playwright() as p:
     browser = p.chromium.launch(
         executable_path=os.getenv("CHROME", "/usr/bin/chromium"), args=["--no-sandbox"]
     )
@@ -69,10 +69,10 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.28.apk") as apk, sync_playwright
     page.context.route(base + "/**", serve)
     page.add_init_script("""
     window.active=false;
-    const update={current:'5.2.28',state:'idle',daily:false};
+    const update={current:'5.2.29',state:'idle',daily:false};
     window.HubUpdates={status:()=>JSON.stringify(update),
       daily(enabled){update.daily=enabled},
-      check(){update.available='5.2.29'},
+      check(){update.available='5.2.30'},
       download(){update.message='Update verification failed. Download discarded.'}};
     window.HubMedia={libraryRequest(){throw Error('Unexpected paired request')},paired(){return window.active},openTool(id){window.opened=id},phoneTools(){}};
     window.HubDownloads={shared(){return null},cancelPreview(){},
@@ -158,10 +158,10 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.28.apk") as apk, sync_playwright
     dialog.get_by_label("Wi-Fi only", exact=True).check()
     page.locator("summary").filter(has_text="App updates").click()
     click("Check now")
-    expect(page.get_by_text("Update available · 5.2.29")).to_be_visible()
+    expect(page.get_by_text("Update available · 5.2.30")).to_be_visible()
     click("Download APK")
     expect(page.get_by_text("Update verification failed.", exact=False)).to_be_visible()
-    page.get_by_text("Update available · 5.2.29").click()
+    page.get_by_text("Update available · 5.2.30").click()
     click("Done")
     expect(page.locator(".hub-settings-button.has-update")).to_be_visible()
     page.reload()
@@ -243,12 +243,12 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.28.apk") as apk, sync_playwright
     launch("ocr")
     assert page.evaluate("opened") == "ocr"
     click("Offline")
-    expect(page.locator(".hub-item")).to_have_count(51)
+    expect(page.locator(".hub-item")).to_have_count(52)
     offline = set(
         page.locator(".hub-item").evaluate_all("(items)=>items.map(i=>i.dataset.tool)")
     )
-    assert len(offline.intersection(registry.tools)) == 39
-    assert {"normalize", "animation", "repair", "pack", "protect", "redact"} <= offline
+    assert len(offline.intersection(registry.tools)) == 40
+    assert {"subtitles","normalize", "animation", "repair", "pack", "protect", "redact"} <= offline
     click("All")
     for shortcut in ("protect", "redact", "pack"):
         launch(shortcut)

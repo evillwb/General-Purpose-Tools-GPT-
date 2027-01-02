@@ -1,3 +1,4 @@
+import { generator } from './speech.js';
 // Parse the timed text subset. Ignore styling, cue settings, and external resources.
 export function captions(raw) {
   if (raw.length > 2000000) throw Error('Choose subtitles under 2 MB.');
@@ -30,7 +31,18 @@ export function validMarks(values) {
         .sort((a, b) => a - b)
     : [];
 }
-export function watchTools({ el, btn, text, block, modal, dialog, duration, player, current }) {
+export function watchTools({
+  el,
+  btn,
+  text,
+  block,
+  modal,
+  dialog,
+  duration,
+  player,
+  current,
+  sourceFile,
+}) {
   let track,
     start,
     end,
@@ -144,6 +156,24 @@ export function watchTools({ el, btn, text, block, modal, dialog, duration, play
           else status.textContent = 'Open a subtitle file first.';
         }),
       ),
+      generator({
+        el,
+        text,
+        btn,
+        block,
+        dialog,
+        node,
+        status,
+        sourceFile: () => sourceFile(id),
+        apply(raw) {
+          if (session !== version) return;
+          if (!track || ![...node.textTracks].includes(track))
+            track = node.addTextTrack('subtitles', 'Local subtitles', '');
+          track.mode = 'showing';
+          for (const cue of Array.from(track.cues || [])) track.removeCue(cue);
+          for (const row of captions(raw)) track.addCue(new VTTCue(...row));
+        },
+      }),
       status,
       text('h3', 'Loop a section'),
       loop,

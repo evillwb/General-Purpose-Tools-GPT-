@@ -1,6 +1,7 @@
 // Local-only CBZ shelf. Store the archive once, and decode just the requested page.
 import { BlobReader, ZipReader } from '@zip.js/zip.js/lib/zip-core-native.js';
 import { sha256 } from '@noble/hashes/sha256';
+import { readingCopy, series, bubble } from './reading.js';
 const MB = 1048576;
 function requireBook(ok) {
   if (!ok) throw Error('Choose a valid CBZ with 1–500 JPG, PNG, WebP or GIF pages (512 MiB maximum).');
@@ -125,15 +126,17 @@ async function imageFor(blob) {
     throw Error('Page cannot be displayed. Check its size and image format.');
   }
 }
-export async function addBook(file, name) {
+export async function addBook(file, name, progress = () => {}) {
+  requireBook(file.size > 0 && file.size <= 512 * MB);
+  const hash = sha256.create();
+  for (let i = 0; i < file.size; i += 2 * MB)
+    hash.update(new Uint8Array(await file.slice(i, i + 2 * MB).arrayBuffer()));
+  const id = Array.from(hash.digest(), (b) => b.toString(16).padStart(2, '0')).join('');
+  const existing = await access((b) => b.get(id));
+  if (existing) return existing;
+  file = await readingCopy(file, name, progress);
   const zip = await openBook(file);
   try {
-    const hash = sha256.create();
-    for (let i = 0; i < file.size; i += 2 * MB)
-      hash.update(new Uint8Array(await file.slice(i, i + 2 * MB).arrayBuffer()));
-    const id = Array.from(hash.digest(), (b) => b.toString(16).padStart(2, '0')).join('');
-    const existing = await access((b) => b.get(id));
-    if (existing) return existing;
     const img = await imageFor(await zip.page(0)),
       canvas = document.createElement('canvas');
     canvas.width = 156;
@@ -145,7 +148,7 @@ export async function addBook(file, name) {
     }
     const book = {
       id,
-      name: name.replace(/\.cbz$/i, '').slice(0, 180) || 'Chapter',
+      name: name.replace(/\.(cbz|cbr|pdf|epub)$/i, '').slice(0, 180) || 'Chapter',
       cover: canvas.toDataURL('image/jpeg', 0.76),
       count: zip.count,
       page: 0,
@@ -194,7 +197,10 @@ export function manga({ btn, el, block, text, subscriptions }) {
     const books = await access((b) => b.getAll());
     if (token !== generation) return;
     const grid = block('manga-grid'),
-      status = text('small', 'Stored on this device. Import CBZ chapters or save them from Downloads.');
+      status = text(
+        'small',
+        'Stored on this device. CBZ · CBR · PDF · EPUB. Reading copies up to 500 pages. Non-CBZ files up to 128 MB.',
+      );
     const search = el('input', { placeholder: 'Search chapters', type: 'search', oninput: draw });
     const filter = el(
       'select',
@@ -206,10 +212,10 @@ export function manga({ btn, el, block, text, subscriptions }) {
     const picker = el('input', {
       type: 'file',
       multiple: true,
-      accept: '.cbz,application/vnd.comicbook+zip,application/zip',
+      accept: '.cbz,.cbr,.pdf,.epub,application/vnd.comicbook+zip,application/zip',
       hidden: true,
     });
-    const add = btn('Import CBZ', () => picker.click(), 'primary');
+    const add = btn('Import books', () => picker.click(), 'primary');
     picker.onchange = async () => {
       add.disabled = true;
       const errors = [];
@@ -217,7 +223,7 @@ export function manga({ btn, el, block, text, subscriptions }) {
         if (token !== generation) break;
         status.textContent = 'Checking ' + file.name;
         try {
-          const b = await addBook(file, file.name);
+          const b = await addBook(file, file.name, (msg) => (status.textContent = msg));
           if (!books.some((item) => item.id === b.id)) books.push(b);
         } catch (e) {
           errors.push(file.name + ' · ' + e.message);
@@ -228,14 +234,40 @@ export function manga({ btn, el, block, text, subscriptions }) {
       picker.value = '';
       draw();
     };
+    const group = el('select', { ariaLabel: 'Series and volume', onchange: draw });
     function draw() {
+      const selected = group.value;
+      const grouped = new Map();
+      for (const book of books) {
+        const info = series(book.name);
+        const title = book.series || info.series;
+        const label = title + (info.volume ? ' · Vol. ' + info.volume : '');
+        if (label) grouped.set(label, (grouped.get(label) || 0) + 1);
+      }
+      group.replaceChildren(
+        el('option', { value: '' }, 'All series'),
+        ...Array.from(grouped)
+          .sort()
+          .map(([name, count]) => el('option', { value: name }, name + ' (' + count + ')')),
+      );
+      if (grouped.has(selected)) group.value = selected;
       const mode = filter.selectedIndex;
       const matches = books.filter(
         (b) =>
+          (!group.value ||
+            group.value ===
+              (b.series || series(b.name).series) +
+                (series(b.name).volume ? ' · Vol. ' + series(b.name).volume : '')) &&
           b.name.toLowerCase().includes(search.value.trim().toLowerCase()) &&
           [true, b.read && b.page + 1 < b.count, b.favorite, b.marks.length, b.read][mode],
       );
-      matches.sort((a, b) => (mode === 0 ? b.added - a.added : b.read - a.read));
+      matches.sort((a, b) =>
+        group.value
+          ? series(a.name).chapter - series(b.name).chapter
+          : mode === 0
+            ? b.added - a.added
+            : b.read - a.read,
+      );
       grid.replaceChildren(
         ...matches.map((b) => {
           const cover = el('img', { src: b.cover, alt: '', loading: 'lazy' });
@@ -258,6 +290,17 @@ export function manga({ btn, el, block, text, subscriptions }) {
                 b.favorite = !b.favorite;
                 await update(b);
                 draw();
+              }),
+              btn('Series', async () => {
+                const value = prompt(
+                  'Series name · leave empty for automatic grouping',
+                  b.series || series(b.name).series,
+                );
+                if (value !== null) {
+                  b.series = value.trim().slice(0, 100);
+                  await update(b);
+                  draw();
+                }
               }),
               btn('Rename', async () => {
                 const name = prompt('Chapter title', b.name)?.trim().slice(0, 180);
@@ -287,7 +330,7 @@ export function manga({ btn, el, block, text, subscriptions }) {
     }
     panel.append(
       block('row', text('h2', 'Manga library'), add, picker, btn('Close', close)),
-      block('row', search, filter),
+      block('row', search, filter, group),
       status,
       subscriptions(),
       grid,
@@ -305,8 +348,17 @@ export function manga({ btn, el, block, text, subscriptions }) {
     const token = reset();
     let current = null,
       busy = false;
+    let observer,
+      scrollGeneration = 0;
+    function clearPages() {
+      observer?.disconnect();
+      scrollGeneration++;
+      for (const image of stage.querySelectorAll('img')) URL.revokeObjectURL(image.src);
+      stage.replaceChildren();
+      current = null;
+    }
     dispose = () => {
-      if (current) URL.revokeObjectURL(current.src);
+      clearPages();
       zip.close().catch(() => {});
       panel.classList.remove('manga-reading');
     };
@@ -322,8 +374,25 @@ export function manga({ btn, el, block, text, subscriptions }) {
       ariaLabel: 'Go to page',
       onchange: () => show(+slider.value - 1),
     });
-    const prev = btn('Previous', () => show(b.page - 1)),
-      next = btn('Next', () => show(b.page + 1));
+    const layout = el(
+      'select',
+      { ariaLabel: 'Page layout' },
+      ...['Single', 'Vertical', 'Two pages'].map((title) => text('option', title)),
+    );
+    layout.value = localStorage.getItem('book-layout') || 'Single';
+    const rtl = el('input', { type: 'checkbox', checked: localStorage.getItem('book-rtl') === '1' });
+    const step = () => (layout.value === 'Two pages' ? 2 : 1);
+    const prev = btn('Previous', () => show(Math.max(0, b.page - step()))),
+      next = btn('Next', () => show(b.page + step()));
+    function advance(right) {
+      (right !== rtl.checked ? next : prev).click();
+    }
+    layout.onchange = rtl.onchange = () => {
+      localStorage.setItem('book-layout', layout.value);
+      localStorage.setItem('book-rtl', rtl.checked ? '1' : '0');
+      stage.focus();
+      show(b.page);
+    };
     const mark = btn('Bookmark', async () => {
       if (!current || busy) return;
       b.marks = b.marks.includes(b.page)
@@ -342,28 +411,98 @@ export function manga({ btn, el, block, text, subscriptions }) {
       label.textContent = b.page + 1 + ' / ' + b.count;
       slider.value = b.page + 1;
       prev.disabled = b.page === 0;
-      next.disabled = b.page + 1 === b.count;
+      next.disabled = b.page + step() >= b.count;
+      if (step() === 2 && b.page + 1 < b.count)
+        label.textContent = b.page + 1 + '–' + (b.page + 2) + ' / ' + b.count;
       mark.textContent = b.marks.includes(b.page) ? '★ Marked' : 'Bookmark';
       marks.replaceChildren(
         el('option', { value: '' }, 'Bookmarks (' + b.marks.length + ')'),
         ...b.marks.map((i) => el('option', { value: i + 1 }, 'Page ' + (i + 1))),
       );
     }
+    function vertical(i) {
+      const strip = scrollGeneration;
+      const cells = Array.from({ length: b.count }, (_, j) =>
+        el('div', { className: 'book-cell', datasetIndex: j }),
+      );
+      stage.append(...cells);
+      for (const [j, cell] of cells.entries()) cell.dataset.index = j;
+      observer = new IntersectionObserver(
+        (entries) => {
+          for (const { target: cell, isIntersecting } of entries) {
+            const j = +cell.dataset.index;
+            if (!isIntersecting) {
+              if (cell.firstChild) {
+                cell.style.aspectRatio =
+                  cell.firstChild.naturalWidth + '/' + cell.firstChild.naturalHeight;
+                URL.revokeObjectURL(cell.firstChild.src);
+              }
+              cell.replaceChildren();
+              cell.ticket = null;
+              continue;
+            }
+            if (cell.ticket) continue;
+            const ticket = (cell.ticket = {});
+            zip
+              .page(j)
+              .then(imageFor)
+              .then((img) => {
+                if (cell.ticket !== ticket || strip !== scrollGeneration)
+                  return URL.revokeObjectURL(img.src);
+                img.alt = b.name + ' · page ' + (j + 1);
+                cell.style.aspectRatio = img.naturalWidth + '/' + img.naturalHeight;
+                cell.replaceChildren(img);
+                if (b.page === j) current = img;
+              })
+              .catch(() => (status.textContent = 'Cannot display page ' + (j + 1)));
+          }
+        },
+        { root: stage, rootMargin: '200px' },
+      );
+      cells.forEach((cell) => observer.observe(cell));
+      stage.scrollTop = cells[i].offsetTop - cells[0].offsetTop;
+      stage.onscroll = () => {
+        const r = stage.getBoundingClientRect();
+        const cell = document
+          .elementFromPoint(r.left + r.width / 2, r.top + r.height * 0.33)
+          ?.closest('.book-cell');
+        if (!cell || strip !== scrollGeneration) return;
+        current = cell.firstElementChild;
+        const j = +cell.dataset.index;
+        if (j !== b.page) {
+          b.page = j;
+          controls();
+          update(b).catch(() => (status.textContent = 'Progress could not be saved.'));
+        }
+      };
+    }
     async function show(i) {
       if (busy || i < 0 || i >= b.count) return;
       busy = true;
+      layout.disabled = rtl.disabled = true;
       status.textContent = 'Loading…';
       try {
-        const img = await imageFor(await zip.page(i));
-        if (generation !== token) {
-          URL.revokeObjectURL(img.src);
-          return;
-        }
-        if (current) URL.revokeObjectURL(current.src);
-        current = img;
-        img.alt = b.name + ' · page ' + (i + 1);
-        stage.replaceChildren(img);
-        stage.scrollTop = 0;
+        clearPages();
+        stage.onscroll = null;
+        stage.classList.toggle('spread', step() === 2);
+        stage.classList.toggle('strip', layout.value === 'Vertical');
+        stage.dir = rtl.checked ? 'rtl' : 'ltr';
+        if (layout.value === 'Vertical') vertical(i);
+        else
+          for (let j = i; j < Math.min(b.count, i + step()); j++) {
+            const img = await imageFor(await zip.page(j));
+            if (generation !== token) {
+              URL.revokeObjectURL(img.src);
+              return;
+            }
+            img.alt = b.name + ' · page ' + (j + 1);
+            img.onclick = () => {
+              current = img;
+            };
+            current ||= img;
+            stage.append(img);
+            stage.scrollTop = 0;
+          }
         b.page = i;
         b.read = Date.now();
         controls();
@@ -373,6 +512,7 @@ export function manga({ btn, el, block, text, subscriptions }) {
         status.textContent = e.message;
       } finally {
         busy = false;
+        layout.disabled = rtl.disabled = false;
       }
     }
     let start;
@@ -383,17 +523,26 @@ export function manga({ btn, el, block, text, subscriptions }) {
       if (!start) return;
       const end = e.changedTouches[0],
         x = end.clientX - start.clientX;
-      if (Math.abs(x) > 55 && Math.abs(x) > Math.abs(end.clientY - start.clientY) * 1.5)
-        show(b.page + (x < 0 ? 1 : -1));
+      if (Math.abs(x) > 55 && Math.abs(x) > Math.abs(end.clientY - start.clientY) * 1.5) advance(x < 0);
       start = null;
     };
     panel.onkeydown = (e) => {
       if (e.target.matches('input,select')) return;
-      if (e.key === 'ArrowRight') next.click();
-      if (e.key === 'ArrowLeft') prev.click();
+      if (e.key === 'ArrowRight') advance(true);
+      if (e.key === 'ArrowLeft') advance(false);
     };
     panel.append(
-      block('row', btn('Library', shelf), text('strong', b.name), btn('Close', close)),
+      block(
+        'row',
+        btn('Library', shelf),
+        text('strong', b.name),
+        layout,
+        el('label', { className: 'row' }, rtl, 'RTL'),
+        btn('Translate', () => {
+          if (current?.isConnected) bubble(current, { el, btn, block, text });
+        }),
+        btn('Close', close),
+      ),
       stage,
       block(
         'row',

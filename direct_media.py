@@ -50,6 +50,27 @@ if __name__ == "__main__":
         if k.lower().endswith("_proxy"):
             del os.environ[k]
     sys.addaudithook(guard)
+    if module == "yt_dlp":
+        from core.video_options import activate, fit
+
+        cap = 0
+        if sys.argv[1:2] == ["--hub-fit"]:
+            del sys.argv[1]
+            cap = int(sys.argv.pop(1))
+        if sys.argv[1:2] == ["--hub-update"]:
+            del sys.argv[1]
+            activate(sys.argv.pop(1))
+        if cap:
+            from yt_dlp import YoutubeDL
+
+            init = YoutubeDL.__init__
+
+            def limited(self, *args, **kwargs):
+                init(self, *args, **kwargs)
+                if self.format_selector:
+                    self.format_selector = fit(self.format_selector, cap)
+
+            YoutubeDL.__init__ = limited
     if (
         module == "yt_dlp"
         and len(sys.argv) > 2

@@ -12,7 +12,7 @@ with wave.open(buf, "wb") as sample:
     sample.setparams((1, 2, 8000, 0, "NONE", "NONE"))
     sample.writeframes(bytes(32000))
 data = buf.getvalue()
-with ZipFile(root / ".build/release/GPT-Hub-5.2.28.apk") as apk, sync_playwright() as p:
+with ZipFile(root / ".build/release/GPT-Hub-5.2.29.apk") as apk, sync_playwright() as p:
 
     def serve(route):
         path = route.request.url[len(base) :]
@@ -73,7 +73,7 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.28.apk") as apk, sync_playwright
     page.get_by_label("Wi-Fi only").check()
     click("Check links")
     expect(page.get_by_text("clip.mp4", exact=True)).to_be_visible()
-    page.locator("select").first.select_option("1")
+    page.locator(".net-review select").first.select_option("1")
     expect(page.get_by_text("silent.wav", exact=True)).to_be_visible()
     page.get_by_label("Save to").select_option("folder")
     click("Choose folder")
@@ -129,7 +129,7 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.28.apk") as apk, sync_playwright
     click("Check selected (1)")
     expect(page.get_by_text("clip.mp4", exact=True)).to_be_visible()
     assert page.evaluate("lastChecked") == "https://example.org/11"
-    page.locator("select").first.select_option("1")
+    page.locator(".net-review select").first.select_option("1")
     click("+ New playlist")
     expect(page.get_by_placeholder("Playlist name")).to_have_value("Field recordings")
     click("Create")
@@ -188,8 +188,8 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.28.apk") as apk, sync_playwright
     }""")
     page.locator("textarea").fill("https://youtube.com/shorts/abcdefghijk")
     click("Options")
-    expect(page.locator("select").first).to_have_value("0")
-    page.locator("select").first.select_option("1")
+    expect(page.locator(".net-review select").first).to_have_value("0")
+    page.locator(".net-review select").first.select_option("1")
     click("Download selected")
     assert page.evaluate("chosen[0].token") == "mp3"
     page.evaluate("window.chosen=null")
@@ -230,7 +230,7 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.28.apk") as apk, sync_playwright
     click("Download")
     expect(page.get_by_text("Already in Downloads", exact=False)).to_be_visible()
     assert page.evaluate("chosen===null")
-    page.locator("select").first.select_option("1")
+    page.locator(".net-review select").first.select_option("1")
     click("Download selected")
     assert page.evaluate("chosen[0].token") == "mp3"
     page.evaluate("""() => {
@@ -260,7 +260,7 @@ with ZipFile(root / ".build/release/GPT-Hub-5.2.28.apk") as apk, sync_playwright
     expect(page.get_by_text("Select at least one file.")).to_have_count(0)
     expect(page.locator("#notice")).to_be_empty()
     click("Close player")
-    page.locator("select").first.locator("..").screenshot(
+    page.locator(".net-review select").first.locator("..").screenshot(
         path=str(root / ".build/quality-preview.png")
     )
     click("Download selected")

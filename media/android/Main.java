@@ -107,6 +107,7 @@ public class Main extends Activity {
                 if(!req.getMethod().equals("GET")||!req.getUrl().toString().startsWith(ORIGIN+"/"))return error(403);
                 String path=req.getUrl().getPath();
                 try{
+                    if(path.equals("/api/reader/translate"))return translate(req.getUrl());
                     if(path.matches("/spotify/[a-zA-Z0-9]{22}"))return spotify(path.substring(9));
                     if(path.matches("/internet/[a-f0-9-]{36}")){
                         String id=path.substring(10);
@@ -127,10 +128,10 @@ public class Main extends Activity {
                     String type;
                     switch(path){
                         case "/index.html":type="text/html";break;
-                        case "/qpdf.wasm":type="application/wasm";break;
-                        case "/ocr-core.wasm":
+                        case "/whisper-node.wasm":case "/unrar.wasm":case "/qpdf.wasm":type="application/wasm";break;
+                        case "/tiny.bin":case "/jpn.traineddata":case "/ocr-core.wasm":
                         case "/msa.traineddata":case "/chi_sim.traineddata":case "/eng.traineddata":type="application/octet-stream";break;
-                        case "/qpdf.js":
+                        case "/speech-runtime.js":case "/whisper-node.js":case "/speech-worker.js":case "/book-worker.js":case "/bubble-worker.js":case "/qpdf.js":
                         case "/documents-worker.js":
                         case "/creative-worker.js":
                         case "/scan-worker.js":
@@ -174,6 +175,22 @@ public class Main extends Activity {
     }
     private WebResourceResponse error(int status){
         return new WebResourceResponse("text/plain","UTF-8",status,"Unavailable",null,new ByteArrayInputStream(new byte[0]));
+    }
+    private WebResourceResponse translate(Uri params){
+        try{
+            String from=params.getQueryParameter("from"),to=params.getQueryParameter("to"),q=params.getQueryParameter("q");
+            if(!from.matches("ja|zh|en")||!to.matches("zh|en|ms|ja|es")||q.isEmpty()||q.getBytes("UTF-8").length>500)return error(422);
+            okhttp3.HttpUrl url=okhttp3.HttpUrl.get("https://api.mymemory.translated.net/get").newBuilder()
+                .addQueryParameter("q",q).addQueryParameter("langpair",from+"|"+to).build();
+            okhttp3.Request request=new okhttp3.Request.Builder().url(url).build();
+            try(okhttp3.Response r=WebSource.CLIENT.newBuilder().followRedirects(false).callTimeout(12,java.util.concurrent.TimeUnit.SECONDS).build().newCall(request).execute()){
+                if(!r.isSuccessful())return error(502);
+                org.json.JSONObject data=new org.json.JSONObject(r.peekBody(65536).string());
+                if(data.getInt("responseStatus")!=200)return error(502);
+                String text=data.getJSONObject("responseData").getString("translatedText");
+                return response("application/json",new ByteArrayInputStream(new org.json.JSONObject().put("text",text).toString().getBytes("UTF-8")));
+            }
+        }catch(Exception e){return error(502);}
     }
     private WebResourceResponse spotify(String id) {
         okhttp3.Request request=new okhttp3.Request.Builder().url("https://open.spotify.com/embed/playlist/"+id).build();
@@ -373,6 +390,7 @@ public class Main extends Activity {
         }
     }
     private static String exportType(String name){
+        if(name.endsWith(".srt"))return "application/x-subrip";
         if(name.endsWith(".zip"))return "application/zip";
         if(name.endsWith(".json"))return "application/json";
         if(name.endsWith(".m3u8"))return "audio/x-mpegurl";

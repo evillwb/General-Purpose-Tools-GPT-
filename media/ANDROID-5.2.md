@@ -1,14 +1,23 @@
-# GPT Hub preview for Android 5.2.28 and Windows 5.2.28
+# GPT Hub preview for Android 5.2.29 and Windows 5.2.29
 
 ## Update
 
-Install **GPT-Hub-5.2.28.apk** on an ARM64 phone over the previous signed build (GPT Hub Media 5.1.4 or later). Keep the existing app installed so Android can preserve its private storage. If Android reports a signing conflict, cancel installation and check which package is installed before clearing anything. The original 5.1.1 phone app has its own identity and can remain installed.
+Install **GPT-Hub-5.2.29.apk** on an ARM64 phone over the previous signed build (GPT Hub Media 5.1.4 or later). Keep the existing app installed so Android can preserve its private storage. If Android reports a signing conflict, cancel installation and check which package is installed before clearing anything. The original 5.1.1 phone app has its own identity and can remain installed.
 
-Close the previous Windows app before launching **GPT-Hub-5.2.28.exe** on Windows x64. Both apps keep separate libraries. Existing Windows 5.1.5 installations still work with **Transfers** and **Laptop tools**. The **Downloads** tool works with the laptop switched off. Internet is required for checking links and downloading.
+Close the previous Windows app before launching **GPT-Hub-5.2.29.exe** on Windows x64. Both apps keep separate libraries. Existing Windows 5.1.5 installations still work with **Transfers** and **Laptop tools**. The **Downloads** tool works with the laptop switched off. Internet is required for checking links and downloading.
 
 For the first install, use the [Android download page](../ANDROID.md). On Windows, **Settings → Get Android app** displays a QR code for the public GitHub downloads folder.
 
 Open **Settings → App updates → Check now**. In Android builds 5.2.11 through 5.2.17, open **App updates** from the home screen. Enable daily checks to read the GitHub checksum list on app launch once a day. Hub follows the **Wi-Fi only** preference in Downloads. Tap **Download APK** to fetch a newer version. Keep Hub open. It checks SHA-256, the package, version and signing certificate before opening the save picker. Open the saved APK in Android Files to install it. The check contacts GitHub and never uploads your library.
+
+## New in 5.2.29
+
+- **Downloader** offers a video size target and up to four parallel fragments when available. The smart picker uses known or estimated sizes, accounts for separate audio and rejects oversized output. Strict quality settings still apply. A speed limit disables parallel fetching. Use **Check site** on Windows for extractor recognition or **Check links** on Android to inspect available qualities. Neither guarantees public access.
+- **Available subtitles** can be embedded in Android MP4s or saved as SRT files beside full videos on Windows. Enable them in Android Downloads under **Smart size, captions and engine**, or in Windows downloader **Options**.
+- **Engine updates** are off by default. Enabling this option lets the Windows and Android download workers check PyPI daily on use and load a newer stable yt-dlp wheel after HTTPS origin, package layout and SHA-256 checks. This trusts PyPI and its package maintainers separately from Hub. Disable the option for new jobs to use the bundled version.
+- **Manga & books** accepts CBZ, single-volume CBR, PDF and EPUB. Imported documents are local page copies. EPUB formatting is simplified and text does not reflow. Keep the originals. Use unencrypted files up to 128 MiB for converted books, 512 MiB for CBZ, and up to 500 pages. Names like “River Vol 2 Ch 3” populate the series filter. Select vertical, two-page or right-to-left reading in the toolbar.
+- **Translate** lets you mark a speech bubble, recognize Japanese, simplified Chinese or English offline, then review the text. Translation uses the browser translator where supported or asks before sending the selected text to MyMemory. Public translations may be retained. Never submit private text.
+- **Local subtitles** uses bundled Whisper Tiny to transcribe a library video or translate speech into English. Open Video controls, choose the spoken language and select Generate subtitles. Keep the panel open, then use Save SRT. This local player path supports browser-decodable videos up to 30 minutes and 512 MiB. Short clips work best on phones. Review automatically generated captions for errors.
 
 ## Downloads in 5.2.28
 

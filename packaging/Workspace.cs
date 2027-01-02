@@ -84,7 +84,7 @@ class Workspace : Form {
     }
     Workspace(bool testing) {
         check=testing;
-        Text="GPT  //  General Purpose Tools    5.2.28";
+        Text="GPT  //  General Purpose Tools    5.2.29";
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         BackColor=Color.FromArgb(14,16,22);
         StartPosition=FormStartPosition.CenterScreen;
@@ -239,9 +239,10 @@ class Workspace : Form {
 
             if(!req.Uri.StartsWith(Origin+"/api/")){
                 var name=new Uri(req.Uri).AbsolutePath.Substring(1);
-                if(!Regex.IsMatch(name,@"^[a-z0-9-]+\.(js|html|png|json|css)$"))throw new InvalidOperationException();
-                var mime=name.EndsWith(".css")?"text/css":name.EndsWith(".html")?"text/html; charset=utf-8":name.EndsWith(".png")?"image/png":name.EndsWith(".js")?"text/javascript; charset=utf-8":"application/json";
+                if(!Regex.IsMatch(name,@"^[a-z0-9-]+\.(js|html|png|json|css|bin|traineddata|wasm)$"))throw new InvalidOperationException();
+                var mime=name.EndsWith(".wasm")?"application/wasm":name.EndsWith(".css")?"text/css":name.EndsWith(".html")?"text/html; charset=utf-8":name.EndsWith(".png")?"image/png":name.EndsWith(".js")?"text/javascript; charset=utf-8":"application/json";
                 string assetHeaders="Content-Type: "+mime+"\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+                if(name.EndsWith("-worker.js"))assetHeaders=assetHeaders.Replace("script-src 'self' 'unsafe-inline'","script-src 'self' 'wasm-unsafe-eval'");
                 if(name=="media.html")assetHeaders=assetHeaders.Replace("frame-ancestors 'none'","frame-ancestors 'self'");
                 var bytes=File.ReadAllBytes(Path.Combine(root,"workspace",name));
                 e.Response=view.CoreWebView2.Environment.CreateWebResourceResponse(new MemoryStream(bytes),200,"OK",assetHeaders);
@@ -281,7 +282,7 @@ class Workspace : Form {
             else if(msg["action"]=="media"){
                 string message=msg["message"];
                 if(message.Length>60)return;
-                Text="GPT Hub 5.2.28  ·  "+message;
+                Text="GPT Hub 5.2.29  ·  "+message;
                 if(!message.StartsWith("Progress ") && WindowState==FormWindowState.Minimized){
                     var tray=new NotifyIcon{Icon=Icon,Text="GPT Hub",Visible=true};
                     tray.ShowBalloonTip(4000,"Media transfers",message,ToolTipIcon.Info);

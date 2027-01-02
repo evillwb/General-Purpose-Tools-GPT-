@@ -232,6 +232,13 @@ public class Downloads extends Service {
           job.put("listId", listId);
         }
         long at=choice.optLong("startAt",0);
+        if(job.has("engine")){
+          int fit=choice.optInt("fit",0);
+          String caption=choice.optString("caption","");
+          if(fit<0||fit>8192||!caption.matches("en|ja|zh|ms|ko|fr|es|de|id|"))
+            throw new Exception("Check the video size and language.");
+          job.put("fit",fit).put("caption",caption).put("parallel",choice.optBoolean("parallel",true)).put("updates",choice.optBoolean("updates"));
+        }
         int limit=choice.optInt("rate",0);
         if(at<0||at>System.currentTimeMillis()+30L*86400000||limit<0||limit>16384)
           throw new Exception("Choose a valid rate and time within 30 days.");

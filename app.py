@@ -166,7 +166,17 @@ def create_app(
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "same-origin")
         if not request.url.path.startswith(("/docs", "/redoc")):
-            response.headers.setdefault("Content-Security-Policy", CSP)
+            policy = CSP
+            if request.url.path in {
+                "/book-worker.js",
+                "/speech-worker.js",
+                "/bubble-worker.js",
+            }:
+                policy = CSP.replace(
+                    "script-src 'self' 'unsafe-inline'",
+                    "script-src 'self' 'wasm-unsafe-eval'",
+                )
+            response.headers.setdefault("Content-Security-Policy", policy)
         return response
 
     def find_job(job_id: str) -> Job:
@@ -257,6 +267,10 @@ def create_app(
                     "start",
                     "end",
                     "subtitles",
+                    "fit_mb",
+                    "parallel",
+                    "caption_lang",
+                    "update_engine",
                     "gpu",
                     "cookies",
                 }
@@ -324,6 +338,72 @@ def create_app(
                 await asyncio.sleep(0.4)
 
         return StreamingResponse(stream(), media_type="text/event-stream")
+
+    @app.post("/api/reader/translate")
+    async def translate_bubble(body: dict):
+        import httpx
+
+        source, target, q = body.get("from"), body.get("to"), body.get("q")
+        if (
+            source not in ("ja", "zh", "en")
+            or target not in ("zh", "en", "ms", "ja", "es")
+            or not isinstance(q, str)
+            or not 0 < len(q.encode()) <= 500
+        ):
+            raise HTTPException(422, "Check languages and selection.")
+        async with httpx.AsyncClient(trust_env=False, timeout=12) as client:
+            try:
+                async with client.stream(
+                    "GET",
+                    "https://api.mymemory.translated.net/get",
+                    params={"q": q, "langpair": source + "|" + target},
+                ) as response:
+                    response.raise_for_status()
+                    data = bytearray()
+                    async for part in response.aiter_bytes():
+                        data.extend(part)
+                        if len(data) > 65536:
+                            raise ValueError()
+                    doc = json.loads(data)
+                    if doc["responseStatus"] != 200:
+                        raise ValueError()
+                    return {"text": doc["responseData"]["translatedText"]}
+            except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+                raise HTTPException(502, "Translation unavailable.") from exc
+
+    @app.post("/api/downloader/check")
+    async def compatibility(body: dict):
+        from routers.downloader import normalize_link, public
+        from core.comic import GALLERY, READER
+        from urllib.parse import urlsplit
+
+        raw = body.get("url")
+        if not isinstance(raw, str) or len(raw) > 4096 or "\n" in raw:
+            raise HTTPException(422, "Enter one public link.")
+        try:
+            url = normalize_link(raw)
+            await public(url)
+        except ToolError as e:
+            raise HTTPException(422, str(e)) from e
+        host = urlsplit(url).hostname
+        if host in GALLERY | READER:
+            return {"site": host, "engine": "Chapter reader"}
+
+        def detect():
+            try:
+                from yt_dlp.extractor import gen_extractor_classes
+            except ImportError:
+                return "External downloader · format check unavailable"
+            return next(
+                (
+                    ie.ie_key()
+                    for ie in gen_extractor_classes()
+                    if ie.suitable(url) and ie.ie_key() != "Generic"
+                ),
+                "Generic · requires an exposed media link",
+            )
+
+        return {"site": host, "engine": await asyncio.to_thread(detect)}
 
     @app.post("/api/downloader/duplicates")
     def duplicates(links: list[str]):

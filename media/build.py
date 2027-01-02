@@ -36,8 +36,75 @@ def archive(source, dest):
                 z.write(f, f.relative_to(source))
 
 
+def reading_assets():
+    from bundle_engine import artifact
+
+    # Shared self-hosted worker assets for the desktop WebView and APK.
+    model = artifact(
+        BUILD / "tiny.bin",
+        "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin",
+        "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7",
+    )
+    shutil.copy(model, ASSETS / "tiny.bin")
+    whisper = Path("node_modules/@fugood/node-whisper-wasm")
+    shutil.copy(whisper / "index.js", ASSETS / "speech-runtime.js")
+    for suffix in ("js", "wasm"):
+        shutil.copy(whisper / ("wasm/whisper-node." + suffix), ASSETS)
+    shutil.copy("web/speech-worker.js", ASSETS)
+    shutil.copy("node_modules/node-unrar-js/esm/js/unrar.wasm", ASSETS)
+    # The pinned UnRAR bindings normally generate functions at runtime.
+    # Use ordinary closures instead, keeping string evaluation disabled.
+    rar = BUILD / "reader-rar"
+    shutil.copytree("node_modules/node-unrar-js/esm", rar, dirs_exist_ok=True)
+    wrapper = rar / "js/unrar.js"
+    code = wrapper.read_text()
+    a = code.index("function createNamedFunction(")
+    b = code.index("function ", code.index(")(body)}", a))
+    code = code[:a] + "function createNamedFunction(name,body){return body}" + code[b:]
+    a = code.index("function craftInvokerFunction(")
+    b = code.index("function __embind_register_class_function", a)
+    wrapper.write_text(
+        code[:a]
+        + """
+    function craftInvokerFunction(name,types,cls,invoke,fn){
+      return function(...args){
+        if(args.length!==types.length-2)throwBindingError(name);
+        const destructors=[], wired=[fn];
+        try{
+          if(types[1]&&cls)wired.push(types[1].toWireType(destructors,this));
+          args.forEach((arg,i)=>wired.push(types[i+2].toWireType(destructors,arg)));
+          const result=invoke(...wired);
+          if(types[0].name!=="void")return types[0].fromWireType(result);
+        }finally{runDestructors(destructors)}
+      }
+    }
+    """
+        + code[b:]
+    )
+    for src in ("web/book-worker.js", "android/text-reader.js", "web/bubble-worker.js"):
+        run(
+            "node_modules/.bin/esbuild",
+            src,
+            "--bundle",
+            "--target=chrome110",
+            "--minify",
+            "--outfile=" + str(ASSETS / Path(src).name),
+        )
+    engine = Path("node_modules/tesseract.js-core/tesseract-core-lstm.js")
+    shutil.copy(engine, ASSETS / "ocr-core.js")
+    shutil.copy(engine.with_suffix(".wasm"), ASSETS / "ocr-core.wasm")
+    for language in ("eng", "chi_sim", "jpn", "msa"):
+        model = Path(
+            f"node_modules/@tesseract.js-data/{language}/4.0.0_best_int/{language}.traineddata.gz"
+        )
+        (ASSETS / f"{language}.traineddata").write_bytes(
+            gzip.decompress(model.read_bytes())
+        )
+
+
 def web():
     fresh(ASSETS)
+    reading_assets()
     for file in ("icon.png", "index.html", "media.css"):
         shutil.copy(Path("web") / file, ASSETS)
     run(
@@ -51,6 +118,7 @@ def web():
         "--outfile=" + str(ASSETS / "media.js"),
     )
     with (ASSETS / "NOTICE.txt").open("w") as out:
+        print(Path("web/reading-NOTICE.txt").read_text(),file=out)
         for f in sorted(Path("node_modules").rglob("*")):
             if f.is_file() and f.name.lower().startswith("license"):
                 print(f.parent, f.read_text(), sep="\n", file=out)
@@ -59,8 +127,9 @@ def web():
 def hub():
     # Keep prebuilt assets in the checkout so Windows and server installs need no JS build.
     target = ROOT.parent / "static"
-    for name in ("media.js", "media.css"):
-        shutil.copy(ASSETS / name, target / name)
+    for file in ASSETS.iterdir():
+        if file.name not in ("index.html", "NOTICE.txt", "icon.png", "msa.traineddata"):
+            shutil.copy(file, target)
     (target / "MEDIA-LICENSE.txt").write_text(
         "\n".join(
             line.rstrip() for line in (ASSETS / "NOTICE.txt").read_text().splitlines()
@@ -149,15 +218,8 @@ def android():
     shutil.copy("android/documents-worker.js", ASSETS)
     # The npm distribution of saxes 6.0.0 omits its upstream license.
     shutil.copy("android/saxes-LICENSE.txt", ASSETS)
-    # Package a single baseline LSTM engine and three recognition models for offline first use.
-    engine = Path("node_modules/tesseract.js-core/tesseract-core-lstm.js")
-    shutil.copy(engine, ASSETS / "ocr-core.js")
-    shutil.copy(engine.with_suffix(".wasm"), ASSETS / "ocr-core.wasm")
-    for language in ("eng", "msa", "chi_sim"):
-        model = Path(f"node_modules/@tesseract.js-data/{language}/4.0.0_best_int/{language}.traineddata.gz")
-        (ASSETS / f"{language}.traineddata").write_bytes(gzip.decompress(model.read_bytes()))
     shutil.copy("android/ocr-NOTICE.txt", ASSETS)
-    for module in ("office-worker", "text-reader", "scan-worker", "creative-worker"):
+    for module in ("office-worker", "scan-worker", "creative-worker"):
         run(
             "node_modules/.bin/esbuild",
             "android/" + module + ".js",
@@ -278,7 +340,7 @@ def android():
             env=env,
         )
         key.chmod(0o600)
-    apk = OUT / "GPT-Hub-5.2.28.apk"
+    apk = OUT / "GPT-Hub-5.2.29.apk"
     run(
         t / "apksigner",
         "sign",

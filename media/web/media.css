@@ -1547,3 +1547,41 @@ dialog.manga-reading[open]{display:grid;grid-template-rows:auto minmax(0,1fr) au
 .manga-page{overflow:auto;touch-action:pan-y pinch-zoom;background:#08090a}
 dialog .manga-page img{display:block;margin:auto;width:100%;height:100%;max-width:none;max-height:none;object-fit:contain;border-radius:0}
 dialog .manga-page.full-width img{height:auto}
+
+/* Focused layouts for books, tools and mobile controls */
+dialog .manga-page.spread{display:flex;align-items:flex-start;gap:3px}
+dialog .manga-page.spread img{min-width:0;flex:1 1 0}
+dialog .manga-page.strip{position:relative}
+dialog .manga-page.strip .book-cell{width:100%;aspect-ratio:3/4;min-height:1px}
+dialog .manga-page.strip img{width:100%;height:auto}
+.manga-reading select{max-width:116px;width:auto}
+.manga-reading label.row{display:flex;align-items:center;gap:3px}
+.manga-panel .manga-grid .box{min-width:0;padding:9px}
+dialog.bubble{width:min(94vw,620px);overflow:auto}
+dialog.bubble canvas{display:block;touch-action:none;cursor:crosshair;max-height:50dvh;max-width:100%;margin:10px auto}
+dialog.bubble textarea{margin:10px 0;width:100%}
+dialog.bubble p{overflow-wrap:anywhere;white-space:pre-wrap}
+html:not([data-theme]){--panel:#151f30;--line:#2b384a;--muted:#aab9cf;background:#0b111b}
+html:not([data-theme]) body{background:radial-gradient(ellipse at 80% 0,#193849,transparent 490px) no-repeat,#0b111b}
+html:not([data-theme]) :is(.hub-fast,.hub-item,.box){background:linear-gradient(135deg,#192639,#121b29);border:1px solid var(--line)}
+html:not([data-theme]) .hub-filters button[aria-pressed=true]{background:#183b3a}
+.hub-feature{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.hub-feature button{display:flex;align-items:center;justify-content:space-between;gap:4px;text-align:left;font-weight:650;padding:12px;border-radius:14px;font-size:14px}
+.hub-feature button::after{content:'';width:7px;height:7px;border-top:2px solid;border-right:2px solid;margin-right:3px;flex:none}
+html:not([data-theme]) .books-action{background:#382c25;color:#ffd19f;border-color:#604334}
+html:not([data-theme]) .captions-action{background:#292946;color:#d1c8ff;border-color:#47446c}
+.hub-search{border-radius:18px}
+.hub-fast{min-width:0}
+.hub-shortcuts h2,.hub-heading h2{letter-spacing:-.025em}
+.net-form details,.hub-preferences details{min-width:0;overflow-wrap:anywhere}
+.net-form summary,.hub-preferences summary{padding-block:8px;color:var(--mint);cursor:pointer}
+@media(max-width:480px){
+  .hub-feature button{font-size:13px;padding:10px}
+  dialog.manga-reading[open]{padding:8px;gap:5px}
+  .manga-reading .row strong{min-width:64px}
+  .manga-reading .row :is(select,button,label){font-size:13px}
+  .manga-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+  dialog .manga-cover img{height:146px}
+  .manga-grid .row{gap:3px}
+  .manga-grid button{font-size:13px;padding:6px}
+}

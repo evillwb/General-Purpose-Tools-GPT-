@@ -13,7 +13,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Linq;
 [assembly: AssemblyTitle("GPT // General Purpose Tools")]
-[assembly: AssemblyVersion("5.2.28.0")]
+[assembly: AssemblyVersion("5.2.29.0")]
 class Hub:Form {
  static string home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"GPT Hub Recovery");
  static string root;
@@ -35,7 +35,7 @@ class Hub:Form {
   b.SetBounds(x,y,w,41);b.Text=s;b.BackColor=Color.FromArgb(32,47,76);b.ForeColor=ForeColor;b.FlatStyle=FlatStyle.Flat;b.FlatAppearance.BorderSize=0;b.Enabled=false;Controls.Add(b);
  }
  Hub(){
-  Text="GPT // General Purpose Tools  5.2.28";
+  Text="GPT // General Purpose Tools  5.2.29";
   Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
   StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
   Font=new Font("Segoe UI",10);BackColor=Color.FromArgb(11,16,32);ForeColor=Color.FromArgb(228,238,253);
@@ -152,7 +152,7 @@ class Hub:Form {
      splash.Text="GPT  //  General Purpose Tools";splash.StartPosition=FormStartPosition.CenterScreen;
      splash.FormBorderStyle=FormBorderStyle.FixedToolWindow;splash.ControlBox=false;
      splash.ClientSize=new Size(400,90);splash.BackColor=Color.FromArgb(25,28,40);
-     splash.Controls.Add(new Label{Text="Preparing GPT Hub 5.2.28…",Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleCenter,ForeColor=Color.White,Font=new Font("Segoe UI",13)});
+     splash.Controls.Add(new Label{Text="Preparing GPT Hub 5.2.29…",Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleCenter,ForeColor=Color.White,Font=new Font("Segoe UI",13)});
      splash.Show();splash.Refresh();
      var install=Task.Run((Action)Install);
      while(!install.IsCompleted){Application.DoEvents();Thread.Sleep(50);}

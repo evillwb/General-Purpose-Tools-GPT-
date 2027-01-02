@@ -116,6 +116,9 @@ def options(bin_dir, preset, url=""):
         ratelimit=int(os.getenv("HUB_RATE", "0")) * 1024 or None,
         retries=3,
         fragment_retries=3,
+        concurrent_fragment_downloads=1
+        if int(os.getenv("HUB_RATE", "0"))
+        else int(os.getenv("HUB_PARALLEL", "4")),
         extractor_retries=3,
         retry_sleep_functions={
             kind: lambda n: min(8, 2 ** (n - 1))
@@ -174,6 +177,22 @@ def options(bin_dir, preset, url=""):
             ),
             merge_output_format="mp4",
             postprocessors=[dict(key="FFmpegVideoConvertor", preferedformat="mp4")],
+        )
+    lang = os.getenv("HUB_CAPTION", "")
+    if re.fullmatch("en|ja|zh|ms|ko|fr|es|de|id", lang) and (
+        preset.isdigit() or preset == "exact1080"
+    ):
+        opts.update(
+            writesubtitles=True,
+            writeautomaticsub=True,
+            subtitleslangs=[lang + ".*"],
+            subtitlesformat="vtt/srt/best",
+        )
+        opts["postprocessors"].extend(
+            [
+                dict(key="FFmpegSubtitlesConvertor", format="srt"),
+                dict(key="FFmpegEmbedSubtitle"),
+            ]
         )
     return opts
 
@@ -274,6 +293,10 @@ def run(bin_dir, preset, url):
             return {"type": "application/vnd.comicbook+zip"}
         except comic.ComicError as exc:
             return {"error": str(exc)}
+    from video_options import activate, fit
+
+    if os.getenv("HUB_ENGINE"):
+        activate(os.environ["HUB_ENGINE"])
     from public_video import canonical, enable_share_links
 
     enable_share_links()
@@ -286,9 +309,28 @@ def run(bin_dir, preset, url):
     from yt_dlp.globals import plugin_dirs
 
     plugin_dirs.value = []
-    with YoutubeDL(options(bin_dir, preset, url)) as client:
+    opts = options(bin_dir, preset, url)
+    cap = (
+        int(os.getenv("HUB_FIT", "0")) * 1048576
+        if preset.isdigit() or preset in ("exact1080", "original")
+        else 0
+    )
+    if cap:
+        opts["max_filesize"] = cap
+    with YoutubeDL(opts) as client:
         client.format_selector = ranked(client.format_selector, preset)
-        info = client.extract_info(url, download=preset not in ("playlist", "probe"))
+        if cap:
+            client.format_selector = fit(client.format_selector, cap)
+        try:
+            info = client.extract_info(
+                url, download=preset not in ("playlist", "probe")
+            )
+        except Exception as exc:
+            if cap and "requested format" in str(exc).lower():
+                return {
+                    "error": "No known-size video fits. Raise the limit or disable Smart size."
+                }
+            raise
         if preset == "probe":
             return probe(client, info, bin_dir)
     if preset == "playlist":
@@ -318,6 +360,8 @@ def run(bin_dir, preset, url):
         re.sub(r"[^\w .()-]", "_", info.get("title") or "Video")[:55].strip(". ")
         or "Video"
     )
+    if cap and file.stat().st_size > cap:
+        return {"error": "Final video exceeds Smart size. Choose a lower resolution."}
     file.rename("finished")
     result = dict(name=f"{title}.{ext}", type=types[ext])
     if ext not in ("mp3", "m4a") and info.get("height"):

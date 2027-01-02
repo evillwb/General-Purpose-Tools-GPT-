@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 from unittest.mock import patch
 
-apk = Path(__file__).resolve().parents[1] / ".build/release/GPT-Hub-5.2.28.apk"
+apk = Path(__file__).resolve().parents[1] / ".build/release/GPT-Hub-5.2.29.apk"
 with TemporaryDirectory() as directory, ZipFile(apk) as package:
     os.chdir(directory)
     root = Path(directory)
@@ -17,7 +17,7 @@ with TemporaryDirectory() as directory, ZipFile(apk) as package:
         "yt-dlp.zip",
         "yt-dlp-ejs.zip",
         "run.py",
-        "public_video.py",
+        "public_video.py", "video_options.py",
         "comic.py",
     ):
         package.extract("assets/engine/" + file)
