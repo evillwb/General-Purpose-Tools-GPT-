@@ -90,7 +90,7 @@ stats = json.JSONDecoder().raw_decode(measured[measured.index("{") :])[0]
 assert abs(float(stats["input_i"]) + 16) < 0.5, stats
 print("Local GIF, WebP and WAV commands passed with host FFmpeg")
 base = "https://media.gpt-hub.invalid"
-with ZipFile(root / ".build/release/GPT-Hub-5.2.30.apk") as apk, sync_playwright() as p:
+with ZipFile(root / ".build/release/GPT-Hub-5.2.31.apk") as apk, sync_playwright() as p:
     browser = p.chromium.launch(
         executable_path=os.getenv("CHROME", "/usr/bin/chromium"), args=["--no-sandbox"]
     )

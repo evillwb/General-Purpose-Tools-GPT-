@@ -150,6 +150,10 @@ class Reader(HTMLParser):
         "pages",
         "image-container",
         "readarea",
+        "reader-pages",
+        "chapter-pages",
+        "reading-area",
+        "reader-content",
     }
 
     def __init__(self, base):
@@ -175,6 +179,8 @@ class Reader(HTMLParser):
             for key in (
                 "data-src",
                 "data-original",
+                "data-lazy",
+                "data-original-src",
                 "data-lazy-src",
                 "data-url",
                 "src",
@@ -185,6 +191,16 @@ class Reader(HTMLParser):
                     if len(self.images) > MAX_PAGES:
                         raise ComicError("Choose a chapter of up to 500 pages.")
                     return
+            # Some lazy readers expose only a responsive image list.
+            choices = []
+            for candidate in (a.get("data-srcset") or a.get("srcset") or "").split(","):
+                match = re.fullmatch(r"\s*([^\s,]+)\s+([1-9][0-9]{0,4})w\s*", candidate)
+                if match and not match[1].startswith("data:"):
+                    choices.append((int(match[2]), match[1]))
+            if choices:
+                self.images[urljoin(self.base, max(choices)[1])] = None
+                if len(self.images) > MAX_PAGES:
+                    raise ComicError("Choose a chapter of up to 500 pages.")
         if tag not in (
             "img",
             "br",
@@ -307,9 +323,19 @@ def pages(url, rate):
         if not m:
             raise ComicError("Paste a full gallery link ending in /g/number/.")
         return gallery_pages(m[1], rate)
-    if p.hostname in READER and not p.path.startswith("/read/"):
+    if p.hostname in READER and not (
+        p.path.startswith("/read/") or re.search(r"/chapter[-/][0-9]", p.path)
+    ):
         raise ComicError("Open a MangaFire chapter and paste its /read/ link.")
     raw, base = fetch(url, 4 * MIB, rate)
+    if (
+        p.hostname in READER
+        and urlsplit(base).path.startswith("/title/")
+        and "/chapter" not in urlsplit(base).path
+    ):
+        raise ComicError(
+            "MangaFire redirected to the series page. Open a chapter and copy its current reader link. Script-only chapters are unsupported."
+        )
     reader = Reader(base)
     reader.feed(raw.decode("utf-8", "replace"))
     reader.close()

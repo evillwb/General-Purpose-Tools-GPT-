@@ -100,6 +100,9 @@ final class WebSource {
   static String mediaLink(HttpUrl url) throws Rejected {
     String host = url.host();
     List<String> path = url.pathSegments();
+    if ((host.equals("onlyfans.com") || host.equals("www.onlyfans.com"))
+        && url.encodedPath().equals("/"))
+      throw new Rejected("OnlyFans homepages are not videos. Use a direct public file. Subscription posts are unsupported.");
     if (host.matches("((www|m)\\.)?(ies)?douyin\\.com")) {
       String id = url.queryParameter("modal_id");
       if (id != null && id.matches("[0-9]{5,25}")) return "https://www.douyin.com/video/" + id;
@@ -122,7 +125,7 @@ final class WebSource {
       String id = null;
       if (host.equals("youtu.be") || host.equals("www.youtu.be")) id = path.get(0);
       else if (path.get(0).equals("watch")) id = url.queryParameter("v");
-      else if (path.size() > 1 && path.get(0).matches("shorts|embed|live")) id = path.get(1);
+      else if (path.size() > 1 && path.get(0).matches("shorts|embed|live|v")) id = path.get(1);
       if (id != null && id.matches("[a-zA-Z0-9_-]{11}"))
         return "https://www.youtube.com/watch?v=" + id;
     }

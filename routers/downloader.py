@@ -249,6 +249,26 @@ AUDIO = {".aac", ".wav", ".mp3", ".opus", ".m4a", ".ogg", ".flac", ".weba"}
 IMAGES = {".jpg", ".jpeg", ".webp", ".gif", ".png", ".avif"}
 ERRORS = [
     (
+        ("tunnel connection failed", "unable to connect to proxy"),
+        "The network proxy blocked the connection. Check the network before retrying.",
+    ),
+    (
+        ("tls fingerprint",),
+        "The site rejected the downloader connection. Try a direct public video link.",
+    ),
+    (
+        (
+            "no video could be found in this tweet",
+            "no video found. check if this post",
+            "broadcast is no longer available",
+        ),
+        "No public video found on this post. Check that the original video is still available without signing in.",
+    ),
+    (
+        ("only available for registered users", "only works when logged-in"),
+        "This page requires an account. Use a public video link or your authorized desktop cookies.",
+    ),
+    (
         ("os.pathlike object", "winerror 2", "winerror 193", "no module named"),
         "A downloader helper failed to start. Check the app installation.",
     ),
@@ -403,8 +423,10 @@ class DownloadReport:
             if self.mode in LIMITS or self.mode in ("mp3", "wav", "m4a", "opus"):
                 ext = "mp4" if self.mode in LIMITS else self.mode
                 name = str(Path(name).with_suffix("." + ext))
-            self.ctx.data.update(download_title=re.sub(clean, " ", title).strip()[:200],
-                                 download_name=name[:240])
+            self.ctx.data.update(
+                download_title=re.sub(clean, " ", title).strip()[:200],
+                download_name=name[:240],
+            )
         elif line.startswith("HUB_FILE "):
             try:
                 value = json.loads(line[9:])
@@ -486,9 +508,9 @@ def normalize_link(raw):
         matches = re.findall(r'https://[^\s<>"\x27，。！？、]+', url)
         if len(matches) == 1 and not url.startswith(("http://", "https://")):
             url = matches[0]
-    url = canonical(url)
     if re.match(r"^(?:[\w-]+\.)+[a-zA-Z]{2,}(?:/|$)", url):
         url = "https://" + url
+    url = canonical(url)
     try:
         host = (urlsplit(url).hostname or "").lower()
     except ValueError as exc:
@@ -898,6 +920,12 @@ async def fetch(ctx, p, *, budget=Budget(), scratch=None, publisher=None):
     url = normalize_link(p.get("url"))
     await public(url)
     mode = choice(p, "preset", "full", tuple(presets))
+    if urlsplit(url).hostname in ("onlyfans.com", "www.onlyfans.com") and urlsplit(
+        url
+    ).path in ("", "/"):
+        raise ToolError(
+            "OnlyFans homepages are not videos. Use a direct public file. Subscription posts are unsupported."
+        )
     from core.comic import GALLERY, READER
 
     if publisher is None and (

@@ -76,9 +76,66 @@ def canonical(url):
                     + match[1]
                     + ("?p=" + part if re.fullmatch("[1-9][0-9]{0,4}", part) else "")
                 )
-        if host in ("x.com", "mobile.twitter.com", "twitter.com", "www.x.com"):
+        # Normalize only recognized single-video routes. Never forward a nested
+        # share URL, signed query or unlisted Vimeo hash to another endpoint.
+        query = parse_qs(page.query, keep_blank_values=True)
+        if host in ("vimeo.com", "www.vimeo.com", "m.vimeo.com"):
+            video = re.fullmatch(r"/([0-9]{1,15})/?", path)
+            if video and query.keys() <= {"share", "ts", "autoplay"}:
+                return "https://player.vimeo.com/video/" + video[1]
+        if host in (
+            "facebook.com",
+            "m.facebook.com",
+            "mobile.facebook.com",
+            "www.facebook.com",
+            "web.facebook.com",
+        ):
+            reel = re.fullmatch(r"/reels?/([0-9]{1,25})/?", path)
+            if reel:
+                return "https://www.facebook.com/reel/" + reel[1]
+            if path in ("/watch", "/watch/", "/video.php", "/video/video.php"):
+                ids = query.get("v", [])
+                if len(ids) == 1 and re.fullmatch("[0-9]{1,25}", ids[0]):
+                    return "https://www.facebook.com/watch/?v=" + ids[0]
+            video = re.fullmatch(r"/([\w.]+)/videos/(?:[\w.-]+/)?([0-9]{1,25})/?", path)
+            if video:
+                return f"https://www.facebook.com/{video[1]}/videos/{video[2]}/"
+        if host in (
+            "youtube.com",
+            "www.youtube.com",
+            "m.youtube.com",
+            "www.youtube-nocookie.com",
+            "music.youtube.com",
+            "youtu.be",
+            "www.youtu.be",
+        ):
+            ids = query.get("v", [])
+            if (
+                path == "/watch"
+                and "list" not in query
+                and len(ids) == 1
+                and re.fullmatch(r"[A-Za-z0-9_-]{11}", ids[0])
+            ):
+                return "https://www.youtube.com/watch?v=" + ids[0]
+            route = (
+                r"/([\w-]{11})/?"
+                if host.endswith("youtu.be")
+                else r"/(?:embed|shorts|live|v)/([\w-]{11})/?"
+            )
+            video = re.fullmatch(route, path, re.ASCII)
+            if video and "list" not in query:
+                return "https://www.youtube.com/watch?v=" + video[1]
+        if host in (
+            "x.com",
+            "mobile.x.com",
+            "mobile.twitter.com",
+            "twitter.com",
+            "www.x.com",
+            "www.twitter.com",
+        ):
             match = re.fullmatch(
-                r"/(?:i/web|[a-zA-Z0-9_]+)/status/([0-9]+)(/video/[1-9])?/?", path
+                r"/(?:(?:i/web|[a-zA-Z0-9_]+)/status|statuses)/([0-9]+)(/video/[1-9])?/?",
+                path,
             )
             if match:
                 return "https://x.com/i/status/" + match[1] + (match[2] or "")
@@ -95,6 +152,12 @@ def canonical(url):
                     + "/"
                 )
         if host in ("www.tiktok.com", "m.tiktok.com", "tiktok.com"):
+            embed = re.fullmatch(
+                r"/(?:embed(?:/v2)?|player/v1|share/video|v)/([0-9]{1,25})(?:\.html)?/?",
+                path,
+            )
+            if embed:
+                return "https://www.tiktok.com/embed/" + embed[1]
             match = re.fullmatch(r"/(@[\w.-]+/video/[0-9]+)/?", path)
             if match:
                 return "https://www.tiktok.com/" + match[1]

@@ -58,7 +58,7 @@ final class Engine {
     String revision=Long.toString(c.getPackageManager().getPackageInfo(c.getPackageName(),0).getLongVersionCode());
     File root = new File(c.getFilesDir(), "engine-"+revision);
     // Existing installations already have the same pinned runtime. Refresh only the runner.
-    File runner = new File(root, "run-50230.py");
+    File runner = new File(root, "run-50231.py");
     if (root.isDirectory()) {
       if (!runner.isFile()) {
         File next = new File(root, "runner.tmp");
@@ -162,7 +162,7 @@ final class Engine {
         monitor.check();
       }
       ProcessBuilder pb =
-          new ProcessBuilder(bin + "/libpython.so", "-B", root + "/run-50230.py", bin, preset);
+          new ProcessBuilder(bin + "/libpython.so", "-B", root + "/run-50231.py", bin, preset);
       pb.directory(work);
       if(job!=null){
         pb.environment().put("HUB_RATE",Integer.toString(job.optInt("rate")));

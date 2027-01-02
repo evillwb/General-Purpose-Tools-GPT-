@@ -67,12 +67,22 @@ def report(stage, done=0, total=0):
 
 
 def identity(info, preset):
-    title = re.sub(r"(?i)https?://\S+|[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]", " ", info.get("title") or "").strip()[:200] or "Video"
+    title = (
+        re.sub(
+            r"(?i)https?://\S+|[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]",
+            " ",
+            info.get("title") or "",
+        ).strip()[:200]
+        or "Video"
+    )
     stem = re.sub(r"[^\w .()-]", "_", title)[:55].strip(". ") or "Video"
     ext = "mp4" if preset.isdigit() or preset == "exact1080" else preset
     if ext == "original":
         ext = info.get("ext") or ""
-    return dict(title=title, name=stem + ("." + ext if re.fullmatch("[a-z0-9]{2,5}", ext) else ""))
+    return dict(
+        title=title,
+        name=stem + ("." + ext if re.fullmatch("[a-z0-9]{2,5}", ext) else ""),
+    )
 
 
 def progress(data, preset="original"):
@@ -393,6 +403,22 @@ def failure(error):
             "error": "The site refused the video page (403). Check public access in your browser. Changing quality cannot fix page access."
         }
     rules = (
+        (
+            ("tls fingerprint",),
+            "The site rejected the downloader connection. Try a direct public video link.",
+        ),
+        (
+            (
+                "no video could be found in this tweet",
+                "no video found. check if this post",
+                "broadcast is no longer available",
+            ),
+            "No public video found on this post. Check that the original video is still available without signing in.",
+        ),
+        (
+            ("only available for registered users", "only works when logged-in"),
+            "This video requires an account. Android accepts public links only.",
+        ),
         (
             ("http error 429", "too many requests", "rate limit"),
             "The site is rate limiting requests. Wait before trying again.",
