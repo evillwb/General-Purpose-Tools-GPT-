@@ -30,13 +30,13 @@ Android and Windows now use the public v2 gallery page list for nhentai links. I
 - **Universal Downloader → Watched Manga** checks public HTTPS series pages with static, numbered chapter links on the same host. Set a starting chapter to skip older chapters. Automatic mode checks about every six hours while Hub runs. Each check queues up to ten unseen chapters for the CBZ worker. Save finished files before job expiry. Readers that need JavaScript or authentication may not work.
 - **LAN share** creates a temporary HTTP link for one file on a private IPv4 interface. Use trusted networks only. Anyone with the link and optional PIN can download up to the chosen limit. Five bad PINs revoke the link. Active shares keep a copy in memory until revoked, used, expired or the app quits. Each file can be up to 64 MiB, or 16 MiB in light mode. Hub itself stays on its existing listener.
 
-## Published downloads for Android 5.2.28 and Windows 5.2.28
+## Published downloads for Android 5.2.29 and Windows 5.2.29
 
-[Download Windows x64 5.2.28 (264 MB ZIP)](https://codeload.github.com/evillwb/General-Purpose-Tools-GPT-/zip/refs/heads/windows-5.2.28)
+[Download Windows x64 5.2.29 (341 MB ZIP)](https://codeload.github.com/evillwb/General-Purpose-Tools-GPT-/zip/refs/heads/windows-5.2.29)
 
-Choose **Extract All**, open the folder and double-click **Create GPT Hub.cmd**. Windows PowerShell joins the six parts locally and verifies the EXE checksum. After verification, open **GPT-Hub-5.2.28.exe**. The desktop app requires Microsoft Edge WebView2 Runtime.
+Choose **Extract All**, open the folder and double-click **Create GPT Hub.cmd**. Windows PowerShell joins the eight parts locally and verifies the EXE checksum. After verification, open **GPT-Hub-5.2.29.exe**. The desktop app requires Microsoft Edge WebView2 Runtime.
 
-Run the updated Hub on your laptop or Pi to use the shared features. Installing the Android APK alone updates phone features and the paired dashboard. The signed Android APK is available on GitHub. [Download GPT Hub 5.2.28 for Android](ANDROID.md).
+Run the updated Hub on your laptop or Pi to use the shared features. Installing the Android APK alone updates phone features and the paired dashboard. The signed Android APK is available on GitHub. [Download GPT Hub 5.2.29 for Android](ANDROID.md).
 ### New in 5.2.25
 
 Android now uses its native HTTPS client for public Pornhub pages and routes xHamster, Vimeo and other supported video sites to the bundled extractor. Windows preserves regional page links. Sites can still refuse access.
