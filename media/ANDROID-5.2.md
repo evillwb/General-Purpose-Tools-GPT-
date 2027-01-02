@@ -1,14 +1,18 @@
-# GPT Hub preview for Android 5.2.30 and Windows 5.2.30
+# GPT Hub preview for Android 5.2.31 and Windows 5.2.31
 
 ## Update
 
-Install **GPT-Hub-5.2.30.apk** on an ARM64 phone over the previous signed build (GPT Hub Media 5.1.4 or later). Keep the existing app installed so Android can preserve its private storage. If Android reports a signing conflict, cancel installation and check which package is installed before clearing anything. The original 5.1.1 phone app has its own identity and can remain installed.
+Install **GPT-Hub-5.2.31.apk** on an ARM64 phone over the previous signed build (GPT Hub Media 5.1.4 or later). Keep the existing app installed so Android can preserve its private storage. If Android reports a signing conflict, cancel installation and check which package is installed before clearing anything. The original 5.1.1 phone app has its own identity and can remain installed.
 
-Close the previous Windows app before launching **GPT-Hub-5.2.30.exe** on Windows x64. Both apps keep separate libraries. Existing Windows 5.1.5 installations still work with **Transfers** and **Laptop tools**. The **Downloads** tool works with the laptop switched off. Internet is required for checking links and downloading.
+Close the previous Windows app before launching **GPT-Hub-5.2.31.exe** on Windows x64. Both apps keep separate libraries. Existing Windows 5.1.5 installations still work with **Transfers** and **Laptop tools**. The **Downloads** tool works with the laptop switched off. Internet is required for checking links and downloading.
 
 For the first install, use the [Android download page](../ANDROID.md). On Windows, **Settings → Get Android app** displays a QR code for the public GitHub downloads folder.
 
 Open **Settings → App updates → Check now**. In Android builds 5.2.11 through 5.2.17, open **App updates** from the home screen. Enable daily checks to read the GitHub checksum list on app launch once a day. Hub follows the **Wi-Fi only** preference in Downloads. Tap **Download APK** to fetch a newer version. Keep Hub open. It checks SHA-256, the package, version and signing certificate before opening the save picker. Open the saved APK in Android Files to install it. The check contacts GitHub and never uploads your library.
+
+## New in 5.2.31
+
+Downloads now recognize more shared links from Facebook, TikTok, Vimeo and X. The manga reader detects more chapter images and explains when MangaFire redirects to a series page. Chapters that require scripts are still unsupported.
 
 ## New in 5.2.30
 
