@@ -1405,6 +1405,8 @@ function jobView(job) {
         try{track(await api('/api/jobs/'+job.id+'/pause',{method:'POST'}))}catch(e){$('#notice').textContent=e.message}
       }},'Pause') : null,
       active(job) ? h('button', {class: 'small', onclick: async () => { try { track(await api('/api/jobs/' + job.id, {method: 'DELETE'})); } catch (error) { $('#notice').textContent = error.message; } }}, 'Cancel') : null),
+    data.download_title ? h('strong', {style:'overflow-wrap:anywhere'}, data.download_title) : null,
+    data.download_name ? h('div', {class:'muted',style:'overflow-wrap:anywhere'}, 'File · '+data.download_name) : null,
     active(job) ? h('div', {class: 'bar'}, h('i', {style: `width:${job.progress}%`})) : null,
     job.error ? h('p', {class: 'bad'}, job.error) : null,
     retryButtons(job),

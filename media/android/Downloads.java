@@ -431,7 +431,7 @@ public class Downloads extends Service {
   // Transfer counts describe one stream, never the entire job.
   void stage(JSONObject j, String label) throws Exception {
     update(j.put("transferring", false).put("speed", 0), label);
-    notifications.notify(NOTICE, notification(j.getString("name"), label, -1, true));
+    notifications.notify(NOTICE, notification(j.optString("videoTitle", j.getString("name")), label, -1, true));
   }
 
   void work(JSONObject j) throws Exception {
@@ -480,7 +480,7 @@ public class Downloads extends Service {
                       String info = label + (percent < 0 ? "" : " · " + percent + "%");
                       if (rate > 0) info += " · " + (rate / 1024) + " KB/s";
                       if (total > bytes && rate > 0) info += " · " + (total - bytes) / rate + "s left";
-                      notifications.notify(NOTICE, notification(name, info, percent, true));
+                      notifications.notify(NOTICE, notification(j.optString("videoTitle", name), info, percent, true));
                     } catch (Exception ignored) {
                     }
                     last = now;

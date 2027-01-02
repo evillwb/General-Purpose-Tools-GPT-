@@ -376,7 +376,8 @@ class TemporaryDownload(ToolError):
 class DownloadReport:
     """Consume CLI output in memory. Only allowlisted messages reach the client."""
 
-    def __init__(self, ctx, budget):
+    def __init__(self, ctx, budget, mode=None):
+        self.mode = mode
         self.budget = budget
         self.ctx = ctx
         self.last_error = False
@@ -385,7 +386,26 @@ class DownloadReport:
         self.final_path = None
 
     def line(self, line):
-        if line.startswith("HUB_FILE "):
+        if line.startswith("HUB_INFO "):
+            try:
+                info = json.loads(line[9:])
+            except ValueError:
+                return
+            if not self.mode or not isinstance(info, dict):
+                return
+            title, name = info.get("title"), info.get("filename")
+            if not isinstance(title, str) or not isinstance(name, str):
+                return
+            clean = r"(?i)https?://\S+|[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]"
+            name = re.sub(clean, "", re.split(r"[\\/]", name)[-1])
+            if not name or name in (".", ".."):
+                return
+            if self.mode in LIMITS or self.mode in ("mp3", "wav", "m4a", "opus"):
+                ext = "mp4" if self.mode in LIMITS else self.mode
+                name = str(Path(name).with_suffix("." + ext))
+            self.ctx.data.update(download_title=re.sub(clean, " ", title).strip()[:200],
+                                 download_name=name[:240])
+        elif line.startswith("HUB_FILE "):
             try:
                 value = json.loads(line[9:])
                 if isinstance(value, str):
@@ -542,7 +562,7 @@ async def retrieve(
         folder = scratch / uuid4().hex
         folder.mkdir()
     gallery = mode == "gallery"
-    report = DownloadReport(ctx, budget)
+    report = DownloadReport(ctx, budget, None if audio_retry else mode)
     if gallery:
         cmd = [ctx.require("gallery-dl"), "--config-ignore", "--no-part", "-D", folder]
         if p.get("rate_kib"):
@@ -582,6 +602,8 @@ async def retrieve(
             "0.5",
             "--progress-template",
             "download:HUB_PROGRESS %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.speed)s %(progress.total_bytes_estimate)s",
+            "--print",
+            "before_dl:HUB_INFO %(.{title,filename})j",
             "--print",
             "after_move:HUB_FILE %(filepath)j",
             "--windows-filenames",
@@ -1043,6 +1065,8 @@ async def download(ctx, files, p, *, publisher=None):
     total = 0
     limit_mb = integer(p, "max_mb", DEFAULT_MB, 1, MAX_MB)
     for i, url in enumerate(urls):
+        ctx.data.pop("download_title", None)
+        ctx.data.pop("download_name", None)
         ctx.set_range(100 * i / len(urls), 100 * (i + 1) / len(urls))
         try:
             budget = Budget(limit_mb, total)
@@ -1082,6 +1106,8 @@ async def download(ctx, files, p, *, publisher=None):
                 total += size
                 for f in items:
                     f.replace(ctx.output(f.name))
+                    if f == items[0] and "download_title" in ctx.data:
+                        ctx.data["download_name"] = ctx.outputs[-1].name
                     from core.history import source_hash
 
                     ctx.outputs[-1].source_hash = source_hash(url)

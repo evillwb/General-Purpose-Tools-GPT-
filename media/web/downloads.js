@@ -85,7 +85,7 @@ export function downloader({
             : 'active';
       return (
         (scope.value === 'all' || scope.value === group) &&
-        [j.name, j.destination, j.quality, lists().find((l) => l.id === j.listId)?.name]
+        [j.name, j.videoTitle, j.pendingName, j.destination, j.quality, lists().find((l) => l.id === j.listId)?.name]
           .join(' ')
           .toLowerCase()
           .includes(term)
@@ -1007,7 +1007,8 @@ export function downloader({
     const label = failed.get(j.id) || (importing === j.id ? 'Adding to library…' : j.message || j.state);
     return block(
       'box stack',
-      text('strong', j.name),
+      text('strong', j.videoTitle || j.name),
+      j.videoTitle ? text('small', 'File · ' + (j.pendingName || j.name)) : null,
       text('small', stats.join(' · ')),
       running || importing === j.id ? progress : null,
       text('p', label),

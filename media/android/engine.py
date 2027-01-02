@@ -66,11 +66,23 @@ def report(stage, done=0, total=0):
     os.replace("next", "progress")
 
 
-def progress(data):
+def identity(info, preset):
+    title = re.sub(r"(?i)https?://\S+|[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]", " ", info.get("title") or "").strip()[:200] or "Video"
+    stem = re.sub(r"[^\w .()-]", "_", title)[:55].strip(". ") or "Video"
+    ext = "mp4" if preset.isdigit() or preset == "exact1080" else preset
+    if ext == "original":
+        ext = info.get("ext") or ""
+    return dict(title=title, name=stem + ("." + ext if re.fullmatch("[a-z0-9]{2,5}", ext) else ""))
+
+
+def progress(data, preset="original"):
     if data.get("status") == "finished":
         report("prepare")
     elif data.get("status") == "downloading":
         info = data.get("info_dict") or {}
+        if info.get("title") and not Path("identity").exists():
+            Path("identity.tmp").write_text(json.dumps(identity(info, preset)))
+            os.replace("identity.tmp", "identity")
         stage = "download"
         if info.get("vcodec") == "none":
             stage = "audio"
@@ -126,7 +138,7 @@ def options(bin_dir, preset, url=""):
         },
         skip_unavailable_fragments=False,
         outtmpl="media.%(ext)s",
-        progress_hooks=[progress],
+        progress_hooks=[lambda data: progress(data, preset)],
         postprocessor_hooks=[processing],
         match_filter=select,
         noplaylist=True,
@@ -356,14 +368,10 @@ def run(bin_dir, preset, url):
         "mp4" if preset.isdigit() or preset == "exact1080" else preset
     ):
         raise ValueError()
-    title = (
-        re.sub(r"[^\w .()-]", "_", info.get("title") or "Video")[:55].strip(". ")
-        or "Video"
-    )
     if cap and file.stat().st_size > cap:
         return {"error": "Final video exceeds Smart size. Choose a lower resolution."}
     file.rename("finished")
-    result = dict(name=f"{title}.{ext}", type=types[ext])
+    result = dict(identity(info, ext), type=types[ext])
     if ext not in ("mp3", "m4a") and info.get("height"):
         result["resolution"] = resolution(info)
     return result

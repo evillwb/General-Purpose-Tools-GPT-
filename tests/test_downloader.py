@@ -158,6 +158,8 @@ def test_verified_sound_via_real_downloader(ctx, monkeypatch, filename):
                 {"url": f"http://media.example.invalid/{filename}", "preset": "hd"},
             )
             assert hits == set(data)
+            assert ctx.data["download_title"]
+            assert ctx.data["download_name"] == ctx.outputs[0].name
             assert len(ctx.outputs) == 1 and ctx.outputs[0].name.endswith(".mp4")
             await verify_mp4(ctx, ctx.outputs[0].path)
 
@@ -520,3 +522,25 @@ def test_paused_batch_preserves_completed_links(ctx, monkeypatch):
     )
     assert ctx.data["failed_links"] == [1, 2]
     assert ctx.outputs[0].path.read_bytes() == b"ok"
+
+
+def test_live_download_identity(ctx):
+    report = dl.DownloadReport(ctx, dl.Budget(), "hd")
+    report.line('HUB_INFO {"title":"Demo 🎬","filename":"C:\\\\temp\\\\demo.webm"}')
+    assert ctx.data["download_title"] == "Demo 🎬"
+    assert ctx.data["download_name"] == "demo.mp4"
+    report.line("HUB_INFO invalid")
+    assert ctx.data["download_name"] == "demo.mp4"
+
+
+def test_phone_download_identity(tmp_path, monkeypatch):
+    import json
+    import runpy
+
+    engine = runpy.run_path("media/android/engine.py")
+    monkeypatch.chdir(tmp_path)
+    info = {"title": "测试 / demo", "ext": "webm"}
+    engine["progress"]({"status": "downloading", "info_dict": info}, "1080")
+    live = json.loads((tmp_path / "identity").read_text())
+    assert live == engine["identity"](info, "mp4")
+    assert live["name"] == "测试 _ demo.mp4"

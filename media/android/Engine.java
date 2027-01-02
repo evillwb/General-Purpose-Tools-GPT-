@@ -58,7 +58,7 @@ final class Engine {
     String revision=Long.toString(c.getPackageManager().getPackageInfo(c.getPackageName(),0).getLongVersionCode());
     File root = new File(c.getFilesDir(), "engine-"+revision);
     // Existing installations already have the same pinned runtime. Refresh only the runner.
-    File runner = new File(root, "run-50229.py");
+    File runner = new File(root, "run-50230.py");
     if (root.isDirectory()) {
       if (!runner.isFile()) {
         File next = new File(root, "runner.tmp");
@@ -130,6 +130,8 @@ final class Engine {
     JSONObject result = run(c, job.optBoolean("comic") ? "comic" : job.getString("engine"), job.getString("link"), part, monitor,job);
     if (job.optBoolean("comic")) return;
     if (result.has("resolution")) job.put("resolution", result.getString("resolution"));
+    job.remove("pendingName");
+    job.put("videoTitle", result.optString("title"));
     job.put("name", result.getString("name")).put("type", result.getString("type"));
   }
 
@@ -160,7 +162,7 @@ final class Engine {
         monitor.check();
       }
       ProcessBuilder pb =
-          new ProcessBuilder(bin + "/libpython.so", "-B", root + "/run-50229.py", bin, preset);
+          new ProcessBuilder(bin + "/libpython.so", "-B", root + "/run-50230.py", bin, preset);
       pb.directory(work);
       if(job!=null){
         pb.environment().put("HUB_RATE",Integer.toString(job.optInt("rate")));
@@ -182,6 +184,8 @@ final class Engine {
         in.write(link.getBytes("UTF-8"));
       }
       File progress = new File(work, "progress");
+      File identity = new File(work, "identity");
+      boolean named = false;
       String previous = "";
       long deadline =
           android.os.SystemClock.elapsedRealtime() + (part == null ? 120000L : 21600000L);
@@ -191,6 +195,11 @@ final class Engine {
         if (work.getUsableSpace() < 32L * 1024 * 1024)
           throw new WebSource.Rejected("Free up space before retrying.");
         monitor.check();
+        if (!named && job != null && identity.isFile() && identity.length() < 8192) {
+          JSONObject info = new JSONObject(new String(Files.readAllBytes(identity.toPath()), "UTF-8"));
+          job.put("videoTitle", info.getString("title")).put("pendingName", info.getString("name"));
+          named = true;
+        }
         if (part != null && progress.exists()) {
           String snapshot = new String(Files.readAllBytes(progress.toPath()), "UTF-8");
           if (snapshot.equals(previous)) continue;
